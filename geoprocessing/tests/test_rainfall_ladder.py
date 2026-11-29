@@ -1,11 +1,11 @@
-"""Tests para la escalera de lluvia precalculada, curva de anegamiento y marcas de recurrencia (Spec 031 / Issue #113).
+"""Tests para la escalera de lluvia precalculada y curva de anegamiento (Spec 031 / Issue #113 Parte a).
 
 Verifica:
-1. Caché e invalidación rápida por suelo, AMC o cobertura.
+1. Caché e invalidación rápida por suelo, AMC o cobertura sin colisión de prefijos.
 2. Monotonicidad física estricta (área anegada y volumen de salida no decrecientes).
 3. Detección automática del umbral crítico de anegamiento (knee point).
 4. Rendimiento en tiempo real sobre recorte real (lote + cuenca con active_mask).
-5. Períodos de retorno T2..T50 de la REM con fuente declarada "en un día".
+5. Degradación adaptativa a 20 mm ante presupuesto computacional acotado.
 6. Integración del endpoint GET /api/v1/fields/{field_id}/hydrology/rainfall-ladder.
 """
 
@@ -346,3 +346,129 @@ def test_rainfall_ladder_api_route(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert data["critical_ponding_threshold_mm"] >= 10.0
     assert data["step_size_mm"] == 10
     assert data["return_periods_station"] is None
+
+
+def test_ladder_cache_invalidation_prefix_isolation():
+    """Verifica que clear_ladder_cache('field_1') no invalide accidentalmente 'field_10'."""
+    from geoprocessing.rainfall.ladder import _LADDER_MEMORY_CACHE, clear_ladder_cache
+
+    clear_ladder_cache()
+    _LADDER_MEMORY_CACHE["field_1:hashA"] = {"status": "ready"}
+    _LADDER_MEMORY_CACHE["field_10:hashB"] = {"status": "ready"}
+
+    clear_ladder_cache("field_1")
+    assert "field_1:hashA" not in _LADDER_MEMORY_CACHE
+    assert "field_10:hashB" in _LADDER_MEMORY_CACHE
+    clear_ladder_cache()
+
+
+def test_ladder_empty_field_raises_error():
+    """Verifica que un lote sin celdas activas (máscara en falso) lance ValueError."""
+    t = _build_synthetic_terrain_with_catchment()
+    empty_mask = np.zeros_like(t["mascara_lote"], dtype=bool)
+
+    with pytest.raises(ValueError, match="lote vacío"):
+        compute_rainfall_ladder(
+            field_id="empty_test",
+            mascara_lote=empty_mask,
+            mfd_area_m2=t["mfd_area"],
+            slope_pct=t["slopes"],
+            spi=t["spi"],
+            pixel_size_m=30.0,
+            depression_volume_in_field_m3=0.0,
+            depression_area_in_field_ha=0.0,
+            external_inflow_ha=0.0,
+            soil_group="B",
+            use_cache=False,
+        )
+
+
+def test_ladder_degradation_under_tight_budget(monkeypatch: pytest.MonkeyPatch):
+    """Verifica que si la proyección de cómputo supera el presupuesto se degrade a 20 mm (8 peldaños)."""
+    from geoprocessing.supuestos import Supuesto
+
+    # Forzar un presupuesto ínfimo para activar degradación en idx == 3
+    mock_supuesto = Supuesto(
+        clave="escalera_max_tiempo_computo_s",
+        valor=0.00000001,
+        unidad="s",
+        motivo="Presupuesto ínfimo para test",
+        fuente_referencia="test",
+        editable=True,
+    )
+    monkeypatch.setattr("geoprocessing.rainfall.ladder.SUPUESTO_ESCALERA_MAX_TIEMPO_COMPUTO_S", mock_supuesto)
+
+    t = _build_synthetic_terrain_with_catchment()
+    res = compute_rainfall_ladder(
+        field_id="degrade_test",
+        mascara_lote=t["mascara_lote"],
+        mfd_area_m2=t["mfd_area"],
+        slope_pct=t["slopes"],
+        spi=t["spi"],
+        pixel_size_m=30.0,
+        depression_volume_in_field_m3=t["dep_vol_m3"],
+        depression_area_in_field_ha=t["dep_area_ha"],
+        external_inflow_ha=t["ext_inflow_ha"],
+        soil_group="B",
+        use_cache=False,
+    )
+
+    assert res["step_size_mm"] == 20
+    assert len(res["ladder"]) == 8  # 10, 30, 50, 70, 90, 110, 130, 150 mm
+
+
+def test_store_field_dir_sanitization_rejects_path_traversal():
+    """Verifica que store.field_dir() rechace secuencias de escape de directorio y carácteres no válidos."""
+    from services.api.app.services.store import NotFound, field_dir
+
+    with pytest.raises(NotFound):
+        field_dir("../malicious_escape")
+
+    with pytest.raises(NotFound):
+        field_dir("..")
+
+    with pytest.raises(NotFound):
+        field_dir("invalid-non-hex!")
+
+
+def test_api_rainfall_ladder_missing_soil_returns_sin_datos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Verifica que consultar la escalera sin grupo de suelo devuelva status: 'sin_datos'."""
+    import httpx
+
+    from geoprocessing import net as geonet
+    from services.api.app.core import config
+    from services.api.app.main import app
+    from services.api.app.services import store
+
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path / "runs")
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path / "runs")
+    clear_ladder_cache()
+
+    def offline_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("Offline test")
+
+    offline_client = httpx.Client(transport=httpx.MockTransport(offline_handler))
+    monkeypatch.setattr(geonet, "_cliente", offline_client)
+    monkeypatch.setattr(geonet, "client", lambda: offline_client)
+
+    client = TestClient(app)
+
+    fixtures_dir = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "lotes"
+    geojson_bytes = (fixtures_dir / "san_luis_parcela_205.geojson").read_bytes()
+    r = client.post(
+        "/api/v1/fields/import",
+        files={"file": ("san_luis_parcela_205.geojson", geojson_bytes, "application/geo+json")},
+        data={"default_name": "Lote Test Sin Suelo"},
+    )
+    f_id = r.json()["fields"][0]["id"]
+
+    client.post(f"/api/v1/fields/{f_id}/terrain/process", data={"source_id": "copernicus_glo30"})
+    client.post(f"/api/v1/fields/{f_id}/hydrology/static", json={"conditioning_mode": "preserve"})
+
+    # Consulta sin soil_id ni amc (y sin soil.json en el lote)
+    r_ladder = client.get(f"/api/v1/fields/{f_id}/hydrology/rainfall-ladder")
+    assert r_ladder.status_code == 200
+    data = r_ladder.json()
+    assert data["status"] == "sin_datos"
+    assert data["ladder"] == []
+

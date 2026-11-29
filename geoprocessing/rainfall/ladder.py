@@ -64,7 +64,8 @@ def clear_ladder_cache(field_id: str | None = None) -> None:
     if field_id is None:
         _LADDER_MEMORY_CACHE.clear()
     else:
-        keys_to_del = [k for k in _LADDER_MEMORY_CACHE if k.startswith(field_id)]
+        prefix = f"{field_id}:"
+        keys_to_del = [k for k in _LADDER_MEMORY_CACHE if k.startswith(prefix)]
         for k in keys_to_del:
             _LADDER_MEMORY_CACHE.pop(k, None)
 
@@ -167,8 +168,10 @@ def compute_rainfall_ladder(
 
     cell_area_m2 = float(pixel_size_m * pixel_size_m)
     field_cells = int(mascara_lote.sum())
+    if field_cells == 0:
+        raise ValueError("El lote no contiene celdas activas dentro de la máscara (lote vacío).")
     field_area_m2 = field_cells * cell_area_m2
-    field_area_ha = max(0.01, field_area_m2 / 10_000.0)
+    field_area_ha = field_area_m2 / 10_000.0
 
     # Grilla de milímetros base
     mm_grid = list(range(p_min, p_max + 1, chosen_step))
@@ -177,19 +180,32 @@ def compute_rainfall_ladder(
     prev_ponded_ha = 0.0
     prev_outflow_m3 = 0.0
 
-    for idx, p_mm in enumerate(mm_grid):
+    from geoprocessing.supuestos import SUPUESTO_CN_LAMBDA_RATIO
+
+    lambda_ratio = float(SUPUESTO_CN_LAMBDA_RATIO.valor)
+
+    idx = 0
+    while idx < len(mm_grid):
+        p_mm = mm_grid[idx]
         # Medir tiempo acumulado para activar degradación si se proyecta superar presupuesto
         elapsed_s = time.perf_counter() - t_start
-        if idx == 3 and elapsed_s * (len(mm_grid) / 3.0) > max_budget_s and chosen_step < step_degraded:
-            chosen_step = step_degraded
-            mm_grid = list(range(p_min, p_max + 1, chosen_step))
+        if idx == 3 and step_size_override_mm is None and chosen_step < step_degraded:
+            projected_total_s = elapsed_s * (len(mm_grid) / 3.0)
+            if projected_total_s > max_budget_s:
+                chosen_step = step_degraded
+                mm_grid = list(range(p_min, p_max + 1, chosen_step))
+                ladder_steps = []
+                prev_ponded_ha = 0.0
+                prev_outflow_m3 = 0.0
+                idx = 0
+                continue
 
         # 1. Escorrentía efectiva Q por celda
         cn_ev = compute_nrcs_cn(
             precipitation_mm=float(p_mm),
             cn_ii_base=cn_base,
             antecedent_moisture=amc,  # type: ignore
-            lambda_ratio=0.2,
+            lambda_ratio=lambda_ratio,
         )
 
         # 2. Distribución topográfica de escorrentía y retención en depresiones
@@ -255,6 +271,7 @@ def compute_rainfall_ladder(
                 soil_loss_t_ha_yr=soil_loss_tha,
             )
         )
+        idx += 1
 
     t_end = time.perf_counter()
     total_ms = round((t_end - t_start) * 1000.0, 2)

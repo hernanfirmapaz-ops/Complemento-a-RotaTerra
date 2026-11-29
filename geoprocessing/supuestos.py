@@ -633,3 +633,30 @@ SUPUESTO_ESCALERA_MIN_SUPERFICIE_ANEGADA_HA = Supuesto(
     editable=True,
 )
 
+SUPUESTO_ESCALERA_AMC_DEFECTO = Supuesto(
+    clave="escalera_amc_defecto",
+    valor="medium",
+    unidad="código",
+    motivo="Condición de humedad antecedente II (media) por defecto en la escalera precalculada cuando no se especifica un escenario previo.",
+    fuente_referencia="USDA-NRCS NEH-4 Tabla 4.2; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ESCALERA_COBERTURA_DEFECTO = Supuesto(
+    clave="escalera_cobertura_defecto",
+    valor="soja_maiz_sd_buena",
+    unidad="código",
+    motivo="Rotación agrícola típica de soja/maíz en siembra directa con buena cobertura como supuesto inicial de escurrimiento para la escalera.",
+    fuente_referencia="Spec 031 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_LAMBDA_RATIO = Supuesto(
+    clave="cn_lambda_ratio",
+    valor=0.2,
+    unidad="adimensional",
+    motivo="Relación de abstracción inicial clásica (Ia = lambda * S = 0,2 S) según USDA-SCS NEH-4 para el modelo de Curva de Número.",
+    fuente_referencia="USDA-SCS (1972) NEH-4 Sección 4; calibrable.",
+    editable=True,
+)
+

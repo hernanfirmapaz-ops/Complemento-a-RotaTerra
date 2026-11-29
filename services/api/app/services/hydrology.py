@@ -1670,6 +1670,21 @@ def get_or_compute_rainfall_ladder(
     mfd_area = grids["mfd_area_m2"]
     active_mask = grids.get("active_mask")
 
+    # Validar resumen hidrológico estático
+    if "summary" not in hydro or not hydro["summary"]:
+        raise ValueError(
+            f"El lote '{field_id}' no posee resumen hidrológico estático procesado (requiere ejecución previa de hidrología estática)."
+        )
+    summary = hydro["summary"]
+    if "total_depression_volume_in_field_m3" not in summary:
+        raise ValueError(
+            f"El resumen hidrológico del lote '{field_id}' no contiene métricas de retención en depresiones."
+        )
+
+    dep_vol = float(summary["total_depression_volume_in_field_m3"])
+    dep_area = float(summary["total_depression_area_in_field_ha"])
+    ext_inflow = float(summary["external_inflow_ha"])
+
     # Leer textura de suelo si existe
     sand_p, silt_p, clay_p = None, None, None
     s_info = store.load_soil(field_id)
@@ -1681,13 +1696,36 @@ def get_or_compute_rainfall_ladder(
         if not effective_soil_group and s_info.get("soil_group"):
             effective_soil_group = s_info.get("soil_group")
 
-    final_soil = effective_soil_group or "B"
-    final_amc = amc or "medium"
-    final_cover = cover_code or "soja_maiz_sd_buena"
+    if not effective_soil_group:
+        # Sin suelo asignado o derivado no se puede calcular CN de forma físicamente confiable
+        return {
+            "field_id": field_id,
+            "status": "sin_datos",
+            "parameters": {
+                "soil_id": None,
+                "amc": amc,
+                "cover_type": cover_code,
+                "cn_base": None,
+            },
+            "benchmark_timing_ms": 0.0,
+            "step_size_mm": step_size_mm or 10,
+            "critical_ponding_threshold_mm": None,
+            "return_periods_station": None,
+            "ladder": [],
+            "from_cache": False,
+        }
 
-    dep_vol = float(hydro.get("summary", {}).get("total_depression_volume_in_field_m3", 0.0))
-    dep_area = float(hydro.get("summary", {}).get("total_depression_area_in_field_ha", 0.0))
-    ext_inflow = float(hydro.get("summary", {}).get("external_inflow_ha", 0.0))
+    from geoprocessing.supuestos import (
+        SUPUESTO_ESCALERA_AMC_DEFECTO,
+        SUPUESTO_ESCALERA_COBERTURA_DEFECTO,
+    )
+
+    final_soil = effective_soil_group
+    used_default_amc = amc is None
+    final_amc = amc or str(SUPUESTO_ESCALERA_AMC_DEFECTO.valor)
+
+    used_default_cover = cover_code is None
+    final_cover = cover_code or str(SUPUESTO_ESCALERA_COBERTURA_DEFECTO.valor)
 
     from geoprocessing.rainfall.ladder import compute_rainfall_ladder
 
@@ -1711,6 +1749,8 @@ def get_or_compute_rainfall_ladder(
         step_size_override_mm=step_size_mm,
     )
 
+    ladder_dict["parameters"]["used_default_amc"] = used_default_amc
+    ladder_dict["parameters"]["used_default_cover"] = used_default_cover
     ladder_dict["return_periods_station"] = None
     return ladder_dict
 
