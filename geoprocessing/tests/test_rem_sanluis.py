@@ -197,11 +197,63 @@ def test_gumbel_fit_moments_reproduces_villa_mercedes_recurrences():
     assert "T25" in res
     assert "T50" in res
 
-    # Verificación estricta de tolerancia ±1 mm respecto a los valores esperados
-    assert abs(res["T2"] - 52.0) <= 1.0, f"T2 esperado ≈ 52 mm, obtenido {res['T2']}"
-    assert abs(res["T10"] - 77.0) <= 1.0, f"T10 esperado ≈ 77 mm, obtenido {res['T10']}"
-    assert abs(res["T25"] - 89.0) <= 1.0, f"T25 esperado ≈ 89 mm, obtenido {res['T25']}"
-    assert abs(res["T50"] - 98.0) <= 1.0, f"T50 esperado ≈ 98 mm, obtenido {res['T50']}"
+    # Verificación estricta de tolerancia ±0,5 mm respecto a los valores esperados
+    assert abs(res["T2"] - 52.2) <= 0.5, f"T2 esperado ≈ 52,2 mm, obtenido {res['T2']}"
+    assert abs(res["T10"] - 76.8) <= 0.5, f"T10 esperado ≈ 76,8 mm, obtenido {res['T10']}"
+    assert abs(res["T25"] - 89.2) <= 0.5, f"T25 esperado ≈ 89,2 mm, obtenido {res['T25']}"
+    assert abs(res["T50"] - 98.4) <= 0.5, f"T50 esperado ≈ 98,4 mm, obtenido {res['T50']}"
+
+
+def test_extraer_maximos_anuales_desde_csv_diario_reproduce_exactamente():
+    """Verifica que extraer_maximos_anuales sobre data/rem_sanluis/rem_42_diaria_2007-2025.csv
+    reproduzca exactamente los 18 años (valor y fecha) de rem_maximos_anuales_estacion42.csv
+    y que el Gumbel dé T2 ≈ 52,2 / T10 ≈ 76,8 / T25 ≈ 89,2 / T50 ≈ 98,4 mm (±0,5 mm).
+    """
+    import sys
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from calcular_maximos_anuales_rem import extraer_maximos_anuales
+
+    from geoprocessing.rainfall.rem_sanluis import (
+        fit_gumbel_moments,
+        load_rem_annual_maxima_station,
+    )
+
+    daily_csv = (
+        Path(__file__).resolve().parent.parent.parent
+        / "data"
+        / "rem_sanluis"
+        / "rem_42_diaria_2007-2025.csv"
+    )
+    assert daily_csv.exists(), f"No se encontró el archivo diario en {daily_csv}"
+
+    raw_bytes = daily_csv.read_bytes()
+    maximos = extraer_maximos_anuales(raw_bytes)
+    assert len(maximos) == 18
+
+    # Comparar con la tabla cargada por el sistema
+    tabla = load_rem_annual_maxima_station(42)
+    assert tabla is not None
+    assert len(tabla) == 18
+
+    for m, t in zip(maximos, tabla):
+        assert m["anio"] == t["anio"]
+        assert m["fecha"] == t["fecha"]
+        assert abs(m["precipitacion_maxima_diaria_mm"] - t["precipitacion_mm"]) < 1e-4
+
+    # Ajuste de Gumbel (método de momentos)
+    series = [m["precipitacion_maxima_diaria_mm"] for m in maximos]
+    res = fit_gumbel_moments(series, return_periods=[2, 10, 25, 50])
+
+    # Tolerancia estricta ±0,5 mm: T2 ≈ 52,2 / T10 ≈ 76,8 / T25 ≈ 89,2 / T50 ≈ 98,4 mm
+    assert abs(res["T2"] - 52.2) <= 0.5, f"T2 esperado ≈ 52,2 mm, obtenido {res['T2']}"
+    assert abs(res["T10"] - 76.8) <= 0.5, f"T10 esperado ≈ 76,8 mm, obtenido {res['T10']}"
+    assert abs(res["T25"] - 89.2) <= 0.5, f"T25 esperado ≈ 89,2 mm, obtenido {res['T25']}"
+    assert abs(res["T50"] - 98.4) <= 0.5, f"T50 esperado ≈ 98,4 mm, obtenido {res['T50']}"
 
 
 def test_get_rem_return_periods_in_range_and_other_stations():

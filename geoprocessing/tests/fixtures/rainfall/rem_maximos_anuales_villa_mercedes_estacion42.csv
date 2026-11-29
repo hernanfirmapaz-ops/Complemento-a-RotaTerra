@@ -1,5 +1,5 @@
 # Fuente: Red de Estaciones Meteorologicas (REM) - Universidad de La Punta, San Luis
-# URL: https://clima.sanluis.gob.ar/ObtenerCsv.aspx?tipo=Mensual&estacion=42&fechaDesde=20071016&fechahasta=20251231
+# Procedencia: serie diaria descargada el 22/11/2026 (data/rem_sanluis/rem_42_diaria_2007-2025.csv); máximos calculados con scripts/calcular_maximos_anuales_rem.py
 # Estacion: 42 - Villa Mercedes (lat: -33.6786, lon: -65.5046)
 # Serie: Maximos diarios anuales de precipitacion observada (2008-2025)
 # Fecha de descarga: 2026-11-22
