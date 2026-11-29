@@ -363,9 +363,9 @@ def test_rainfall_ladder_api_route(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     assert rp["station_name"] == "Villa Mercedes"
     assert "Gumbel" in rp["method"]
     assert rp["milimetros"]["T2"] == 52.2
-    assert rp["milimetros"]["T10"] == 76.6
-    assert rp["milimetros"]["T25"] == 88.9
-    assert rp["milimetros"]["T50"] == 98.0
+    assert rp["milimetros"]["T10"] == 76.8
+    assert rp["milimetros"]["T25"] == 89.2
+    assert rp["milimetros"]["T50"] == 98.4
 
 
 def test_ladder_cache_invalidation_prefix_isolation():

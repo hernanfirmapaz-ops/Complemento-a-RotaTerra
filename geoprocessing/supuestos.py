@@ -660,3 +660,12 @@ SUPUESTO_CN_LAMBDA_RATIO = Supuesto(
     editable=True,
 )
 
+SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT = Supuesto(
+    clave="rem_max_dias_faltantes_anual_pct",
+    valor=10.0,
+    unidad="porcentaje",
+    motivo="Porcentaje máximo admisible de días sin registro en un año calendario para considerar la serie anual válida para análisis de valores extremos (WMO-No. 168).",
+    fuente_referencia="WMO-No. 168 (Guía de Prácticas Hidrológicas); calibrable.",
+    editable=True,
+)
+

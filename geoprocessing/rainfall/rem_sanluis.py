@@ -469,26 +469,21 @@ def fit_gumbel_moments(
     return out
 
 
-def load_rem_annual_maxima_station(station_id: int | str) -> list[dict[str, Any]] | None:
+def load_rem_annual_maxima_station(
+    station_id: int | str,
+    file_path: Path | None = None,
+) -> list[dict[str, Any]] | None:
     """Carga los máximos diarios anuales de precipitación para una estación REM.
 
+    En producción lee exclusivamente de data/rem_sanluis/rem_maximos_anuales_estacion{id}.csv.
     Actualmente solo la estación 42 (Villa Mercedes) cuenta con la serie histórica
     empírica (2008-2025) verificada y descargada.
     Para otras estaciones retorna None (sin datos inventados).
     """
     st_id = str(station_id).strip()
-    candidates = [
-        Path(__file__).resolve().parent.parent / "tests" / "fixtures" / "rainfall" / f"rem_maximos_anuales_villa_mercedes_estacion{st_id}.csv",
-        DATA_DIR / "rem_sanluis" / f"rem_maximos_anuales_estacion{st_id}.csv",
-        DATA_DIR / "cache" / "rem_sanluis" / f"rem_maximos_anuales_estacion{st_id}.csv",
-    ]
-    target_path = None
-    for c in candidates:
-        if c.exists():
-            target_path = c
-            break
+    target_path = file_path or (DATA_DIR / "rem_sanluis" / f"rem_maximos_anuales_estacion{st_id}.csv")
 
-    if target_path is None:
+    if not target_path.exists():
         return None
 
     try:
