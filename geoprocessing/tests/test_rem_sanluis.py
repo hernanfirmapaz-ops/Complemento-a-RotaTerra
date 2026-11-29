@@ -23,12 +23,33 @@ FIXTURE_CSV = Path(__file__).parent / "fixtures" / "rainfall" / "rem_villa_merce
 
 
 def test_rem_stations_catalogue():
+    """Verifica la carga del catálogo completo oficial de la REM (59 estaciones físicas)."""
     stations = load_rem_stations()
-    assert len(stations) >= 10
-    ids = {s["id"] for s in stations}
-    assert 42 in ids  # Villa Mercedes
-    assert 60 in ids  # Villa Reynolds
-    assert 47 in ids  # El Trapiche
+    assert len(stations) == 59
+    by_id = {s["id"]: s for s in stations}
+
+    # Verificar estaciones clave y correcciones de identificación respecto al catálogo anterior
+    assert 42 in by_id and by_id[42]["name"] == "Villa Mercedes"
+    assert 60 in by_id and by_id[60]["name"] == "Villa Reynolds"
+    assert 47 in by_id and by_id[47]["name"] == "El Trapiche"
+    assert 12 in by_id and by_id[12]["name"] == "Fraga"
+    assert 13 in by_id and by_id[13]["name"] == "Justo Daract"
+    assert 27 in by_id and by_id[27]["name"] == "Merlo"
+    assert 8 in by_id and by_id[8]["name"] == "Concarán"
+    assert 34 in by_id and by_id[34]["name"] == "San Martín"
+    assert 38 in by_id and by_id[38]["name"] == "Unión"
+    assert 29 in by_id and by_id[29]["name"] == "Nogolí"
+    assert 88 in by_id and by_id[88]["name"] == "AgroZAL"
+
+    # Verificar que las cotas y fechas de inicio no se inventan (Regla 2)
+    for s in stations:
+        assert "id" in s and isinstance(s["id"], int)
+        assert "name" in s and len(s["name"]) > 0
+        assert "latitude" in s and -36.5 <= s["latitude"] <= -31.5
+        assert "longitude" in s and -68.0 <= s["longitude"] <= -64.0
+        assert s.get("elevation_m") is None, f"Cota de estación {s['name']} debe ser None (a verificar)"
+        assert s.get("start_date") is None, f"Fecha de inicio de {s['name']} debe ser None (a verificar)"
+        assert s.get("operator") == "REM - Universidad de La Punta"
 
 
 def test_find_nearest_rem_station_in_range():
@@ -285,4 +306,33 @@ def test_get_rem_return_periods_in_range_and_other_stations():
     # 3. Coordenadas fuera de rango de San Luis
     out_rp = get_rem_return_periods(-60.58, -33.91)
     assert out_rp is None
+
+
+def test_parsear_catalogo_rem_offline():
+    """Verifica que la función parsear_catalogo_rem procese correctamente fragmentos oficiales sin internet."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from generar_catalogo_rem import parsear_catalogo_rem
+
+    sample_js = """
+    vEstaciones =[[42,"Villa Mercedes",-33.678586,-65.504645,new Date(1795992420000),24.0,0.0,"REM",1,0,0,0,0],
+                  [99,"Estacion Sintetica Pronostico",-33.0,-66.0,new Date(1795992420000),20.0,0.0,"PRONO",1,0,0,0,0],
+                  [12,"Fraga",-33.50133,-65.79225,new Date(1795992420000),22.5,0.0,"REM",1,0,0,0,0]];
+    """
+    stations = parsear_catalogo_rem(sample_js, download_date_str="2026-11-29")
+    assert len(stations) == 2  # Solo REM, descarta PRONO
+    assert stations[0]["id"] == 12  # Ordenado por id
+    assert stations[0]["name"] == "Fraga"
+    assert stations[1]["id"] == 42
+    assert stations[1]["name"] == "Villa Mercedes"
+    assert stations[0]["elevation_m"] is None
+    assert stations[0]["start_date"] is None
+    assert stations[0]["operator"] == "REM - Universidad de La Punta"
+    assert stations[0]["download_date"] == "2026-11-29"
+
 

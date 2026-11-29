@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import math
 import urllib.error
 import urllib.request
@@ -25,131 +26,618 @@ from geoprocessing.supuestos import SUPUESTO_REM_DISTANCIA_MAX_KM
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CACHE_DIR = DATA_DIR / "cache" / "rem_sanluis"
-REM_STATIONS_FILE = DATA_DIR / "rem_estaciones.json"
+REM_STATIONS_FILE = DATA_DIR / "rem_sanluis" / "rem_estaciones.json"
+REM_STATIONS_ALT_FILE = DATA_DIR / "rem_estaciones.json"
+REM_STATIONS_FIXTURE_FILE = (
+    Path(__file__).resolve().parent.parent
+    / "tests"
+    / "fixtures"
+    / "rainfall"
+    / "rem_estaciones_fixture.json"
+)
 
 BASE_URL_CSV = "https://clima.sanluis.gob.ar/ObtenerCsv.aspx"
 
-# Catálogo de 14 estaciones meteorológicas de la Red de Estaciones Meteorológicas (REM) de San Luis.
+# Catálogo completo oficial de 59 estaciones meteorológicas de la Red de Estaciones Meteorológicas (REM) de San Luis.
 # Fuente oficial: Red de Estaciones Meteorológicas (REM), Universidad de La Punta (ULP), Gobierno de San Luis.
-# URL oficial: https://clima.sanluis.gob.ar/Index.aspx
-# Fecha de consulta: 2026-11-23.
+# URL oficial: https://clima.sanluis.gob.ar/InfoEstaciones.aspx
+# Fecha de descarga: 2026-11-29. Generado de forma reproducible mediante scripts/generar_catalogo_rem.py.
 #
 # Nota de verificación:
-# - Coordenadas (latitud y longitud): verificadas en el mapa del portal oficial de la REM (https://clima.sanluis.gob.ar/Index.aspx).
-# - Cotas de elevación (elevation_m): no se encuentran publicadas explícitamente en el portal web de la REM;
-#   se registran como None (a verificar) para evitar datos inventados (Regla 2).
+# - Coordenadas (latitud y longitud): extraídas directamente de vEstaciones en InfoEstaciones.aspx (cp1252, sistema "REM").
+# - Cotas de elevación (elevation_m) y fechas de inicio (start_date): no se encuentran publicadas explícitamente en el
+#   portal web de la REM (InfoEstaciones.aspx ni Index.aspx ni Estacion.aspx); se registran como None (a verificar)
+#   para evitar datos inventados (Regla 2).
 REM_STATIONS: list[dict[str, Any]] = [
     {
-        "id": 42,
-        "name": "Villa Mercedes",
-        "latitude": -33.6786,
-        "longitude": -65.5046,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 1,
+        "name": "Alto Pelado",
+        "latitude": -33.83756,
+        "longitude": -66.13864,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 60,
-        "name": "Villa Reynolds",
-        "latitude": -33.7255,
-        "longitude": -65.3858,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 2,
+        "name": "Anchorena",
+        "latitude": -35.6731,
+        "longitude": -65.42411,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 47,
-        "name": "El Trapiche",
-        "latitude": -33.1086,
-        "longitude": -66.0647,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 3,
+        "name": "Bajada Nueva",
+        "latitude": -35.16846,
+        "longitude": -66.49468,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 4,
+        "name": "Baldecito",
+        "latitude": -32.34821,
+        "longitude": -66.20278,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 5,
+        "name": "Batavia",
+        "latitude": -34.77845,
+        "longitude": -65.68851,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 6,
+        "name": "Beazley",
+        "latitude": -33.75676,
+        "longitude": -66.64833,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 7,
+        "name": "Buena Esperanza",
+        "latitude": -34.75682,
+        "longitude": -65.25261,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 8,
+        "name": "Concarán",
+        "latitude": -32.55445,
+        "longitude": -65.24881,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 9,
+        "name": "Desaguadero",
+        "latitude": -33.40499,
+        "longitude": -67.1494,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 10,
+        "name": "El Amago",
+        "latitude": -32.72055,
+        "longitude": -66.1628,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 12,
+        "name": "Fraga",
+        "latitude": -33.50133,
+        "longitude": -65.79225,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
         "id": 13,
         "name": "Justo Daract",
-        "latitude": -33.8569,
-        "longitude": -65.1822,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "latitude": -33.85085,
+        "longitude": -65.17382,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 14,
+        "name": "La Angelina",
+        "latitude": -34.36133,
+        "longitude": -65.32747,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 15,
+        "name": "La Calera",
+        "latitude": -32.87713,
+        "longitude": -66.84113,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 16,
+        "name": "La Cumbre",
+        "latitude": -33.34238,
+        "longitude": -66.12125,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 17,
+        "name": "La Esquina",
+        "latitude": -33.14587,
+        "longitude": -65.37258,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 19,
+        "name": "La Punilla",
+        "latitude": -33.14373,
+        "longitude": -65.0837,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 20,
+        "name": "La Punta",
+        "latitude": -33.15642,
+        "longitude": -66.31473,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 21,
+        "name": "La Toma",
+        "latitude": -33.05243,
+        "longitude": -65.61933,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 22,
+        "name": "La Tranca",
+        "latitude": -32.33969,
+        "longitude": -67.2662,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 23,
+        "name": "Lafinur",
+        "latitude": -32.05826,
+        "longitude": -65.34197,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 26,
+        "name": "Martín de Loyola",
+        "latitude": -35.71217,
+        "longitude": -66.35322,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 27,
+        "name": "Merlo",
+        "latitude": -32.33348,
+        "longitude": -65.01432,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 28,
+        "name": "Naschel",
+        "latitude": -32.91946,
+        "longitude": -65.37194,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 29,
+        "name": "Nogolí",
+        "latitude": -32.9188,
+        "longitude": -66.32607,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 30,
+        "name": "Nueva Galia",
+        "latitude": -35.11305,
+        "longitude": -65.25683,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 31,
+        "name": "Paso Grande",
+        "latitude": -32.87672,
+        "longitude": -65.63421,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 32,
+        "name": "San Francisco",
+        "latitude": -32.60059,
+        "longitude": -66.12823,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 34,
+        "name": "San Martín",
+        "latitude": -32.41002,
+        "longitude": -65.67489,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 35,
+        "name": "Santa Rosa",
+        "latitude": -32.34359,
+        "longitude": -65.20872,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 36,
+        "name": "San Miguel",
+        "latitude": -32.14099,
+        "longitude": -65.81574,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 37,
+        "name": "Tilisarao",
+        "latitude": -32.73375,
+        "longitude": -65.29536,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 38,
+        "name": "Unión",
+        "latitude": -35.1546,
+        "longitude": -65.94489,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 39,
+        "name": "Villa de Praga",
+        "latitude": -32.53259,
+        "longitude": -65.64681,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 40,
+        "name": "Villa Gral. Roca",
+        "latitude": -32.66487,
+        "longitude": -66.45049,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 41,
+        "name": "Villa Larca",
+        "latitude": -32.61817,
+        "longitude": -64.98036,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 42,
+        "name": "Villa Mercedes",
+        "latitude": -33.678586,
+        "longitude": -65.504645,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 43,
+        "name": "Zanjitas",
+        "latitude": -33.80497,
+        "longitude": -66.41587,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 44,
+        "name": "Navia",
+        "latitude": -34.77453,
+        "longitude": -66.5858,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 45,
+        "name": "Valle de Pancanta",
+        "latitude": -32.87029,
+        "longitude": -66.10596,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 46,
+        "name": "San Luis Rural",
+        "latitude": -33.33604,
+        "longitude": -66.43529,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 47,
+        "name": "El Trapiche",
+        "latitude": -33.102925,
+        "longitude": -66.057381,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 48,
+        "name": "Merlo Alto",
+        "latitude": -32.35308,
+        "longitude": -64.96828,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 49,
+        "name": "Coronel Alzogaray",
+        "latitude": -33.46051,
+        "longitude": -65.42903,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 50,
+        "name": "La Botija",
+        "latitude": -32.23766,
+        "longitude": -66.57863,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 51,
+        "name": "Potrero de los Funes",
+        "latitude": -33.23122,
+        "longitude": -66.22822,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 52,
+        "name": "Soven",
+        "latitude": -34.17522,
+        "longitude": -65.33552,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 53,
+        "name": "Quebrada de las Higueritas",
+        "latitude": -32.39472,
+        "longitude": -65.91894,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 54,
+        "name": "Los Coros",
+        "latitude": -33.63525,
+        "longitude": -66.51341,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 55,
+        "name": "Estancia Grande",
+        "latitude": -33.19227,
+        "longitude": -66.13736,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
+    },
+    {
+        "id": 56,
+        "name": "Las Chacras",
+        "latitude": -33.26172,
+        "longitude": -66.24302,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
+        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
         "id": 58,
         "name": "Aeropuerto San Luis",
-        "latitude": -33.2722,
-        "longitude": -66.3578,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "latitude": -33.275921,
+        "longitude": -66.353356,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 34,
-        "name": "La Toma",
-        "latitude": -33.0531,
-        "longitude": -65.6236,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 59,
+        "name": "Aeropuerto Valle del Conlara",
+        "latitude": -32.378914,
+        "longitude": -65.180141,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 25,
-        "name": "Merlo",
-        "latitude": -32.3425,
-        "longitude": -65.0131,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 60,
+        "name": "Villa Reynolds",
+        "latitude": -33.725452,
+        "longitude": -65.385817,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 18,
-        "name": "Buena Esperanza",
-        "latitude": -34.7572,
-        "longitude": -65.2536,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 85,
+        "name": "Donovan",
+        "latitude": -33.337614,
+        "longitude": -66.232069,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 61,
-        "name": "Unión",
-        "latitude": -35.1539,
-        "longitude": -65.9458,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 86,
+        "name": "Varela",
+        "latitude": -34.1225,
+        "longitude": -66.463889,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 72,
-        "name": "Fraga",
-        "latitude": -33.4933,
-        "longitude": -65.7906,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 87,
+        "name": "La Florida - Dique",
+        "latitude": -33.1142,
+        "longitude": -66.0041,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 31,
-        "name": "Concarán",
-        "latitude": -32.5614,
-        "longitude": -65.2428,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 88,
+        "name": "AgroZAL",
+        "latitude": -33.645064,
+        "longitude": -65.379406,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
     {
-        "id": 67,
-        "name": "Tilisarao",
-        "latitude": -32.7333,
-        "longitude": -65.2917,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
+        "id": 89,
+        "name": "Filo-Merlo",
+        "latitude": -32.3775,
+        "longitude": -64.925833,
+        "elevation_m": None,  # a verificar (no publicado en InfoEstaciones ni Index.aspx)
+        "start_date": None,  # a verificar (no publicado en el portal)
         "operator": "REM - Universidad de La Punta",
-    },
-    {
-        "id": 54,
-        "name": "Quines",
-        "latitude": -32.2333,
-        "longitude": -65.8000,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
-        "operator": "REM - Universidad de La Punta",
-    },
-    {
-        "id": 49,
-        "name": "Nogolí",
-        "latitude": -32.9167,
-        "longitude": -66.3167,
-        "elevation_m": None,  # a verificar (no publicado en Index.aspx)
-        "operator": "REM - Universidad de La Punta",
+        "download_date": "2026-11-29",
     },
 ]
 
@@ -168,17 +656,20 @@ def haversine_distance_km(lon1: float, lat1: float, lon2: float, lat2: float) ->
 
 
 def load_rem_stations() -> list[dict[str, Any]]:
-    """Carga el catálogo de estaciones REM locales o recurre al catálogo maestro verificado."""
-    if REM_STATIONS_FILE.exists():
-        try:
-            with open(REM_STATIONS_FILE, encoding="utf-8") as f:
-                import json
+    """Carga el catálogo completo oficial de estaciones REM (59 estaciones).
 
-                data = json.load(f)
-                if isinstance(data, list) and len(data) > 0:
-                    return data
-        except Exception:
-            pass
+    Prioriza data/rem_sanluis/rem_estaciones.json, data/rem_estaciones.json y el fixture de tests,
+    recurriendo al catálogo maestro verificado incorporado si los archivos no estuviesen presentes.
+    """
+    for p in (REM_STATIONS_FILE, REM_STATIONS_ALT_FILE, REM_STATIONS_FIXTURE_FILE):
+        if p.exists():
+            try:
+                with open(p, encoding="utf-8") as f:
+                    data = json.load(f)
+                    if isinstance(data, list) and len(data) > 0:
+                        return data
+            except Exception:
+                continue
     return REM_STATIONS
 
 
