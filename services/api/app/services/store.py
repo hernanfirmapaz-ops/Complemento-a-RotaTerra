@@ -12,6 +12,7 @@ PostGIS reemplaza a field.json / terrain.json en la Fase 1–2 (SDD §8–9).
 from __future__ import annotations
 
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -19,7 +20,7 @@ from pathlib import Path
 
 from services.api.app.core.config import DATA_DIR
 
-_ID = re.compile(r"^[0-9a-f]{32}$")
+_ID = re.compile(r"^[0-9a-f]{8,64}$")
 
 
 class NotFound(LookupError):
@@ -35,9 +36,23 @@ def new_id() -> str:
 
 
 def field_dir(field_id: str) -> Path:
-    if not _ID.match(field_id):  # evita rutas arbitrarias (../) armadas con el id
+    if not isinstance(field_id, str) or not _ID.fullmatch(field_id):
         raise NotFound(field_id)
-    return DATA_DIR / field_id
+    p = os.path.normpath(os.path.join(str(DATA_DIR), field_id))
+    data_dir_str = os.path.normpath(str(DATA_DIR))
+    if not p.startswith(data_dir_str + os.sep) and p != data_dir_str:
+        raise NotFound(field_id)
+    return Path(p)
+
+
+def load_soil(field_id: str) -> dict | None:
+    ruta = field_dir(field_id) / "soil.json"
+    if not ruta.exists():
+        return None
+    try:
+        return json.loads(ruta.read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 
 def save_field(data: dict) -> dict:
