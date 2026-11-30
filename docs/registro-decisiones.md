@@ -86,6 +86,20 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 
 ---
 
+## D-006 · Uso y redistribución de los datos de la REM San Luis
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-11-30 |
+| Estado | Vigente |
+| Decisión | Se usan y se publican en el repositorio las series de la REM San Luis (`data/rem_sanluis/`). |
+| Base | Permiso otorgado por la Universidad de La Punta, informado por Hernán Firmapaz el 30/11/2026. La constancia queda en poder de Hernán, fuera del repositorio. |
+| Atribución obligatoria | En la app, en los informes y en `docs/data-sources.md`: "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta". |
+| Alcance | Las series ya publicadas (estación 42 diaria 2007–2025, máximos anuales, catálogo de estaciones) y las que se agreguen de la misma red (#121). |
+| Cambiaría si | La ULP modifica o condiciona el permiso. |
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |
