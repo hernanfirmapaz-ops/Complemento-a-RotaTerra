@@ -47,7 +47,7 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 | Campo | Contenido |
 |---|---|
 | Fecha | 2026-11-30 |
-| Estado | Vigente (implementado) |
+| Estado | Vigente, valores actualizados por D-005 |
 | Antes | Valor único 1,15 m = 1 × NMAD de Copernicus contra 76 puntos de nivelación IGN (Spec 014, tesela S34 W066). |
 | Decisión | σ por zona geomorfológica y umbral = k × √2 × σ, con k = 1,645 (95 % unilateral). |
 
@@ -83,6 +83,37 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 | Decisión | Validar los DEM libres contra ICESat-2 ATL08 v7 en lugar de pagar puntos de control. |
 | Método | Descarga con credenciales Earthdata (GitHub Secrets), filtros de calidad del ATBD, conversión de altura elipsoidal a ortométrica con el geoide de cada DEM (EGM2008 / EGM96, recortes en `data/geoid/`), descarte de segmentos fuera del recorte geoidal, muestreo estratificado por zona (200.000 segmentos, semilla 42), métricas robustas (sesgo mediana, NMAD, RMSE, LE90, P95). |
 | Limitaciones conocidas | La distribución estacional solo muestra verano y otoño, y falta 2023 (en corrección). La sierra tiene pocos segmentos. |
+
+---
+
+## D-005 · Valores definitivos de sigma por zona (validación ICESat-2 completa)
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-11-30 |
+| Estado | Vigente |
+| Evidencia | Corrida definitiva `46534757239` (issue #20): `1.646.995` segmentos ATL08 v7 válidos (2019–2025), `27` de `28` combinaciones año/estación (falta primavera 2023), muestra estratificada por zona de `200.000` segmentos (semilla `42`). |
+| Decisión | Actualizar los σ por zona geomorfológica de D-003 con la validación completa y recalcular los umbrales de profundidad (`k = 1,645`, `umbral = k × √2 × σ`). |
+
+### Tabla por zona geomorfológica (Copernicus GLO-30)
+
+| Zona | N (muestra) | NMAD (m) | Umbral (m) |
+|---|---|---|---|
+| Llanura medanosa | 185.896 | **0,38** | **0,88** |
+| Piedemonte | 12.500 | **0,68** | **1,58** |
+| Sierra | 1.080 (orientativo) | **2,09** | **4,86** |
+| Zona indeterminada | — | — | 4,86 (el más conservador) |
+
+### Desagregación por cobertura (Copernicus GLO-30)
+
+| Cobertura | NMAD (m) |
+|---|---|
+| Sin dosel | 0,29 |
+| Con vegetación | 0,50 |
+
+**Nota de estabilidad temporal:** con 10 gránulos iniciales la llanura medanosa daba entre `0,28` y `0,35 m`; el valor se estabilizó en `0,38 m` al incorporar la cobertura temporal completa (`2019–2025`).
+
+**Cambiaría si:** se incorporan más gránulos futuros o validación independiente con datos de campo o LiDAR en San Luis.
 
 ---
 
