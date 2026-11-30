@@ -67,13 +67,214 @@ def buscar_granulos_cmr(
         return entries
 
 
+def _extract_segments_from_h5(
+    h5_path: Path,
+    bbox: list[float],
+) -> list[dict[str, Any]]:
+    """Extrae geosegmentos de 20 m (ATL08 v007) o segmentos de 100 m dentro del bbox."""
+    import h5py
+    import numpy as np
+
+    min_lon, min_lat, max_lon, max_lat = bbox
+    beams = ("gt1l", "gt1r", "gt2l", "gt2r", "gt3l", "gt3r")
+    features: list[dict[str, Any]] = []
+    granule_id = h5_path.name
+
+    with h5py.File(h5_path, "r") as f:
+        for beam in beams:
+            if beam not in f or "land_segments" not in f[beam]:
+                continue
+            ls = f[beam]["land_segments"]
+            terrain = ls.get("terrain")
+            canopy = ls.get("canopy")
+            if terrain is None or "h_te_uncertainty" not in terrain:
+                continue
+
+            # Detectar si el gránulo trae geosegmentos de 20 m (ATL08 v007)
+            use_20m = (
+                "h_te_best_fit_20m" in terrain
+                and ("latitude_20m" in ls or "latitude_20" in ls)
+                and ("longitude_20m" in ls or "longitude_20" in ls)
+            )
+            if use_20m:
+                lat_arr = np.asarray(ls["latitude_20m" if "latitude_20m" in ls else "latitude_20"])
+                lon_arr = np.asarray(ls["longitude_20m" if "longitude_20m" in ls else "longitude_20"])
+                h_te_arr = np.asarray(terrain["h_te_best_fit_20m"])
+                if canopy is not None and "h_canopy_20m" in canopy:
+                    h_can_arr = np.asarray(canopy["h_canopy_20m"])
+                elif canopy is not None and "h_canopy" in canopy:
+                    h_can_arr = np.asarray(canopy["h_canopy"])
+                else:
+                    h_can_arr = None
+            else:
+                if "latitude" not in ls or "longitude" not in ls or "h_te_best_fit" not in terrain:
+                    continue
+                lat_arr = np.asarray(ls["latitude"])
+                lon_arr = np.asarray(ls["longitude"])
+                h_te_arr = np.asarray(terrain["h_te_best_fit"])
+                h_can_arr = np.asarray(canopy["h_canopy"]) if (canopy is not None and "h_canopy" in canopy) else None
+
+            unc_100 = np.asarray(terrain["h_te_uncertainty"])
+            cloud_100 = np.asarray(ls["cloud_flag_atm"]) if "cloud_flag_atm" in ls else None
+            night_100 = np.asarray(ls["night_flag"]) if "night_flag" in ls else None
+            slope_100 = np.asarray(terrain["terrain_slope"]) if "terrain_slope" in terrain else None
+            seg_beg_100 = np.asarray(ls["segment_id_beg"]) if "segment_id_beg" in ls else None
+
+            if cloud_100 is None or night_100 is None or seg_beg_100 is None:
+                continue
+
+            # Alinear dimensiones (N, 5) vs (N,)
+            if lat_arr.ndim == 2:
+                n_sub = lat_arr.shape[1]
+                unc_arr = np.repeat(unc_100[:, None], n_sub, axis=1).ravel()
+                cloud_arr = np.repeat(cloud_100[:, None], n_sub, axis=1).ravel()
+                night_arr = np.repeat(night_100[:, None], n_sub, axis=1).ravel()
+                slope_arr = (
+                    np.repeat(slope_100[:, None], n_sub, axis=1).ravel()
+                    if slope_100 is not None
+                    else np.zeros(lat_arr.size, dtype=float)
+                )
+                seg_ids = np.repeat(seg_beg_100[:, None], n_sub, axis=1)
+                sub_idx = np.tile(np.arange(n_sub), (lat_arr.shape[0], 1))
+                seg_id_arr = (seg_ids * 10 + sub_idx).ravel()
+                if h_can_arr is not None and h_can_arr.ndim == 1:
+                    h_can_arr = np.repeat(h_can_arr[:, None], n_sub, axis=1)
+                lat_flat = lat_arr.ravel()
+                lon_flat = lon_arr.ravel()
+                h_te_flat = h_te_arr.ravel()
+                h_can_flat = h_can_arr.ravel() if h_can_arr is not None else None
+            else:
+                lat_flat = lat_arr.ravel()
+                lon_flat = lon_arr.ravel()
+                h_te_flat = h_te_arr.ravel()
+                unc_arr = unc_100.ravel()
+                cloud_arr = cloud_100.ravel()
+                night_arr = night_100.ravel()
+                slope_arr = slope_100.ravel() if slope_100 is not None else np.zeros(lat_flat.size, dtype=float)
+                seg_id_arr = seg_beg_100.ravel()
+                h_can_flat = h_can_arr.ravel() if h_can_arr is not None else None
+
+            valid_mask = (
+                np.isfinite(lat_flat)
+                & np.isfinite(lon_flat)
+                & np.isfinite(h_te_flat)
+                & np.isfinite(unc_arr)
+                & (np.abs(h_te_flat) < 1e20)
+                & (np.abs(unc_arr) < 1e20)
+                & (lon_flat >= min_lon)
+                & (lon_flat <= max_lon)
+                & (lat_flat >= min_lat)
+                & (lat_flat <= max_lat)
+            )
+
+            idxs = np.where(valid_mask)[0]
+            for i in idxs:
+                can_val = None
+                if h_can_flat is not None and np.isfinite(h_can_flat[i]) and abs(h_can_flat[i]) < 1e20:
+                    can_val = float(h_can_flat[i])
+                slope_val = float(slope_arr[i]) if np.isfinite(slope_arr[i]) and abs(slope_arr[i]) < 1e20 else 0.0
+                lon_v = float(lon_flat[i])
+                lat_v = float(lat_flat[i])
+                props: dict[str, Any] = {
+                    "segment_id": f"{beam}_{int(seg_id_arr[i])}",
+                    "beam": beam,
+                    "granule_id": granule_id,
+                    "cloud_flag_atm": int(cloud_arr[i]),
+                    "night_flag": int(night_arr[i]),
+                    "terrain_slope": slope_val,
+                    "h_te_uncertainty_m": float(unc_arr[i]),
+                }
+                if use_20m:
+                    props["latitude_20"] = lat_v
+                    props["longitude_20"] = lon_v
+                    props["h_te_best_fit_20m"] = float(h_te_flat[i])
+                    if can_val is not None:
+                        props["h_canopy_20m"] = can_val
+                else:
+                    props["latitude"] = lat_v
+                    props["longitude"] = lon_v
+                    props["h_te_best_fit_m"] = float(h_te_flat[i])
+                    if can_val is not None:
+                        props["h_canopy_m"] = can_val
+
+                features.append({
+                    "type": "Feature",
+                    "geometry": {"type": "Point", "coordinates": [lon_v, lat_v]},
+                    "properties": props,
+                })
+
+    return features
+
+
+def descargar_y_extraer_segmentos(
+    bbox: list[float],
+    version: str = "007",
+    limit: int = 10,
+    download_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Autentica con earthaccess (strategy='environment'), descarga gránulos ATL08 y extrae segmentos."""
+    import earthaccess
+
+    auth = earthaccess.login(strategy="environment")
+    if not getattr(auth, "authenticated", False):
+        raise RuntimeError("No se pudo autenticar con NASA Earthdata mediante variables de entorno.")
+
+    granules = earthaccess.search_data(
+        short_name="ATL08",
+        version=version,
+        bounding_box=tuple(bbox),
+        count=limit,
+    )
+    target_dir = download_dir or (DEFAULT_OUT_DIR / "granules")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    downloaded_files = earthaccess.download(granules, local_path=str(target_dir)) if granules else []
+    features: list[dict[str, Any]] = []
+    for fpath in downloaded_files:
+        p = Path(fpath)
+        if p.exists() and p.suffix in (".h5", ".hdf5"):
+            features.extend(_extract_segments_from_h5(p, bbox))
+
+    return {
+        "type": "FeatureCollection",
+        "metadata": {
+            "producto": f"ICESat-2 ATL08 (Land and Vegetation Height, Version {version})",
+            "fuente": "NASA National Snow and Ice Data Center (NSIDC) Distributed Active Archive Center (DAAC)",
+            "fecha_descarga": date.today().isoformat(),
+            "bbox_consulta": bbox,
+            "alcance_geografico": "San Luis y franja de borde de provincias limítrofes",
+            "granulos_descargados": len(downloaded_files),
+            "total_segmentos": len(features),
+        },
+        "features": features,
+    }
+
+
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Consulta y descarga metadatos de ICESat-2 ATL08.")
+    parser = argparse.ArgumentParser(description="Consulta y descarga metadatos o segmentos de ICESat-2 ATL08.")
     parser.add_argument("--bbox", nargs=4, type=float, default=DEFAULT_BBOX, help="min_lon min_lat max_lon max_lat")
-    parser.add_argument("--limit", type=int, default=10, help="Cantidad máxima de gránulos a consultar.")
+    parser.add_argument("--limit", type=int, default=10, help="Cantidad máxima de gránulos a consultar/descargar.")
     parser.add_argument("--version", type=str, default="007", help="Versión del producto ATL08 en NASA CMR (por defecto 007).")
+    parser.add_argument("--download-segments", action="store_true", help="Descargar gránulos HDF5 vía earthaccess y extraer segmentos GeoJSON.")
     parser.add_argument("--out", type=str, default=None, help="Ruta de guardado para el archivo JSON de salida.")
     args = parser.parse_args()
+
+    out_dir = DEFAULT_OUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.download_segments:
+        out_file = Path(args.out) if args.out else out_dir / f"atl08_v{args.version}_segmentos_{date.today().strftime('%Y%m%d')}.geojson"
+        print(f"Descargando hasta {args.limit} gránulos ATL08 v{args.version} para bbox {args.bbox} ...")
+        res_geojson = descargar_y_extraer_segmentos(
+            bbox=args.bbox,
+            version=args.version,
+            limit=args.limit,
+        )
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        with open(out_file, "w", encoding="utf-8") as f:
+            json.dump(res_geojson, f, indent=2, ensure_ascii=False)
+        print(f"Segmentos extraídos ({res_geojson['metadata']['total_segmentos']}) guardados en: {out_file}")
+        return
 
     print(f"Consultando gránulos ATL08 v{args.version} para bbox {args.bbox} en NASA CMR ...")
     try:
@@ -83,8 +284,6 @@ def main() -> None:
         print(f"Aviso de conexión CMR: {e}", file=sys.stderr)
         entries = []
 
-    out_dir = DEFAULT_OUT_DIR
-    out_dir.mkdir(parents=True, exist_ok=True)
     out_file = Path(args.out) if args.out else out_dir / f"atl08_v{args.version}_catalogo_{date.today().strftime('%Y%m%d')}.json"
 
     res_json = {

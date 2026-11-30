@@ -1,0 +1,362 @@
+#!/usr/bin/env python3
+"""Script de validación regional de DEMs (Copernicus GLO-30, GEM-15, NASADEM) contra ICESat-2 ATL08.
+
+Lee un GeoJSON de segmentos ATL08, aplica filtros de calidad (descartando y contabilizando
+campos faltantes o segmentos fuera de umbral), exporta el recorte filtrado (CSV y GeoJSON),
+calcula sesgo, NMAD, RMSE y LE90 por fuente DEM, zona geomorfológica y cobertura, y genera
+el informe `resultado_icesat2.md`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from geoprocessing.dem.icesat2 import (  # noqa: E402
+    ATL08Segment,
+    filter_atl08_segments_with_stats,
+    validate_regional_dem_icesat2,
+)
+from geoprocessing.dem.sources import (  # noqa: E402
+    copernicus_tile,
+    fetch_copernicus,
+    fetch_opentopography,
+)
+
+
+def _export_filtered_segments(segments: list[ATL08Segment], out_dir: Path) -> tuple[Path, Path]:
+    """Exporta los segmentos ATL08 filtrados a GeoJSON y CSV."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    geojson_path = out_dir / "recorte_atl08_filtrado.geojson"
+    csv_path = out_dir / "recorte_atl08_filtrado.csv"
+
+    features = [
+        {
+            "type": "Feature",
+            "geometry": {"type": "Point", "coordinates": [s.longitude, s.latitude]},
+            "properties": s.to_dict(),
+        }
+        for s in segments
+    ]
+    geojson_path.write_text(
+        json.dumps({"type": "FeatureCollection", "features": features}, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    fieldnames = [
+        "segment_id",
+        "latitude",
+        "longitude",
+        "h_te_best_fit_m",
+        "h_te_uncertainty_m",
+        "h_canopy_m",
+        "cloud_flag_atm",
+        "night_flag",
+        "terrain_slope",
+        "granule_id",
+        "acquisition_date",
+    ]
+    with open(csv_path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        for s in segments:
+            row = {k: getattr(s, k) for k in fieldnames}
+            writer.writerow(row)
+
+    return geojson_path, csv_path
+
+
+def _merge_geotiffs(tif_paths: list[Path], out_tif: Path) -> Path:
+    """Combina múltiples GeoTIFFs en un único mosaico para validación regional."""
+    import rasterio
+    from rasterio.merge import merge
+
+    datasets = [rasterio.open(p) for p in tif_paths]
+    try:
+        mosaic, out_trans = merge(datasets)
+        out_meta = datasets[0].meta.copy()
+        out_meta.update({
+            "driver": "GTiff",
+            "height": mosaic.shape[1],
+            "width": mosaic.shape[2],
+            "transform": out_trans,
+        })
+        out_tif.parent.mkdir(parents=True, exist_ok=True)
+        with rasterio.open(out_tif, "w", **out_meta) as dst:
+            dst.write(mosaic)
+    finally:
+        for ds in datasets:
+            ds.close()
+    return out_tif
+
+
+def _prepare_copernicus_dem(segments: list[ATL08Segment], cache_dir: Path) -> Path | None:
+    """Descarga las teselas Copernicus GLO-30 necesarias para cubrir los segmentos y las fusiona."""
+    if not segments:
+        return None
+    tiles = sorted({copernicus_tile(s.latitude, s.longitude) for s in segments})
+    downloaded: list[Path] = []
+    for t in tiles:
+        # Extraer bbox de la tesela 1x1 desde su nombre (ej. S34_00_W066_00)
+        try:
+            ns = t[0]
+            lat_s = int(t[1:3])
+            ew = t[7]
+            lon_w = int(t[8:11])
+            min_lat = -lat_s if ns == "S" else lat_s
+            min_lon = -lon_w if ew == "W" else lon_w
+            tile_bbox = (min_lon + 0.001, min_lat + 0.001, min_lon + 0.999, min_lat + 0.999)
+            dest = cache_dir / f"cop30_{t}.tif"
+            if not dest.exists():
+                fetch_copernicus(tile_bbox, dest)
+            if dest.exists():
+                downloaded.append(dest)
+        except Exception:
+            continue
+
+    if not downloaded:
+        return None
+    if len(downloaded) == 1:
+        return downloaded[0]
+    return _merge_geotiffs(downloaded, cache_dir / "cop30_mosaic.tif")
+
+
+def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> Path | None:
+    """Intenta descargar NASADEM vía OpenTopography (si hay API key) o NASA Earthdata."""
+    if not segments:
+        return None
+    lons = [s.longitude for s in segments]
+    lats = [s.latitude for s in segments]
+    bbox = (min(lons) - 0.05, min(lats) - 0.05, max(lons) + 0.05, max(lats) + 0.05)
+
+    # Opción 1: OpenTopography API si está configurada
+    if os.environ.get("OPENTOPOGRAPHY_API_KEY"):
+        dest = cache_dir / "nasadem_ot.tif"
+        try:
+            fetch_opentopography(bbox, dest, demtype="NASADEM")
+            return dest
+        except Exception:
+            pass
+
+    # Opción 2: NASA Earthdata (NASADEM_HGT v001) usando credenciales ya autenticadas
+    try:
+        import earthaccess
+
+        granules = earthaccess.search_data(short_name="NASADEM_HGT", bounding_box=bbox, count=30)
+        if granules:
+            nasa_dir = cache_dir / "nasadem_hgt"
+            nasa_dir.mkdir(parents=True, exist_ok=True)
+            files = earthaccess.download(granules, local_path=str(nasa_dir))
+            tifs = [Path(f) for f in files if Path(f).suffix.lower() in (".tif", ".hgt")]
+            if len(tifs) == 1:
+                return tifs[0]
+            if len(tifs) > 1:
+                return _merge_geotiffs(tifs, cache_dir / "nasadem_mosaic.tif")
+    except Exception:
+        pass
+    return None
+
+
+def _fmt(val: float | int | None, dec: int = 2) -> str:
+    if val is None:
+        return "—"
+    if isinstance(val, int):
+        return str(val)
+    return f"{val:.{dec}f}".replace(".", ",")
+
+
+def build_markdown_report(
+    stats_filtro: dict[str, int],
+    results_by_source: dict[str, dict[str, Any]],
+) -> str:
+    """Construye el informe resultado_icesat2.md en Markdown."""
+    lines = [
+        "# Validación Regional ICESat-2 ATL08 (v007)",
+        "",
+        "## Resumen de segmentos ATL08",
+        "",
+        f"- **Segmentos leídos**: {stats_filtro['total_entrada']}",
+        f"- **Segmentos válidos usados**: {stats_filtro['validos']}",
+        f"- **Descartados por campos faltantes**: {stats_filtro['descartados_campos_faltantes']}",
+        f"- **Descartados por filtros de calidad ATBD**: {stats_filtro['descartados_calidad']}",
+        "",
+        "## Métricas globales por fuente DEM",
+        "",
+        "| Fuente DEM | Estado | N segmentos | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+    ]
+
+    labels = {
+        "copernicus_glo30": "Copernicus GLO-30 (EGM2008)",
+        "gem15": "Google GEM-15 DTM (EGM96)",
+        "nasadem": "NASADEM (EGM96)",
+    }
+
+    for src_key in ("copernicus_glo30", "gem15", "nasadem"):
+        res = results_by_source.get(src_key, {"status": "no_disponible"})
+        label = labels.get(src_key, src_key)
+        status = res.get("status", "no_disponible")
+        if status == "ok":
+            lines.append(
+                f"| {label} | OK | {_fmt(res.get('n_segmentos'), 0)} | "
+                f"{_fmt(res.get('sesgo_mediana_m'))} | {_fmt(res.get('nmad_m'))} | "
+                f"{_fmt(res.get('error_relieve_rmse_m'))} | {_fmt(res.get('le90_m'))} |"
+            )
+        else:
+            lines.append(f"| {label} | {status} | 0 | — | — | — | — |")
+
+    lines.extend([
+        "",
+        "## Desagregación por geomorfología y cobertura",
+        "",
+    ])
+
+    for src_key in ("copernicus_glo30", "gem15", "nasadem"):
+        res = results_by_source.get(src_key, {})
+        if res.get("status") != "ok":
+            continue
+        label = labels.get(src_key, src_key)
+        lines.append(f"### {label}")
+        lines.append("")
+        lines.append("#### Por zona geomorfológica")
+        lines.append("")
+        lines.append("| Zona | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        for z_key, z_label in (
+            ("llanura_medanosa", "Llanura medanosa"),
+            ("piedemonte", "Piedemonte"),
+            ("sierra", "Sierra"),
+        ):
+            st = res.get("estratificacion_zona", {}).get(z_key)
+            if st:
+                lines.append(
+                    f"| {z_label} | {st['count']} | {_fmt(st['mediana'])} | "
+                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} |"
+                )
+            else:
+                lines.append(f"| {z_label} | 0 | — | — | — | — |")
+
+        lines.append("")
+        lines.append("#### Por cobertura")
+        lines.append("")
+        lines.append("| Cobertura | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        for c_key, c_label in (
+            ("suelo_desnudo", "Suelo desnudo"),
+            ("vegetacion", "Con vegetación"),
+        ):
+            st = res.get("estratificacion_cobertura", {}).get(c_key)
+            if st:
+                lines.append(
+                    f"| {c_label} | {st['count']} | {_fmt(st['mediana'])} | "
+                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} |"
+                )
+            else:
+                lines.append(f"| {c_label} | 0 | — | — | — | — |")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def run_validation(
+    segments_geojson: Path,
+    out_dir: Path,
+    copernicus_tif: Path | None = None,
+    gem15_tif: Path | None = None,
+    nasadem_tif: Path | None = None,
+) -> dict[str, Any]:
+    """Ejecuta el pipeline completo de filtrado, validación multi-DEM y generación de informe."""
+    raw_data = json.loads(segments_geojson.read_text(encoding="utf-8"))
+    raw_items = raw_data.get("features", raw_data) if isinstance(raw_data, dict) else raw_data
+
+    valid_segments, stats_filtro = filter_atl08_segments_with_stats(raw_items, require_clear_sky=True)
+    geojson_out, csv_out = _export_filtered_segments(valid_segments, out_dir)
+
+    cache_dir = out_dir / "dem_cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    results_by_source: dict[str, dict[str, Any]] = {}
+
+    # 1. Copernicus GLO-30
+    cop_path = copernicus_tif or _prepare_copernicus_dem(valid_segments, cache_dir)
+    if cop_path and cop_path.exists() and valid_segments:
+        results_by_source["copernicus_glo30"] = validate_regional_dem_icesat2(
+            dem_path=cop_path,
+            segments=valid_segments,
+            source_dem="copernicus_glo30",
+        )
+    else:
+        results_by_source["copernicus_glo30"] = {"status": "sin_datos"}
+
+    # 2. Google GEM-15 DTM
+    gem_env = os.environ.get("GEM15_DEM_PATH")
+    gem_path = gem15_tif or (Path(gem_env) if gem_env else None)
+    if gem_path and gem_path.exists() and valid_segments:
+        results_by_source["gem15"] = validate_regional_dem_icesat2(
+            dem_path=gem_path,
+            segments=valid_segments,
+            source_dem="gem15",
+        )
+    else:
+        results_by_source["gem15"] = {"status": "no_disponible (requiere archivo local / GEE)"}
+
+    # 3. NASADEM
+    nasa_path = nasadem_tif or _prepare_nasadem(valid_segments, cache_dir)
+    if nasa_path and nasa_path.exists() and valid_segments:
+        results_by_source["nasadem"] = validate_regional_dem_icesat2(
+            dem_path=nasa_path,
+            segments=valid_segments,
+            source_dem="nasadem",
+        )
+    else:
+        results_by_source["nasadem"] = {"status": "no_disponible"}
+
+    report_md = build_markdown_report(stats_filtro, results_by_source)
+    report_path = out_dir / "resultado_icesat2.md"
+    report_path.write_text(report_md, encoding="utf-8")
+
+    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_file:
+        with open(summary_file, "a", encoding="utf-8") as sf:
+            sf.write(report_md + "\n")
+
+    return {
+        "stats_filtro": stats_filtro,
+        "results_by_source": results_by_source,
+        "geojson_out": str(geojson_out),
+        "csv_out": str(csv_out),
+        "report_path": str(report_path),
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Valida Copernicus GLO-30, GEM-15 y NASADEM con ICESat-2 ATL08.")
+    parser.add_argument("--segments", type=str, required=True, help="Ruta al GeoJSON de segmentos ATL08 descargados.")
+    parser.add_argument("--out-dir", type=str, default="dist-icesat2", help="Directorio de salida para artefactos e informe.")
+    parser.add_argument("--copernicus-tif", type=str, default=None, help="GeoTIFF local opcional de Copernicus GLO-30.")
+    parser.add_argument("--gem15-tif", type=str, default=None, help="GeoTIFF local opcional de Google GEM-15 DTM.")
+    parser.add_argument("--nasadem-tif", type=str, default=None, help="GeoTIFF local opcional de NASADEM.")
+    args = parser.parse_args()
+
+    out = run_validation(
+        segments_geojson=Path(args.segments),
+        out_dir=Path(args.out_dir),
+        copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
+        gem15_tif=Path(args.gem15_tif) if args.gem15_tif else None,
+        nasadem_tif=Path(args.nasadem_tif) if args.nasadem_tif else None,
+    )
+    print(f"Informe generado: {out['report_path']}")
+    print(f"Recorte filtrado: {out['csv_out']} / {out['geojson_out']}")
+
+
+if __name__ == "__main__":
+    main()
