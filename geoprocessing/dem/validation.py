@@ -103,6 +103,31 @@ def convert_ellipsoidal_to_orthometric(
     return float(H_out)
 
 
+def convert_ellipsoidal_to_orthometric_many(
+    lons: np.ndarray,
+    lats: np.ndarray,
+    h_ellips: np.ndarray,
+    target_geoid: str = "EGM2008",
+    geoid_dir: Path | str | None = None,
+) -> np.ndarray:
+    """Convierte en bloque un arreglo de alturas elipsoidales WGS84 (h) a ortométricas (H = h - N).
+
+    Utiliza un único Transformer de pyproj sobre arrays numpy. Los puntos fuera del recorte
+    geoidal se devuelven como NaN en lugar de interrumpir el proceso.
+    """
+    lons_arr = np.asarray(lons, dtype=float)
+    lats_arr = np.asarray(lats, dtype=float)
+    h_arr = np.asarray(h_ellips, dtype=float)
+    if lons_arr.size == 0:
+        return np.empty(0, dtype=float)
+
+    trans = _get_geoid_transformer(geoid=target_geoid, direction="ellipsoidal_to_orthometric", geoid_dir=geoid_dir)
+    _, _, H_out = trans.transform(lons_arr, lats_arr, h_arr)
+    H_res = np.asarray(H_out, dtype=float).copy()
+    H_res[~np.isfinite(H_res)] = np.nan
+    return H_res
+
+
 def convert_orthometric_to_ellipsoidal(
     lon: float | list[float] | np.ndarray,
     lat: float | list[float] | np.ndarray,
@@ -561,6 +586,83 @@ def spatial_block_cross_validation(
         "status": "ok",
         "n_valid": len(valid),
         "n_blocks": len(blocks),
+        "block_size_km": block_size_km,
+        "raw_stats": raw_stats,
+        "in_sample_stats": in_sample_stats,
+        "block_loo_stats": block_loo_stats,
+    }
+
+
+def spatial_block_cross_validation_arrays(
+    lons: np.ndarray,
+    lats: np.ndarray,
+    dem_z: np.ndarray,
+    ref_z: np.ndarray,
+    block_size_km: float = 10.0,
+) -> dict[str, Any]:
+    """Versión vectorizada de Spatial Block Cross-Validation sobre arreglos numpy."""
+    lons_a = np.asarray(lons, dtype=float)
+    lats_a = np.asarray(lats, dtype=float)
+    dem_a = np.asarray(dem_z, dtype=float)
+    ref_a = np.asarray(ref_z, dtype=float)
+
+    valid_mask = np.isfinite(lons_a) & np.isfinite(lats_a) & np.isfinite(dem_a) & np.isfinite(ref_a)
+    n_valid = int(np.count_nonzero(valid_mask))
+    if n_valid < 2:
+        return {
+            "status": "insuficientes_puntos",
+            "n_valid": n_valid,
+            "n_blocks": 0,
+            "raw_stats": compute_robust_stats(np.array([])),
+            "in_sample_stats": compute_robust_stats(np.array([])),
+            "block_loo_stats": compute_robust_stats(np.array([])),
+        }
+
+    lons_v = lons_a[valid_mask]
+    lats_v = lats_a[valid_mask]
+    dem_v = dem_a[valid_mask]
+    ref_v = ref_a[valid_mask]
+
+    lat_mean = float(np.mean(lats_v))
+    deg_lat_km = 110.574
+    deg_lon_km = 111.320 * max(0.1, math.cos(math.radians(lat_mean)))
+    block_dlat = block_size_km / deg_lat_km
+    block_dlon = block_size_km / deg_lon_km
+
+    bx = np.floor(lons_v / block_dlon).astype(np.int64)
+    by = np.floor(lats_v / block_dlat).astype(np.int64)
+    # Codificar pares (bx, by) en clave única de 64 bits
+    block_keys = bx * 1_000_000_000 + by
+    _, inv = np.unique(block_keys, return_inverse=True)
+    n_blocks = int(inv.max()) + 1
+
+    raw_errors = dem_v - ref_v
+    raw_stats = compute_robust_stats(raw_errors)
+    in_sample_bias = float(np.median(raw_errors))
+    in_sample_stats = compute_robust_stats(raw_errors - in_sample_bias)
+
+    if n_blocks < 2:
+        return {
+            "status": "bloque_unico",
+            "n_valid": n_valid,
+            "n_blocks": 1,
+            "raw_stats": raw_stats,
+            "in_sample_stats": in_sample_stats,
+            "block_loo_stats": in_sample_stats,
+        }
+
+    block_loo_errors = np.empty(n_valid, dtype=float)
+    for b_id in range(n_blocks):
+        test_mask = inv == b_id
+        train_mask = ~test_mask
+        calib_bias = float(np.median(raw_errors[train_mask])) if np.any(train_mask) else in_sample_bias
+        block_loo_errors[test_mask] = (dem_v[test_mask] - calib_bias) - ref_v[test_mask]
+
+    block_loo_stats = compute_robust_stats(block_loo_errors)
+    return {
+        "status": "ok",
+        "n_valid": n_valid,
+        "n_blocks": n_blocks,
         "block_size_km": block_size_km,
         "raw_stats": raw_stats,
         "in_sample_stats": in_sample_stats,
