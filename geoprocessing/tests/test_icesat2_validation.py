@@ -23,6 +23,7 @@ from geoprocessing.dem.icesat2 import (
     ATL08Segment,
     classify_terrain_zone,
     filter_atl08_segments,
+    filter_atl08_segments_with_stats,
     load_atl08_fixture,
     validate_lot_dem_icesat2,
     validate_regional_dem_icesat2,
@@ -150,6 +151,7 @@ def test_filter_atl08_segments_atbd_rules():
                 "h_te_uncertainty": 0.18,
                 "h_canopy_20m": 0.2,
                 "cloud_flag_atm": 0,
+                "night_flag": 1,
             }
         },
     ]
@@ -173,6 +175,56 @@ def test_fixture_muestra_marcado_explicitamente_como_sintetico():
     assert "fuente" not in meta
     for feat in data["features"]:
         assert str(feat["properties"]["granule_id"]).startswith("SINTETICO_")
+
+
+def test_segmento_sin_altura_o_campos_faltantes_descartado_y_contado():
+    """Segmentos sin altura (h_te_best_fit) u otros campos obligatorios deben descartarse sin default 0.0 y contarse."""
+    seg_sin_altura = {
+        "properties": {
+            "segment_id": "sin_h",
+            "latitude": -33.30,
+            "longitude": -65.698,
+            "h_te_uncertainty_m": 0.15,
+            "cloud_flag_atm": 0,
+            "night_flag": 1,
+        }
+    }
+    seg_sin_night = {
+        "properties": {
+            "segment_id": "sin_night",
+            "latitude": -33.30,
+            "longitude": -65.698,
+            "h_te_best_fit_m": 780.0,
+            "h_te_uncertainty_m": 0.15,
+            "cloud_flag_atm": 0,
+        }
+    }
+    seg_valido = {
+        "properties": {
+            "segment_id": "ok_1",
+            "latitude": -33.30,
+            "longitude": -65.698,
+            "h_te_best_fit_m": 780.0,
+            "h_te_uncertainty_m": 0.15,
+            "h_canopy_m": 0.1,
+            "cloud_flag_atm": 0,
+            "night_flag": 1,
+        }
+    }
+
+    validos, stats = filter_atl08_segments_with_stats([seg_sin_altura, seg_sin_night, seg_valido])
+    assert len(validos) == 1
+    assert validos[0].segment_id == "ok_1"
+    assert stats["descartados_campos_faltantes"] == 2
+
+    lot_poly = box(-65.7078, -33.3118, -65.6880, -33.2884)
+    rep = validate_lot_dem_icesat2(
+        dem_path=PARCELA_205_DEM,
+        lot_polygon=lot_poly,
+        segments=[seg_sin_altura, seg_valido],
+    )
+    assert rep["n_segmentos"] == 1
+    assert rep["segmentos_descartados_campos_faltantes"] == 1
 
 
 def test_classify_terrain_zone():

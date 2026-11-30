@@ -79,6 +79,151 @@ class ATL08Segment:
         return asdict(self)
 
 
+def _first_present(props: dict[str, Any], *keys: str) -> Any:
+    """Devuelve el primer valor no nulo presente en props para las claves dadas, o None."""
+    for k in keys:
+        if k in props and props[k] is not None:
+            return props[k]
+    return None
+
+
+def _parse_atl08_segment(item: dict[str, Any] | ATL08Segment) -> ATL08Segment | None:
+    """Parsea un segmento ATL08 sin valores por omisión silenciosos para campos obligatorios.
+
+    Si falta cualquiera de los campos esenciales (segment_id, latitude, longitude,
+    h_te_best_fit_m, h_te_uncertainty_m, cloud_flag_atm, night_flag) o no son finitos,
+    devuelve None para que el segmento sea descartado y contabilizado.
+    """
+    if isinstance(item, ATL08Segment):
+        return item
+
+    if not isinstance(item, dict):
+        return None
+
+    props = item.get("properties", item)
+    if not isinstance(props, dict):
+        return None
+
+    geom = item.get("geometry")
+    coords = geom.get("coordinates", [None, None]) if isinstance(geom, dict) else [None, None]
+    if not isinstance(coords, (list, tuple)) or len(coords) < 2:
+        coords = [None, None]
+
+    seg_id = _first_present(props, "segment_id", "id")
+    lat_raw = _first_present(props, "latitude_20", "latitude", "lat")
+    if lat_raw is None:
+        lat_raw = coords[1]
+    lon_raw = _first_present(props, "longitude_20", "longitude", "lon")
+    if lon_raw is None:
+        lon_raw = coords[0]
+
+    h_te_raw = _first_present(props, "h_te_best_fit_20m", "h_te_best_fit_m", "h_te_bestfit", "cota_wgs84_m")
+    unc_raw = _first_present(props, "h_te_uncertainty_m", "h_te_uncertainty")
+    cloud_raw = _first_present(props, "cloud_flag_atm")
+    night_raw = _first_present(props, "night_flag")
+
+    if any(v is None for v in (seg_id, lat_raw, lon_raw, h_te_raw, unc_raw, cloud_raw, night_raw)):
+        return None
+
+    canopy_raw = _first_present(props, "h_canopy_20m", "h_canopy_m", "h_canopy")
+    slope_raw = _first_present(props, "terrain_slope")
+
+    try:
+        lat = float(lat_raw)
+        lon = float(lon_raw)
+        h_te = float(h_te_raw)
+        unc = float(unc_raw)
+        cloud = int(cloud_raw)
+        night = int(night_raw)
+        canopy = float(canopy_raw) if canopy_raw is not None else float("nan")
+        slope = float(slope_raw) if slope_raw is not None else 0.0
+    except (TypeError, ValueError):
+        return None
+
+    if not (np.isfinite(lat) and np.isfinite(lon) and np.isfinite(h_te) and np.isfinite(unc)):
+        return None
+
+    return ATL08Segment(
+        segment_id=seg_id,
+        latitude=lat,
+        longitude=lon,
+        h_te_best_fit_m=h_te,
+        h_te_uncertainty_m=unc,
+        h_canopy_m=canopy,
+        cloud_flag_atm=cloud,
+        night_flag=night,
+        terrain_slope=slope,
+        granule_id=str(props.get("granule_id") or ""),
+        acquisition_date=str(props.get("acquisition_date") or ""),
+        lote_asociado=str(props.get("lote_asociado") or ""),
+    )
+
+
+def filter_atl08_segments_with_stats(
+    segments: list[dict[str, Any] | ATL08Segment],
+    max_uncertainty_m: float | None = None,
+    require_clear_sky: bool = True,
+    only_bare_ground: bool = False,
+    require_night: bool = False,
+) -> tuple[list[ATL08Segment], dict[str, int]]:
+    """Filtra segmentos ATL08 y devuelve (segmentos_validos, conteo_descartes).
+
+    Si falta cualquiera de los campos obligatorios al parsear, el segmento se descarta
+    y se contabiliza en 'descartados_campos_faltantes'.
+    """
+    max_unc = (
+        float(max_uncertainty_m)
+        if max_uncertainty_m is not None
+        else float(SUPUESTO_ATL08_MAX_INCERTIDUMBRE_TERRENO_M.valor)
+    )
+    max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
+
+    filtered: list[ATL08Segment] = []
+    descartados_faltantes = 0
+    descartados_calidad = 0
+
+    for item in segments:
+        seg = _parse_atl08_segment(item)
+        if seg is None:
+            descartados_faltantes += 1
+            continue
+
+        # Filtro 1: Validez numérica y elipsoidal finita
+        if not np.isfinite(seg.h_te_best_fit_m) or seg.h_te_best_fit_m <= -100.0 or seg.h_te_best_fit_m >= 9000.0:
+            descartados_calidad += 1
+            continue
+
+        # Filtro 2: Incertidumbre del terreno (h_te_uncertainty; ATBD sección sin verificar)
+        if seg.h_te_uncertainty_m > max_unc or not np.isfinite(seg.h_te_uncertainty_m):
+            descartados_calidad += 1
+            continue
+
+        # Filtro 3: Bandera atmosférica de nubes (cloud_flag_atm; ATBD sección sin verificar)
+        if require_clear_sky and seg.cloud_flag_atm != 0:
+            descartados_calidad += 1
+            continue
+
+        # Filtro 4: Condición nocturna (night_flag)
+        if require_night and seg.night_flag != 1:
+            descartados_calidad += 1
+            continue
+
+        # Filtro 5: Suelo desnudo (h_canopy; ATBD sección sin verificar)
+        if only_bare_ground and (not np.isfinite(seg.h_canopy_m) or seg.h_canopy_m > max_canopy):
+            descartados_calidad += 1
+            continue
+
+        filtered.append(seg)
+
+    stats = {
+        "total_entrada": len(segments),
+        "descartados_campos_faltantes": descartados_faltantes,
+        "descartados_calidad": descartados_calidad,
+        "validos": len(filtered),
+    }
+    return filtered, stats
+
+
 def filter_atl08_segments(
     segments: list[dict[str, Any] | ATL08Segment],
     max_uncertainty_m: float | None = None,
@@ -93,64 +238,15 @@ def filter_atl08_segments(
     - Suelo desnudo: h_canopy <= max_canopy (umbral calibrable).
     - Condición nocturna: night_flag == 1 (menor ruido de fondo solar).
     Soporta geosegmentos de 20 m de ATL08 v007 (h_te_best_fit_20m, latitude_20, longitude_20)
-    y segmentos estándar de 100 m.
+    y segmentos estándar de 100 m. Descarta segmentos con campos obligatorios faltantes.
     """
-    max_unc = (
-        float(max_uncertainty_m)
-        if max_uncertainty_m is not None
-        else float(SUPUESTO_ATL08_MAX_INCERTIDUMBRE_TERRENO_M.valor)
+    filtered, _ = filter_atl08_segments_with_stats(
+        segments=segments,
+        max_uncertainty_m=max_uncertainty_m,
+        require_clear_sky=require_clear_sky,
+        only_bare_ground=only_bare_ground,
+        require_night=require_night,
     )
-    max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
-
-    filtered: list[ATL08Segment] = []
-
-    for item in segments:
-        if isinstance(item, ATL08Segment):
-            seg = item
-        else:
-            props = item.get("properties", item)
-            seg = ATL08Segment(
-                segment_id=props.get("segment_id", props.get("id", 0)),
-                latitude=float(props.get("latitude_20", props.get("latitude", props.get("lat", 0.0)))),
-                longitude=float(props.get("longitude_20", props.get("longitude", props.get("lon", 0.0)))),
-                h_te_best_fit_m=float(
-                    props.get(
-                        "h_te_best_fit_20m",
-                        props.get("h_te_best_fit_m", props.get("h_te_bestfit", props.get("cota_wgs84_m", 0.0))),
-                    )
-                ),
-                h_te_uncertainty_m=float(props.get("h_te_uncertainty_m", props.get("h_te_uncertainty", 0.0))),
-                h_canopy_m=float(props.get("h_canopy_20m", props.get("h_canopy_m", props.get("h_canopy", 0.0)))),
-                cloud_flag_atm=int(props.get("cloud_flag_atm", 0)),
-                night_flag=int(props.get("night_flag", 1)),
-                terrain_slope=float(props.get("terrain_slope", 0.0)),
-                granule_id=str(props.get("granule_id", "")),
-                acquisition_date=str(props.get("acquisition_date", "")),
-                lote_asociado=str(props.get("lote_asociado", "")),
-            )
-
-        # Filtro 1: Validez numérica y elipsoidal finita
-        if not np.isfinite(seg.h_te_best_fit_m) or seg.h_te_best_fit_m <= -100.0 or seg.h_te_best_fit_m >= 9000.0:
-            continue
-
-        # Filtro 2: Incertidumbre del terreno (h_te_uncertainty; ATBD sección sin verificar)
-        if seg.h_te_uncertainty_m > max_unc or not np.isfinite(seg.h_te_uncertainty_m):
-            continue
-
-        # Filtro 3: Bandera atmosférica de nubes (cloud_flag_atm; ATBD sección sin verificar)
-        if require_clear_sky and seg.cloud_flag_atm != 0:
-            continue
-
-        # Filtro 4: Condición nocturna (night_flag)
-        if require_night and seg.night_flag != 1:
-            continue
-
-        # Filtro 5: Suelo desnudo (h_canopy; ATBD sección sin verificar)
-        if only_bare_ground and seg.h_canopy_m > max_canopy:
-            continue
-
-        filtered.append(seg)
-
     return filtered
 
 
@@ -295,8 +391,9 @@ def validate_lot_dem_icesat2(
     deg_buffer = buf_m / 111000.0
     search_geom = poly.buffer(deg_buffer)
 
-    # Filtrar calidad ATBD
-    quality_filtered = filter_atl08_segments(segments, require_clear_sky=True)
+    # Filtrar calidad ATBD y contabilizar segmentos descartados por campos faltantes
+    quality_filtered, stats_filtro = filter_atl08_segments_with_stats(segments, require_clear_sky=True)
+    descartados_faltantes = stats_filtro["descartados_campos_faltantes"]
 
     # Filtrar espacialmente dentro del buffer
     in_lot_segments: list[ATL08Segment] = []
@@ -313,6 +410,7 @@ def validate_lot_dem_icesat2(
             "source_dem": source_dem,
             "target_geoid": target_geoid,
             "n_segmentos": 0,
+            "segmentos_descartados_campos_faltantes": descartados_faltantes,
             "calidad": "sin_datos",
             "error_relieve_rmse_m": None,
             "sesgo_mediana_m": None,
@@ -401,6 +499,7 @@ def validate_lot_dem_icesat2(
         "source_dem": source_dem,
         "target_geoid": target_geoid,
         "n_segmentos": len(errors),
+        "segmentos_descartados_campos_faltantes": descartados_faltantes,
         "calidad": calidad,
         "aviso_calidad": aviso_calidad,
         "error_relieve_rmse_m": rmse,
@@ -435,7 +534,8 @@ def validate_regional_dem_icesat2(
     target_geoid = "EGM96" if ("gem" in src_clean or "nasadem" in src_clean) else "EGM2008"
     lomas_max_m = float(SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M.valor)
 
-    quality_filtered = filter_atl08_segments(segments, require_clear_sky=True)
+    quality_filtered, stats_filtro = filter_atl08_segments_with_stats(segments, require_clear_sky=True)
+    descartados_faltantes = stats_filtro["descartados_campos_faltantes"]
 
     evaluated_points: list[dict[str, Any]] = []
     by_zone: dict[str, list[float]] = {
@@ -511,6 +611,7 @@ def validate_regional_dem_icesat2(
         "source_dem": source_dem,
         "target_geoid": target_geoid,
         "n_segmentos": len(evaluated_points),
+        "segmentos_descartados_campos_faltantes": descartados_faltantes,
         "error_relieve_rmse_m": rmse,
         "sesgo_mediana_m": global_stats["mediana"],
         "nmad_m": global_stats["nmad"],
@@ -536,28 +637,8 @@ def load_atl08_fixture(fixture_path: Path | str) -> list[ATL08Segment]:
     segments: list[ATL08Segment] = []
 
     for item in raw_items:
-        props = item.get("properties", item) if isinstance(item, dict) else item
-        geom = item.get("geometry", {}) if isinstance(item, dict) else {}
-        coords = geom.get("coordinates", [None, None]) if geom else [None, None]
-
-        lon = props.get("longitude", coords[0])
-        lat = props.get("latitude", coords[1])
-
-        segments.append(
-            ATL08Segment(
-                segment_id=props.get("segment_id", props.get("id", len(segments) + 1)),
-                latitude=float(lat),
-                longitude=float(lon),
-                h_te_best_fit_m=float(props.get("h_te_best_fit_m", props.get("h_te_bestfit", 0.0))),
-                h_te_uncertainty_m=float(props.get("h_te_uncertainty_m", props.get("h_te_uncertainty", 0.1))),
-                h_canopy_m=float(props.get("h_canopy_m", props.get("h_canopy", 0.0))),
-                cloud_flag_atm=int(props.get("cloud_flag_atm", 0)),
-                night_flag=int(props.get("night_flag", 1)),
-                terrain_slope=float(props.get("terrain_slope", 0.0)),
-                granule_id=str(props.get("granule_id", "")),
-                acquisition_date=str(props.get("acquisition_date", "2026-11-29")),
-                lote_asociado=str(props.get("lote_asociado", "")),
-            )
-        )
+        seg = _parse_atl08_segment(item)
+        if seg is not None:
+            segments.append(seg)
 
     return segments
