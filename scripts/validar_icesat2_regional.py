@@ -324,11 +324,6 @@ def run_validation(
     report_path = out_dir / "resultado_icesat2.md"
     report_path.write_text(report_md, encoding="utf-8")
 
-    summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
-    if summary_file:
-        with open(summary_file, "a", encoding="utf-8") as sf:
-            sf.write(report_md + "\n")
-
     return {
         "stats_filtro": stats_filtro,
         "results_by_source": results_by_source,

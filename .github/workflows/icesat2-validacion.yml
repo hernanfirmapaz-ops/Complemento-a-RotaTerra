@@ -14,6 +14,9 @@ on:
         default: "-68.0 -37.0 -64.0 -31.0"
         type: string
 
+permissions:
+  contents: read
+
 jobs:
   icesat2-validacion:
     name: Validar DEMs contra ICESat-2 ATL08 v7
@@ -22,6 +25,8 @@ jobs:
     env:
       EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
       EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+      BBOX: ${{ inputs.bbox || '-68.0 -37.0 -64.0 -31.0' }}
+      LIMIT: ${{ inputs.limit || '10' }}
 
     steps:
       - name: Clonar repositorio
@@ -62,8 +67,8 @@ jobs:
           python scripts/descargar_icesat2_atl08.py \
             --download-segments \
             --version 007 \
-            --bbox ${{ inputs.bbox || '-68.0 -37.0 -64.0 -31.0' }} \
-            --limit ${{ inputs.limit || '10' }} \
+            --bbox "$BBOX" \
+            --limit "$LIMIT" \
             --out dist-icesat2/atl08_v007_raw.geojson
 
       - name: Validar Copernicus GLO-30, GEM-15 y NASADEM y generar informe
@@ -80,3 +85,6 @@ jobs:
             dist-icesat2/recorte_atl08_filtrado.csv
             dist-icesat2/recorte_atl08_filtrado.geojson
             dist-icesat2/resultado_icesat2.md
+
+      - name: Publicar resumen en el job
+        run: cat dist-icesat2/resultado_icesat2.md >> "$GITHUB_STEP_SUMMARY"

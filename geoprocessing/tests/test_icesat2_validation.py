@@ -227,18 +227,18 @@ def test_segmento_sin_altura_o_campos_faltantes_descartado_y_contado():
     assert rep["segmentos_descartados_campos_faltantes"] == 1
 
 
-def test_validar_icesat2_regional_script_offline(tmp_path, monkeypatch):
-    """Verifica offline la generación de recorte CSV/GeoJSON, resultado_icesat2.md y GITHUB_STEP_SUMMARY."""
+def test_validar_icesat2_regional_script_offline(tmp_path):
+    """Verifica offline la generación de recorte CSV/GeoJSON y resultado_icesat2.md."""
     import sys
 
     scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
 
+    from descargar_icesat2_atl08 import _parse_bbox_arg
     from validar_icesat2_regional import run_validation
 
-    summary_file = tmp_path / "step_summary.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary_file))
+    assert _parse_bbox_arg(["-68.0 -37.0 -64.0 -31.0"]) == [-68.0, -37.0, -64.0, -31.0]
 
     out_dir = tmp_path / "dist-icesat2"
     res = run_validation(
@@ -254,14 +254,13 @@ def test_validar_icesat2_regional_script_offline(tmp_path, monkeypatch):
     report_path = Path(res["report_path"])
     assert report_path.exists()
     md = report_path.read_text(encoding="utf-8")
+    assert "Validación Regional ICESat-2 ATL08" in md
     assert "Copernicus GLO-30" in md
     assert "Google GEM-15 DTM" in md
     assert "NASADEM" in md
     assert "Llanura medanosa" in md
     assert "Suelo desnudo" in md
     assert "Descartados por campos faltantes" in md
-    assert summary_file.exists()
-    assert "Validación Regional ICESat-2 ATL08" in summary_file.read_text(encoding="utf-8")
 
 
 def test_classify_terrain_zone():

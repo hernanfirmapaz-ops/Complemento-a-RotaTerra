@@ -250,23 +250,34 @@ def descargar_y_extraer_segmentos(
     }
 
 
+def _parse_bbox_arg(raw_bbox: list[str] | list[float]) -> list[float]:
+    """Parsea --bbox tanto si llega como 4 argumentos como si llega en una sola cadena con espacios."""
+    tokens: list[str] = []
+    for item in raw_bbox:
+        tokens.extend(str(item).split())
+    if len(tokens) != 4:
+        raise ValueError(f"--bbox requiere exactamente 4 valores (min_lon min_lat max_lon max_lat), recibidos: {tokens}")
+    return [float(t) for t in tokens]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Consulta y descarga metadatos o segmentos de ICESat-2 ATL08.")
-    parser.add_argument("--bbox", nargs=4, type=float, default=DEFAULT_BBOX, help="min_lon min_lat max_lon max_lat")
+    parser.add_argument("--bbox", nargs="+", default=DEFAULT_BBOX, help="min_lon min_lat max_lon max_lat")
     parser.add_argument("--limit", type=int, default=10, help="Cantidad máxima de gránulos a consultar/descargar.")
     parser.add_argument("--version", type=str, default="007", help="Versión del producto ATL08 en NASA CMR (por defecto 007).")
     parser.add_argument("--download-segments", action="store_true", help="Descargar gránulos HDF5 vía earthaccess y extraer segmentos GeoJSON.")
     parser.add_argument("--out", type=str, default=None, help="Ruta de guardado para el archivo JSON de salida.")
     args = parser.parse_args()
 
+    bbox = _parse_bbox_arg(args.bbox)
     out_dir = DEFAULT_OUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.download_segments:
         out_file = Path(args.out) if args.out else out_dir / f"atl08_v{args.version}_segmentos_{date.today().strftime('%Y%m%d')}.geojson"
-        print(f"Descargando hasta {args.limit} gránulos ATL08 v{args.version} para bbox {args.bbox} ...")
+        print(f"Descargando hasta {args.limit} gránulos ATL08 v{args.version} para bbox {bbox} ...")
         res_geojson = descargar_y_extraer_segmentos(
-            bbox=args.bbox,
+            bbox=bbox,
             version=args.version,
             limit=args.limit,
         )
@@ -276,9 +287,9 @@ def main() -> None:
         print(f"Segmentos extraídos ({res_geojson['metadata']['total_segmentos']}) guardados en: {out_file}")
         return
 
-    print(f"Consultando gránulos ATL08 v{args.version} para bbox {args.bbox} en NASA CMR ...")
+    print(f"Consultando gránulos ATL08 v{args.version} para bbox {bbox} en NASA CMR ...")
     try:
-        entries = buscar_granulos_cmr(args.bbox, limit=args.limit, version=args.version)
+        entries = buscar_granulos_cmr(bbox, limit=args.limit, version=args.version)
         print(f"Gránulos encontrados: {len(entries)}")
     except Exception as e:
         print(f"Aviso de conexión CMR: {e}", file=sys.stderr)
@@ -291,7 +302,7 @@ def main() -> None:
             "producto": f"ICESat-2 ATL08 (Land and Vegetation Height, Version {args.version})",
             "fuente": "NASA National Snow and Ice Data Center (NSIDC) Distributed Active Archive Center (DAAC)",
             "fecha_consulta": date.today().isoformat(),
-            "bbox_consulta": args.bbox,
+            "bbox_consulta": bbox,
             "alcance_geografico": "San Luis y franja de borde de provincias limítrofes",
             "total_granulos": len(entries),
         },
