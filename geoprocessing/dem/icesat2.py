@@ -1,15 +1,16 @@
-"""Validación altimétrica de modelos digitales de elevación con ICESat-2 ATL08 (Issue #20, Spec 012).
+"""Validación altimétrica de modelos digitales de elevación con ICESat-2 ATL08 (Issue #20, Spec 012, Refs #125).
 
 Implementa:
-1. Ingesta y filtrado de calidad estricto de segmentos de 100 m de ICESat-2 ATL08
-   según el Algorithm Theoretical Basis Document (ATBD, Neuenschwander et al. 2021).
+1. Ingesta y filtrado de calidad estricto de geosegmentos de terreno de 20 m (ATL08 v007, #125)
+   y segmentos de 100 m de ICESat-2 ATL08 según el ATBD (Neuenschwander et al.; secciones sin verificar).
 2. Conversión geodésica analítica real de datum vertical (WGS84 elipsoidal a EGM2008 / EGM96)
    mediante pyproj y recortes .gtx locales en data/geoid/ (100 % offline).
 3. Validación a dos niveles:
    - Por lote: trazas que cruzan el lote ± 1 km (SUPUESTO_ATL08_BUFFER_LOTE_M), con alerta
      calidad: "dudosa" si hay menos de 10 segmentos (SUPUESTO_ATL08_MIN_SEGMENTOS_LOTE).
-   - Regional: análisis comparativo de Copernicus GLO-30, Google GEM-15 DTM y NASADEM,
-     con validación cruzada por bloques espaciales (Spatial Block Cross-Validation).
+   - Regional (San Luis y franja de borde de provincias limítrofes): análisis comparativo de
+     Copernicus GLO-30, Google GEM-15 DTM y NASADEM, con validación cruzada por bloques espaciales
+     (Spatial Block Cross-Validation).
 4. Estratificación por cobertura (suelo desnudo vs. vegetación) y por geomorfología
    (llanura medanosa, piedemonte, sierra), contrastando el error con las lomas eólicas
    típicas de ≤ 1,5 m (SEGEMAR Boletín 348 pág. 74).
@@ -45,18 +46,18 @@ from geoprocessing.supuestos import (
 
 @dataclass
 class ATL08Segment:
-    """Segmento de 100 metros de ICESat-2 ATL08 (Land & Vegetation Height).
+    """Segmento / geosegmento de ICESat-2 ATL08 (v007 20 m o estándar 100 m).
 
-    Campos basados estrictamente en el ATBD de ATL08 (Neuenschwander et al. 2021):
-    - segment_id: identificador secuencial a lo largo de la traza (ATBD §2.1).
-    - latitude: latitud geodésica del centroide del segmento (WGS84, grados).
-    - longitude: longitud geodésica del centroide del segmento (WGS84, grados).
-    - h_te_best_fit_m: altura de terreno ajustada sobre el elipsoide WGS84 (ATBD §2.1.15).
-    - h_te_uncertainty_m: incertidumbre estimada de la altura de terreno (ATBD §2.1.12 / §4.11 Eq. 1.4).
-    - h_canopy_m: altura de vegetación relativa percentil 98 (ATBD §2.2.1).
-    - cloud_flag_atm: bandera de confianza de nubes (0 = cielo despejado; ATBD §2.5.14).
-    - night_flag: 1 = pase nocturno, 0 = pase diurno (ATBD §3.2).
-    - terrain_slope: pendiente a lo largo de la traza (adimensional/radianes; ATBD §2.1.17).
+    Campos del producto ATL08 (Neuenschwander et al., ATBD ATL08; secciones sin verificar):
+    - segment_id: identificador secuencial a lo largo de la traza.
+    - latitude: latitud geodésica del centroide (WGS84, grados; soporta latitude_20 en v007).
+    - longitude: longitud geodésica del centroide (WGS84, grados; soporta longitude_20 en v007).
+    - h_te_best_fit_m: altura de terreno ajustada sobre el elipsoide WGS84 (soporta h_te_best_fit_20m en v007).
+    - h_te_uncertainty_m: incertidumbre estimada de la altura de terreno (h_te_uncertainty; ATBD sección y ec. sin verificar).
+    - h_canopy_m: altura de vegetación relativa percentil 98 (h_canopy; ATBD sección sin verificar).
+    - cloud_flag_atm: bandera de confianza de nubes (0 = cielo despejado; ATBD sección sin verificar).
+    - night_flag: 1 = pase nocturno, 0 = pase diurno.
+    - terrain_slope: pendiente a lo largo de la traza (adimensional/radianes).
     - granule_id: nombre del archivo HDF5 de origen.
     - acquisition_date: fecha de adquisición (YYYY-MM-DD).
     """
@@ -85,12 +86,14 @@ def filter_atl08_segments(
     only_bare_ground: bool = False,
     require_night: bool = False,
 ) -> list[ATL08Segment]:
-    """Aplica filtros de calidad según el ATBD de ATL08 (Neuenschwander et al. 2021).
+    """Aplica filtros de calidad del producto ATL08 (ATBD Neuenschwander et al.; secciones sin verificar).
 
-    - Incertidumbre de terreno: h_te_uncertainty <= max_uncertainty_m (ATBD §2.1.12).
-    - Nubes: cloud_flag_atm == 0 (cielo despejado sin scattering; ATBD §2.5.14).
-    - Suelo desnudo: h_canopy <= max_canopy (ATBD §2.2.1).
-    - Condición nocturna: night_flag == 1 (menor ruido de fondo solar; ATBD §3.2).
+    - Incertidumbre de terreno: h_te_uncertainty <= max_uncertainty_m (umbral calibrable).
+    - Nubes: cloud_flag_atm == 0 (cielo despejado sin scattering).
+    - Suelo desnudo: h_canopy <= max_canopy (umbral calibrable).
+    - Condición nocturna: night_flag == 1 (menor ruido de fondo solar).
+    Soporta geosegmentos de 20 m de ATL08 v007 (h_te_best_fit_20m, latitude_20, longitude_20)
+    y segmentos estándar de 100 m.
     """
     max_unc = (
         float(max_uncertainty_m)
@@ -108,11 +111,16 @@ def filter_atl08_segments(
             props = item.get("properties", item)
             seg = ATL08Segment(
                 segment_id=props.get("segment_id", props.get("id", 0)),
-                latitude=float(props.get("latitude", props.get("lat", 0.0))),
-                longitude=float(props.get("longitude", props.get("lon", 0.0))),
-                h_te_best_fit_m=float(props.get("h_te_best_fit_m", props.get("h_te_bestfit", props.get("cota_wgs84_m", 0.0)))),
+                latitude=float(props.get("latitude_20", props.get("latitude", props.get("lat", 0.0)))),
+                longitude=float(props.get("longitude_20", props.get("longitude", props.get("lon", 0.0)))),
+                h_te_best_fit_m=float(
+                    props.get(
+                        "h_te_best_fit_20m",
+                        props.get("h_te_best_fit_m", props.get("h_te_bestfit", props.get("cota_wgs84_m", 0.0))),
+                    )
+                ),
                 h_te_uncertainty_m=float(props.get("h_te_uncertainty_m", props.get("h_te_uncertainty", 0.0))),
-                h_canopy_m=float(props.get("h_canopy_m", props.get("h_canopy", 0.0))),
+                h_canopy_m=float(props.get("h_canopy_20m", props.get("h_canopy_m", props.get("h_canopy", 0.0)))),
                 cloud_flag_atm=int(props.get("cloud_flag_atm", 0)),
                 night_flag=int(props.get("night_flag", 1)),
                 terrain_slope=float(props.get("terrain_slope", 0.0)),
@@ -125,19 +133,19 @@ def filter_atl08_segments(
         if not np.isfinite(seg.h_te_best_fit_m) or seg.h_te_best_fit_m <= -100.0 or seg.h_te_best_fit_m >= 9000.0:
             continue
 
-        # Filtro 2: Incertidumbre del terreno (ATBD §2.1.12)
+        # Filtro 2: Incertidumbre del terreno (h_te_uncertainty; ATBD sección sin verificar)
         if seg.h_te_uncertainty_m > max_unc or not np.isfinite(seg.h_te_uncertainty_m):
             continue
 
-        # Filtro 3: Bandera atmosférica de nubes (ATBD §2.5.14)
+        # Filtro 3: Bandera atmosférica de nubes (cloud_flag_atm; ATBD sección sin verificar)
         if require_clear_sky and seg.cloud_flag_atm != 0:
             continue
 
-        # Filtro 4: Condición nocturna (ATBD §3.2)
+        # Filtro 4: Condición nocturna (night_flag)
         if require_night and seg.night_flag != 1:
             continue
 
-        # Filtro 5: Suelo desnudo (ATBD §2.2.1)
+        # Filtro 5: Suelo desnudo (h_canopy; ATBD sección sin verificar)
         if only_bare_ground and seg.h_canopy_m > max_canopy:
             continue
 

@@ -1,7 +1,7 @@
 {
   "metadata": {
-    "descripcion": "Segmentos de calibración y validación ICESat-2 ATL08 en San Luis (Spec 012 / Issue #20)",
-    "fuente": "NASA ICESat-2 ATLAS L3A Land and Vegetation Height (ATL08, Version 006)",
+    "sintetico": true,
+    "descripcion": "Datos SINTÉTICOS para tests; no son mediciones ICESat-2",
     "datum_vertical_nativo": "WGS84_ELLIPSOID",
     "total_segmentos": 29,
     "fecha_creacion": "2026-11-29"
@@ -26,7 +26,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -51,7 +51,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -76,7 +76,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -101,7 +101,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -126,7 +126,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -151,7 +151,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -176,7 +176,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -201,7 +201,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -226,7 +226,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -251,7 +251,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -276,7 +276,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -301,7 +301,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -326,7 +326,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -351,7 +351,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -376,7 +376,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.008,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "llanura_medanosa",
         "lote_asociado": "parcela_205"
@@ -401,7 +401,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -426,7 +426,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -451,7 +451,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -476,7 +476,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -501,7 +501,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -526,7 +526,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -551,7 +551,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -576,7 +576,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -601,7 +601,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -626,7 +626,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -651,7 +651,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -676,7 +676,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.035,
-        "granule_id": "ATL08_20240315120000_12345678_006_01.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15",
         "zona_esperada": "piedemonte",
         "lote_asociado": "piedemonte_492"
@@ -701,7 +701,7 @@
         "cloud_flag_atm": 0,
         "night_flag": 1,
         "terrain_slope": 0.01,
-        "granule_id": "ATL08_20240315_degradado.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15"
       }
     },
@@ -724,7 +724,7 @@
         "cloud_flag_atm": 1,
         "night_flag": 1,
         "terrain_slope": 0.01,
-        "granule_id": "ATL08_20240315_nublado.h5",
+        "granule_id": "SINTETICO_ATL08_TEST_01",
         "acquisition_date": "2024-03-15"
       }
     }

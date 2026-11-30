@@ -385,13 +385,13 @@ SUPUESTO_DEM_RASTER_REFERENCIA_PATH = Supuesto(
     editable=True,
 )
 
-# --- ICESat-2 ATL08 y Conversión Geodésica de Datum Vertical (Issue #20 / Spec 012) ---
+# --- ICESat-2 ATL08 y Conversión Geodésica de Datum Vertical (Issue #20 / Spec 012 / Refs #125) ---
 SUPUESTO_ATL08_MAX_INCERTIDUMBRE_TERRENO_M = Supuesto(
     clave="atl08_max_incertidumbre_terreno_m",
     valor=15.0,
     unidad="m",
     motivo="Umbral máximo de incertidumbre estimada de la altura del terreno (h_te_uncertainty) para descartar segmentos fotónicos degradados por dispersión atmosférica o baja densidad de retornos.",
-    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al. 2021, Sección 2.1.12 y Sección 4.11, Ecuación 1.4).",
+    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al.; sección y ecuación sin verificar); umbral calibrable.",
     editable=True,
 )
 
@@ -400,7 +400,7 @@ SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M = Supuesto(
     valor=0.5,
     unidad="m",
     motivo="Altura de canopeo percentil 98 (h_canopy) máxima para clasificar un segmento como suelo desnudo o pastura rasa. Segmentos con h_canopy > 0.5 m se clasifican como vegetación/canopeo para evaluar el sesgo de penetración de DSMs.",
-    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al. 2021, Sección 2.2.1); umbral calibrable.",
+    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al.; sección sin verificar); umbral calibrable.",
     editable=True,
 )
 

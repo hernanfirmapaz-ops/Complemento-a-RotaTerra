@@ -11,6 +11,7 @@ Verifica:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from unittest.mock import patch
 
@@ -129,26 +130,49 @@ def test_out_of_bounds_geoid_raises_value_error():
 
 
 def test_filter_atl08_segments_atbd_rules():
-    """Verifica que se descarten segmentos con alta incertidumbre o nublados según el ATBD."""
+    """Verifica que se descarten segmentos con alta incertidumbre o nublados y que soporte v007 20 m."""
     raw_segments = [
         # 1. Válido cielo despejado
         ATL08Segment("s1", -33.30, -65.70, 780.0, h_te_uncertainty_m=0.15, cloud_flag_atm=0, h_canopy_m=0.1),
-        # 2. Descartado por alta incertidumbre (25 m > 15 m según ATBD §2.1.12 / §4.11 Eq. 1.4)
+        # 2. Descartado por alta incertidumbre (25 m > 15 m, umbral calibrable)
         ATL08Segment("s2", -33.30, -65.70, 780.0, h_te_uncertainty_m=25.0, cloud_flag_atm=0, h_canopy_m=0.1),
-        # 3. Descartado por nubes (cloud_flag_atm=1 según ATBD §2.5.14)
+        # 3. Descartado por nubes (cloud_flag_atm=1)
         ATL08Segment("s3", -33.30, -65.70, 780.0, h_te_uncertainty_m=0.20, cloud_flag_atm=1, h_canopy_m=0.1),
         # 4. Válido con vegetación
         ATL08Segment("s4", -33.30, -65.70, 780.0, h_te_uncertainty_m=0.25, cloud_flag_atm=0, h_canopy_m=2.5),
+        # 5. Geosegmento 20 m ATL08 v007 (Refs #125)
+        {
+            "properties": {
+                "segment_id": "v007_20m_1",
+                "latitude_20": -33.31,
+                "longitude_20": -65.71,
+                "h_te_best_fit_20m": 782.4,
+                "h_te_uncertainty": 0.18,
+                "h_canopy_20m": 0.2,
+                "cloud_flag_atm": 0,
+            }
+        },
     ]
 
     filtered_all = filter_atl08_segments(raw_segments, require_clear_sky=True)
-    assert len(filtered_all) == 2
-    assert {s.segment_id for s in filtered_all} == {"s1", "s4"}
+    assert len(filtered_all) == 3
+    assert filtered_all[2].h_te_best_fit_m == pytest.approx(782.4)
+    assert filtered_all[2].latitude == pytest.approx(-33.31)
 
-    # Filtrar solo suelo desnudo (h_canopy <= 0.5 m)
     filtered_bare = filter_atl08_segments(raw_segments, require_clear_sky=True, only_bare_ground=True)
-    assert len(filtered_bare) == 1
-    assert filtered_bare[0].segment_id == "s1"
+    assert len(filtered_bare) == 2
+    assert {s.segment_id for s in filtered_bare} == {"s1", "v007_20m_1"}
+
+
+def test_fixture_muestra_marcado_explicitamente_como_sintetico():
+    """Garantiza que el fixture sintético de test no se presente como observaciones reales NASA."""
+    data = json.loads(FIXTURE_ATL08.read_text(encoding="utf-8"))
+    meta = data["metadata"]
+    assert meta.get("sintetico") is True
+    assert "SINTÉTICOS" in meta.get("descripcion", "")
+    assert "fuente" not in meta
+    for feat in data["features"]:
+        assert str(feat["properties"]["granule_id"]).startswith("SINTETICO_")
 
 
 def test_classify_terrain_zone():
