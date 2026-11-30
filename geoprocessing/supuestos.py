@@ -697,6 +697,15 @@ SUPUESTO_PIPING_PROFUNDIDAD_NAPA_MAX_M = Supuesto(
     editable=True,
 )
 
+SUPUESTO_PIPING_PENDIENTE_LOESS_MIN_PCT = Supuesto(
+    clave="piping_pendiente_loess_min_pct",
+    valor=1.5,
+    unidad="porcentaje",
+    motivo="Pendiente media mínima del lote para considerar transición a piedemonte loéssico en la evaluación de susceptibilidad a ríos nuevos.",
+    fuente_referencia="Supuesto metodológico calibrable",
+    editable=True,
+)
+
 # --- Escalera Precalculada de Lluvia y Curva de Anegamiento (Spec 031 / Issue #113) ---
 SUPUESTO_ESCALERA_LLUVIA_MIN_MM = Supuesto(
     clave="escalera_lluvia_min_mm",

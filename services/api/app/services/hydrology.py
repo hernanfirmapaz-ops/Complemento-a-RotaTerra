@@ -814,7 +814,10 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         evaluate_return_period_amc_scenarios,
     )
     from geoprocessing.rainfall.rem_sanluis import get_rem_return_periods
-    from geoprocessing.supuestos import SUPUESTO_CAUCE_AREA_APORTE_MIN_HA
+    from geoprocessing.supuestos import (
+        SUPUESTO_CAUCE_AREA_APORTE_MIN_HA,
+        SUPUESTO_PIPING_PENDIENTE_LOESS_MIN_PCT,
+    )
 
     runoff_depth_m = max(0.0, float(cn_res.runoff_q_mm)) / 1000.0
     hydro_summary = hydro.get("summary") or {}
@@ -854,14 +857,21 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         channel_mask=cauce_mask if np.any(cauce_mask) else mascara,
     )
     flowpath_meta = hydro_summary.get("flowpath_info") or {}
-    max_area_ha = float(flowpath_meta.get("max_area_aporte_ha") or hydro_summary.get("max_mfd_area_in_field_ha") or 0.0)
+    max_area_raw = flowpath_meta.get("max_area_aporte_ha")
+    if max_area_raw is None:
+        max_area_raw = hydro_summary.get("max_mfd_area_in_field_ha")
     field_doc = store.load_field(field_id)
     water_table_m = field_doc.get("water_table_depth_m")
+    mean_slope_val = hydro_summary.get("mean_slope_in_field_pct")
+    is_piedemonte = (
+        mean_slope_val is not None
+        and float(mean_slope_val) >= float(SUPUESTO_PIPING_PENDIENTE_LOESS_MIN_PCT.valor)
+    )
     riesgo_rios_nuevos = assess_new_river_piping_risk(
         max_shear_stress_n_m2=channel_hydraulics["max_shear_stress_n_m2"],
-        max_area_aporte_ha=max_area_ha,
+        max_area_aporte_ha=float(max_area_raw) if max_area_raw is not None else None,
         water_table_depth_m=float(water_table_m) if water_table_m is not None else None,
-        is_loess_piedemonte=float(hydro_summary.get("mean_slope_in_field_pct") or 0.0) >= 1.5,
+        is_loess_piedemonte=is_piedemonte,
     )
 
     lon_c, lat_c = field_doc["centroid"]
