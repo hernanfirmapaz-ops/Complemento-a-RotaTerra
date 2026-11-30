@@ -92,13 +92,13 @@ def convert_ellipsoidal_to_orthometric(
     if isinstance(H_out, np.ndarray):
         if np.any(np.isnan(H_out) | np.isinf(H_out)):
             raise ValueError(
-                "Coordenadas fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+                "Coordenadas fuera del recorte geoidal de San Luis [-68.5°, -63.5° lon; -37.5°, -30.5° lat]."
             )
         return H_out
 
     if math.isnan(H_out) or math.isinf(H_out):
         raise ValueError(
-            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.5°, -63.5° lon; -37.5°, -30.5° lat]."
         )
     return float(H_out)
 
@@ -117,13 +117,13 @@ def convert_orthometric_to_ellipsoidal(
     if isinstance(h_out, np.ndarray):
         if np.any(np.isnan(h_out) | np.isinf(h_out)):
             raise ValueError(
-                "Coordenadas fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+                "Coordenadas fuera del recorte geoidal de San Luis [-68.5°, -63.5° lon; -37.5°, -30.5° lat]."
             )
         return h_out
 
     if math.isnan(h_out) or math.isinf(h_out):
         raise ValueError(
-            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.5°, -63.5° lon; -37.5°, -30.5° lat]."
         )
     return float(h_out)
 

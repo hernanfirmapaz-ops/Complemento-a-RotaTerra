@@ -6,7 +6,7 @@ Descarga y recorta las grillas geoidales oficiales publicadas por NGA / PROJ:
 - EGM96 (15 arc-min, us_nga_egm96_15.tif): para Google GEM-15 y NASADEM.
 
 Genera archivos binarios estándar PROJ GTX (.gtx) con cobertura completa sobre la provincia
-de San Luis (-37.0° a -31.0° latitud, -68.0° a -64.0° longitud), permitiendo transformaciones
+de San Luis y margen de 0,5° (-37.5° a -30.5° latitud, -68.5° a -63.5° longitud), permitiendo transformaciones
 geodésicas reales elipsoide (WGS84) <-> geoide (ortométrica) mediante pyproj de forma 100% offline.
 
 Uso:
@@ -26,7 +26,7 @@ from rasterio.env import Env
 REPO_ROOT = Path(__file__).resolve().parent.parent
 GEOID_DIR = REPO_ROOT / "data" / "geoid"
 
-BOUNDS_SAN_LUIS = (-68.0, -37.0, -64.0, -31.0)  # (min_lon, min_lat, max_lon, max_lat)
+BOUNDS_SAN_LUIS = (-68.5, -37.5, -63.5, -30.5)  # (min_lon, min_lat, max_lon, max_lat)
 
 SOURCES: dict[str, dict[str, Any]] = {
     "egm08": {
