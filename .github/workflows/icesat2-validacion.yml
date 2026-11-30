@@ -1,0 +1,90 @@
+name: Validación Regional ICESat-2 ATL08
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "Cantidad máxima de gránulos ATL08 v7 a descargar"
+        required: false
+        default: "10"
+        type: string
+      bbox:
+        description: "Bounding box (min_lon min_lat max_lon max_lat) — San Luis + franja de borde"
+        required: false
+        default: "-68.0 -37.0 -64.0 -31.0"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  icesat2-validacion:
+    name: Validar DEMs contra ICESat-2 ATL08 v7
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
+      EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
+      BBOX: ${{ inputs.bbox || '-68.0 -37.0 -64.0 -31.0' }}
+      LIMIT: ${{ inputs.limit || '10' }}
+
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: |
+          pip install -r requirements.txt
+          pip install earthaccess h5py
+
+      - name: Verificar credenciales Earthdata
+        run: |
+          python - <<'EOF'
+          import sys
+          import earthaccess
+
+          try:
+              auth = earthaccess.login(strategy="environment")
+              if getattr(auth, "authenticated", False):
+                  print("Credenciales Earthdata: OK")
+                  sys.exit(0)
+          except Exception:
+              pass
+
+          print("Credenciales Earthdata: ERROR (revisar usuario/contraseña)")
+          sys.exit(1)
+          EOF
+
+      - name: Descargar segmentos ICESat-2 ATL08 v7 (San Luis + borde)
+        run: |
+          mkdir -p dist-icesat2
+          python scripts/descargar_icesat2_atl08.py \
+            --download-segments \
+            --version 007 \
+            --bbox "$BBOX" \
+            --limit "$LIMIT" \
+            --out dist-icesat2/atl08_v007_raw.geojson
+
+      - name: Validar Copernicus GLO-30, GEM-15 y NASADEM y generar informe
+        run: |
+          python scripts/validar_icesat2_regional.py \
+            --segments dist-icesat2/atl08_v007_raw.geojson \
+            --out-dir dist-icesat2
+
+      - name: Subir recorte filtrado e informe como artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: validacion-icesat2-atl08-v7
+          path: |
+            dist-icesat2/recorte_atl08_filtrado.csv
+            dist-icesat2/recorte_atl08_filtrado.geojson
+            dist-icesat2/resultado_icesat2.md
+
+      - name: Publicar resumen en el job
+        run: cat dist-icesat2/resultado_icesat2.md >> "$GITHUB_STEP_SUMMARY"
