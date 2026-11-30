@@ -679,6 +679,24 @@ SUPUESTO_CAMINO_ALTURA_TERRAPLEN_M = Supuesto(
     editable=True,
 )
 
+SUPUESTO_PIPING_TENSION_CORTE_CRITICA_N_M2 = Supuesto(
+    clave="piping_tension_corte_critica_n_m2",
+    valor=15.0,
+    unidad="N/m2",
+    motivo="Umbral orientativo de tensión de corte hidráulica crítica en cauces sobre sedimentos loéssicos para alertar susceptibilidad a tubificación (piping) y formación de ríos nuevos.",
+    fuente_referencia="Supuesto metodológico calibrable (Spec 032 §6.1 y §8); Contreras et al. 2013 no fija este valor.",
+    editable=True,
+)
+
+SUPUESTO_PIPING_PROFUNDIDAD_NAPA_MAX_M = Supuesto(
+    clave="piping_profundidad_napa_max_m",
+    valor=1.5,
+    unidad="m",
+    motivo="Profundidad máxima de napa freática respecto a la superficie del suelo que incrementa la susceptibilidad a tubificación (piping) en loess (vinculada a Issue #40).",
+    fuente_referencia="Spec 032 §6.1; supuesto calibrable",
+    editable=True,
+)
+
 # --- Escalera Precalculada de Lluvia y Curva de Anegamiento (Spec 031 / Issue #113) ---
 SUPUESTO_ESCALERA_LLUVIA_MIN_MM = Supuesto(
     clave="escalera_lluvia_min_mm",

@@ -17,6 +17,8 @@ from geoprocessing.supuestos import (
     SUPUESTO_CAMINO_ALTURA_TERRAPLEN_M,
     SUPUESTO_CAUCE_AREA_APORTE_MIN_HA,
     SUPUESTO_CAUCE_RADIO_PROXIMIDAD_M,
+    SUPUESTO_PIPING_PROFUNDIDAD_NAPA_MAX_M,
+    SUPUESTO_PIPING_TENSION_CORTE_CRITICA_N_M2,
 )
 
 logger = logging.getLogger(__name__)
@@ -512,3 +514,147 @@ def compute_perimeter_inflow_by_sector(
         "puntos_ingreso_perimetro": entry_points[:10],
         "puntos_egreso_perimetro": exit_points[:10],
     }
+
+
+def compute_channel_velocity_and_shear_stress(
+    depth_m: np.ndarray,
+    slope_m_m: np.ndarray,
+    channel_mask: np.ndarray | None = None,
+    manning_n: float = 0.035,
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+    """Calcula velocidad (Manning) y tensión de corte hidráulica en cauces (Spec 032 §6.1).
+
+    - Velocidad: V = (1/n) * h^(2/3) * S^(1/2)
+    - Tensión de corte: tau = gamma_w * h * S, con gamma_w = 9810 N/m^3.
+    """
+    gamma_w = 9810.0
+    n_eff = max(0.01, float(manning_n))
+    h = np.where(np.isfinite(depth_m) & (depth_m > 0.0), depth_m, 0.0)
+    s = np.where(np.isfinite(slope_m_m) & (slope_m_m > 0.0), slope_m_m, 0.0)
+
+    velocity = np.where(h > 0.0, (1.0 / n_eff) * (h ** (2.0 / 3.0)) * np.sqrt(s), 0.0)
+    shear_n_m2 = gamma_w * h * s
+
+    eval_mask = (channel_mask & (h > 0.0)) if channel_mask is not None else (h > 0.0)
+    if not np.any(eval_mask):
+        return velocity, shear_n_m2, {
+            "max_velocity_m_s": 0.0,
+            "max_shear_stress_n_m2": 0.0,
+            "channel_cells_evaluated": 0,
+        }
+
+    return velocity, shear_n_m2, {
+        "max_velocity_m_s": round(float(velocity[eval_mask].max()), 3),
+        "max_shear_stress_n_m2": round(float(shear_n_m2[eval_mask].max()), 2),
+        "channel_cells_evaluated": int(np.count_nonzero(eval_mask)),
+    }
+
+
+def assess_new_river_piping_risk(
+    max_shear_stress_n_m2: float,
+    max_area_aporte_ha: float,
+    water_table_depth_m: float | None = None,
+    is_loess_piedemonte: bool = False,
+    critical_shear_n_m2: float | None = None,
+    critical_water_table_m: float | None = None,
+) -> dict[str, Any]:
+    """Evalúa susceptibilidad a formación de 'Ríos Nuevos' por tubificación/piping (Spec 032 §6).
+
+    Vinculada a Issue #40 (napa freática) y Contreras, Santoni & Jobbágy (2013).
+    """
+    tau_crit = (
+        float(critical_shear_n_m2)
+        if critical_shear_n_m2 is not None
+        else float(SUPUESTO_PIPING_TENSION_CORTE_CRITICA_N_M2.valor)
+    )
+    napa_crit = (
+        float(critical_water_table_m)
+        if critical_water_table_m is not None
+        else float(SUPUESTO_PIPING_PROFUNDIDAD_NAPA_MAX_M.valor)
+    )
+    area_crit = float(SUPUESTO_CAUCE_AREA_APORTE_MIN_HA.valor)
+
+    tau = float(max_shear_stress_n_m2)
+    area = float(max_area_aporte_ha)
+    high_shear = tau >= tau_crit
+    concentrated_flow = area >= area_crit
+    shallow_napa = (water_table_depth_m is not None) and (float(water_table_depth_m) <= napa_crit)
+
+    if high_shear and concentrated_flow and (shallow_napa or is_loess_piedemonte):
+        nivel = "alto"
+        motivo = (
+            f"Escurrimiento concentrado ({area:.1f} ha ≥ {area_crit:.0f} ha) con tensión de corte "
+            f"{tau:.1f} N/m² (≥ {tau_crit:.0f} N/m²) en contexto susceptible a tubificación."
+        )
+        aviso = "Zona de alta susceptibilidad a tubificación y cárcavas súbitas (Río Nuevo / El Morro, Contreras et al. 2013)."
+    elif high_shear or (concentrated_flow and (shallow_napa or is_loess_piedemonte)):
+        nivel = "medio"
+        motivo = (
+            f"Presencia parcial de factores de tubificación (tensión máx. {tau:.1f} N/m², "
+            f"área de aporte {area:.1f} ha)."
+        )
+        aviso = None
+    else:
+        nivel = "bajo"
+        motivo = (
+            f"Tensión de corte ({tau:.1f} N/m²) y/o concentración de flujo ({area:.1f} ha) "
+            "por debajo del umbral orientativo de tubificación."
+        )
+        aviso = None
+
+    return {
+        "nivel": nivel,
+        "motivo": motivo,
+        "aviso": aviso,
+        "tension_corte_max_n_m2": round(tau, 2),
+        "umbral_tension_corte_n_m2": tau_crit,
+        "area_aporte_max_ha": round(area, 2),
+        "napa_freatica_m": round(float(water_table_depth_m), 2) if water_table_depth_m is not None else None,
+        "umbral_napa_m": napa_crit,
+        "referencia_cientifica": "Contreras, Santoni & Jobbágy (2013), Ecohydrology 6(5): 794–805. DOI: 10.1002/eco.1302",
+    }
+
+
+def evaluate_return_period_amc_scenarios(
+    cn_ii_base: float,
+    return_periods_mm: dict[str, float],
+    field_area_ha: float,
+    upstream_external_ha: float = 0.0,
+    upstream_depressions: list[Any] | None = None,
+    lambda_ratio: float = 0.2,
+) -> list[dict[str, Any]]:
+    """Evalúa escenarios T2/T10/T25/T50 obligatoriamente en AMC II (media) y AMC III (saturada) (Spec 032 §4.2)."""
+    from geoprocessing.rainfall.nrcs_cn import compute_nrcs_cn
+
+    scenarios: list[dict[str, Any]] = []
+    deps = upstream_depressions or []
+
+    for period_label, precip_mm in return_periods_mm.items():
+        if precip_mm is None or not np.isfinite(float(precip_mm)):
+            continue
+        p_val = float(precip_mm)
+        pair: dict[str, Any] = {"periodo_retorno": period_label, "precipitacion_mm": round(p_val, 1)}
+
+        for amc_key, amc_code in (("amc_ii", "medium"), ("amc_iii", "wet")):
+            cn_res = compute_nrcs_cn(
+                precipitation_mm=p_val,
+                cn_ii_base=cn_ii_base,
+                antecedent_moisture=amc_code,  # type: ignore[arg-type]
+                lambda_ratio=lambda_ratio,
+            )
+            q_m = cn_res.runoff_q_mm / 1000.0
+            vol_lote_m3 = round(float(field_area_ha) * 10_000.0 * q_m, 1)
+            ext_runoff_m3 = float(upstream_external_ha) * 10_000.0 * q_m
+            spill_res = compute_upstream_fill_and_spill(deps, ext_runoff_m3) if upstream_external_ha > 0 else None
+
+            pair[amc_key] = {
+                "cn_efectivo": round(cn_res.cn_effective, 1),
+                "retencion_s_mm": cn_res.potential_retention_s_mm,
+                "escorrentia_q_mm": cn_res.runoff_q_mm,
+                "volumen_lote_m3": vol_lote_m3,
+                "volumen_desborde_externo_m3": spill_res["volumen_desborde_hacia_lote_m3"] if spill_res else 0.0,
+            }
+
+        scenarios.append(pair)
+
+    return scenarios

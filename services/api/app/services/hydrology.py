@@ -807,9 +807,14 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
     )
 
     from geoprocessing.hydrology.flowpath import (
+        assess_new_river_piping_risk,
+        compute_channel_velocity_and_shear_stress,
         compute_perimeter_inflow_by_sector,
         compute_upstream_fill_and_spill,
+        evaluate_return_period_amc_scenarios,
     )
+    from geoprocessing.rainfall.rem_sanluis import get_rem_return_periods
+    from geoprocessing.supuestos import SUPUESTO_CAUCE_AREA_APORTE_MIN_HA
 
     runoff_depth_m = max(0.0, float(cn_res.runoff_q_mm)) / 1000.0
     hydro_summary = hydro.get("summary") or {}
@@ -840,6 +845,40 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         dem_crs=dem.crs,
     )
 
+    # Spec 032 Parte 3 (#114): velocidad y tensión de corte en cauces, riesgo de ríos nuevos y T2..T50 con AMC III
+    cauce_mask = grids["mfd_area_m2"] >= (float(SUPUESTO_CAUCE_AREA_APORTE_MIN_HA.valor) * 10_000.0)
+    depth_est_grid = np.where(mascara | cauce_mask, np.maximum(runoff_depth_m, 0.0), 0.0)
+    _, _, channel_hydraulics = compute_channel_velocity_and_shear_stress(
+        depth_m=depth_est_grid,
+        slope_m_m=pct_run / 100.0,
+        channel_mask=cauce_mask if np.any(cauce_mask) else mascara,
+    )
+    flowpath_meta = hydro_summary.get("flowpath_info") or {}
+    max_area_ha = float(flowpath_meta.get("max_area_aporte_ha") or hydro_summary.get("max_mfd_area_in_field_ha") or 0.0)
+    field_doc = store.load_field(field_id)
+    water_table_m = field_doc.get("water_table_depth_m")
+    riesgo_rios_nuevos = assess_new_river_piping_risk(
+        max_shear_stress_n_m2=channel_hydraulics["max_shear_stress_n_m2"],
+        max_area_aporte_ha=max_area_ha,
+        water_table_depth_m=float(water_table_m) if water_table_m is not None else None,
+        is_loess_piedemonte=float(hydro_summary.get("mean_slope_in_field_pct") or 0.0) >= 1.5,
+    )
+
+    lon_c, lat_c = field_doc["centroid"]
+    rem_rp = get_rem_return_periods(lon_c, lat_c)
+    escenarios_retorno_amc = (
+        evaluate_return_period_amc_scenarios(
+            cn_ii_base=cn_res.cn_ii_base,
+            return_periods_mm=rem_rp["milimetros"],
+            field_area_ha=field_doc["area_ha"],
+            upstream_external_ha=float(ext_ha_raw) if ext_ha_raw is not None else 0.0,
+            upstream_depressions=upstream_deps_raw,
+            lambda_ratio=payload.lambda_ratio,
+        )
+        if rem_rp and rem_rp.get("milimetros")
+        else []
+    )
+
     run_doc = {
         "id": run_id,
         "field_id": field_id,
@@ -865,6 +904,9 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         "erosion_summary": erosion_summary,
         "fill_and_spill": fill_and_spill,
         "perimeter_flow": perimeter_flow,
+        "channel_hydraulics": channel_hydraulics,
+        "riesgo_rios_nuevos": riesgo_rios_nuevos,
+        "escenarios_retorno_amc": escenarios_retorno_amc,
         "ls_mean_in_field": erosion_summary.get("ls_mean_in_field"),
         "confidence": confidence_obj,
         "assumptions_and_notes": notes + [
