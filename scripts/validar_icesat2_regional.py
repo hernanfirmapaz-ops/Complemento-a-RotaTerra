@@ -23,6 +23,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from geoprocessing.dem.icesat2 import (  # noqa: E402
     ATL08Segment,
+    classify_terrain_zone,
     filter_atl08_segments_with_stats,
     validate_regional_dem_icesat2,
 )
@@ -31,6 +32,56 @@ from geoprocessing.dem.sources import (  # noqa: E402
     fetch_copernicus,
     fetch_opentopography,
 )
+from geoprocessing.supuestos import (  # noqa: E402
+    SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION,
+    SUPUESTO_ATL08_SEMILLA_MUESTREO,
+)
+
+
+def stratified_sample_segments(
+    segments: list[ATL08Segment],
+    max_segments: int | None = None,
+    seed: int | None = None,
+) -> tuple[list[ATL08Segment], dict[str, Any]]:
+    """Aplica muestreo aleatorio estratificado por zona geomorfológica si len(segments) > max_segments."""
+    import numpy as np
+
+    limit = int(max_segments) if max_segments is not None else int(SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION.valor)
+    rng_seed = int(seed) if seed is not None else int(SUPUESTO_ATL08_SEMILLA_MUESTREO.valor)
+    total = len(segments)
+    if limit <= 0 or total <= limit:
+        return segments, {"aplicado": False, "total_validos": total, "muestra": total, "seed": rng_seed}
+
+    by_zone: dict[str, list[ATL08Segment]] = {}
+    for s in segments:
+        z = classify_terrain_zone(slope_pct=s.terrain_slope * 100.0, elevation_m=s.h_te_best_fit_m, lat=s.latitude, lon=s.longitude)
+        by_zone.setdefault(z, []).append(s)
+
+    rng = np.random.default_rng(rng_seed)
+    sampled: list[ATL08Segment] = []
+    # Asignación proporcional por zona garantizando al menos 1 si la zona tiene datos
+    remaining = limit
+    zones = sorted(by_zone.keys())
+    for idx, z in enumerate(zones):
+        pool = by_zone[z]
+        if idx == len(zones) - 1:
+            take = min(len(pool), remaining)
+        else:
+            take = min(len(pool), max(1, int(round(limit * (len(pool) / total)))))
+            remaining -= take
+        if take >= len(pool):
+            sampled.extend(pool)
+        elif take > 0:
+            chosen_idx = rng.choice(len(pool), size=take, replace=False)
+            sampled.extend(pool[int(i)] for i in chosen_idx)
+
+    return sampled, {
+        "aplicado": True,
+        "total_validos": total,
+        "muestra": len(sampled),
+        "seed": rng_seed,
+        "max_segmentos": limit,
+    }
 
 
 def _export_filtered_segments(segments: list[ATL08Segment], out_dir: Path) -> tuple[Path, Path]:
@@ -177,6 +228,7 @@ def _fmt(val: float | int | None, dec: int = 2) -> str:
 def build_markdown_report(
     stats_filtro: dict[str, int],
     results_by_source: dict[str, dict[str, Any]],
+    sampling_info: dict[str, Any] | None = None,
 ) -> str:
     """Construye el informe resultado_icesat2.md en Markdown."""
     fuera_geoidal_max = max(
@@ -193,12 +245,19 @@ def build_markdown_report(
         f"- **Descartados por campos faltantes**: {stats_filtro['descartados_campos_faltantes']}",
         f"- **Descartados por filtros de calidad ATBD**: {stats_filtro['descartados_calidad']}",
         f"- **Descartados fuera del recorte geoidal**: {fuera_geoidal_max}",
+    ]
+    if sampling_info and sampling_info.get("aplicado"):
+        lines.append(
+            f"- **Muestreo estratificado por zona**: {sampling_info['muestra']} de {sampling_info['total_validos']} "
+            f"segmentos válidos (límite `--max-segmentos {sampling_info['max_segmentos']}`, semilla `{sampling_info['seed']}`)"
+        )
+    lines.extend([
         "",
         "## Métricas globales por fuente DEM",
         "",
         "| Fuente DEM | Estado | N segmentos | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
         "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
-    ]
+    ])
 
     labels = {
         "copernicus_glo30": "Copernicus GLO-30 (EGM2008)",
@@ -278,13 +337,20 @@ def run_validation(
     copernicus_tif: Path | None = None,
     gem15_tif: Path | None = None,
     nasadem_tif: Path | None = None,
+    max_segmentos: int | None = None,
+    seed: int | None = None,
 ) -> dict[str, Any]:
     """Ejecuta el pipeline completo de filtrado, validación multi-DEM y generación de informe."""
     raw_data = json.loads(segments_geojson.read_text(encoding="utf-8"))
     raw_items = raw_data.get("features", raw_data) if isinstance(raw_data, dict) else raw_data
 
     valid_segments, stats_filtro = filter_atl08_segments_with_stats(raw_items, require_clear_sky=True)
-    geojson_out, csv_out = _export_filtered_segments(valid_segments, out_dir)
+    eval_segments, sampling_info = stratified_sample_segments(
+        valid_segments,
+        max_segments=max_segmentos,
+        seed=seed,
+    )
+    geojson_out, csv_out = _export_filtered_segments(eval_segments, out_dir)
 
     cache_dir = out_dir / "dem_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
@@ -292,11 +358,11 @@ def run_validation(
     results_by_source: dict[str, dict[str, Any]] = {}
 
     # 1. Copernicus GLO-30
-    cop_path = copernicus_tif or _prepare_copernicus_dem(valid_segments, cache_dir)
-    if cop_path and cop_path.exists() and valid_segments:
+    cop_path = copernicus_tif or _prepare_copernicus_dem(eval_segments, cache_dir)
+    if cop_path and cop_path.exists() and eval_segments:
         results_by_source["copernicus_glo30"] = validate_regional_dem_icesat2(
             dem_path=cop_path,
-            segments=valid_segments,
+            segments=eval_segments,
             source_dem="copernicus_glo30",
         )
     else:
@@ -305,32 +371,33 @@ def run_validation(
     # 2. Google GEM-15 DTM
     gem_env = os.environ.get("GEM15_DEM_PATH")
     gem_path = gem15_tif or (Path(gem_env) if gem_env else None)
-    if gem_path and gem_path.exists() and valid_segments:
+    if gem_path and gem_path.exists() and eval_segments:
         results_by_source["gem15"] = validate_regional_dem_icesat2(
             dem_path=gem_path,
-            segments=valid_segments,
+            segments=eval_segments,
             source_dem="gem15",
         )
     else:
         results_by_source["gem15"] = {"status": "no_disponible (requiere archivo local / GEE)"}
 
     # 3. NASADEM
-    nasa_path = nasadem_tif or _prepare_nasadem(valid_segments, cache_dir)
-    if nasa_path and nasa_path.exists() and valid_segments:
+    nasa_path = nasadem_tif or _prepare_nasadem(eval_segments, cache_dir)
+    if nasa_path and nasa_path.exists() and eval_segments:
         results_by_source["nasadem"] = validate_regional_dem_icesat2(
             dem_path=nasa_path,
-            segments=valid_segments,
+            segments=eval_segments,
             source_dem="nasadem",
         )
     else:
         results_by_source["nasadem"] = {"status": "no_disponible"}
 
-    report_md = build_markdown_report(stats_filtro, results_by_source)
+    report_md = build_markdown_report(stats_filtro, results_by_source, sampling_info=sampling_info)
     report_path = out_dir / "resultado_icesat2.md"
     report_path.write_text(report_md, encoding="utf-8")
 
     return {
         "stats_filtro": stats_filtro,
+        "sampling_info": sampling_info,
         "results_by_source": results_by_source,
         "geojson_out": str(geojson_out),
         "csv_out": str(csv_out),
@@ -345,6 +412,18 @@ def main() -> None:
     parser.add_argument("--copernicus-tif", type=str, default=None, help="GeoTIFF local opcional de Copernicus GLO-30.")
     parser.add_argument("--gem15-tif", type=str, default=None, help="GeoTIFF local opcional de Google GEM-15 DTM.")
     parser.add_argument("--nasadem-tif", type=str, default=None, help="GeoTIFF local opcional de NASADEM.")
+    parser.add_argument(
+        "--max-segmentos",
+        type=int,
+        default=int(SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION.valor),
+        help="Tope máximo de segmentos a validar mediante muestreo estratificado por zona.",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=int(SUPUESTO_ATL08_SEMILLA_MUESTREO.valor),
+        help="Semilla fija para el muestreo aleatorio estratificado.",
+    )
     args = parser.parse_args()
 
     out = run_validation(
@@ -353,6 +432,8 @@ def main() -> None:
         copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
         gem15_tif=Path(args.gem15_tif) if args.gem15_tif else None,
         nasadem_tif=Path(args.nasadem_tif) if args.nasadem_tif else None,
+        max_segmentos=args.max_segmentos,
+        seed=args.seed,
     )
     print(f"Informe generado: {out['report_path']}")
     print(f"Recorte filtrado: {out['csv_out']} / {out['geojson_out']}")

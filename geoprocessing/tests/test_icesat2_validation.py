@@ -279,16 +279,21 @@ def test_segmento_en_menos_31_018_y_fuera_recorte_geoidal_no_corta(monkeypatch):
 
     from geoprocessing.dem import icesat2 as icesat2_mod
 
-    orig_conv = convert_ellipsoidal_to_orthometric
+    orig_conv_many = icesat2_mod.convert_ellipsoidal_to_orthometric_many
 
-    def _conv_simulado(lon, lat, h_ellips, target_geoid="EGM2008"):
-        if lat > -31.1:
-            raise ValueError(f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal")
-        return orig_conv(lon, lat, h_ellips, target_geoid=target_geoid)
+    def _conv_many_simulado(lons, lats, h_ellips, target_geoid="EGM2008", geoid_dir=None):
+        res = orig_conv_many(lons, lats, h_ellips, target_geoid=target_geoid, geoid_dir=geoid_dir)
+        res = res.copy()
+        res[np.asarray(lats, dtype=float) > -31.1] = np.nan
+        return res
 
-    monkeypatch.setattr(icesat2_mod, "convert_ellipsoidal_to_orthometric", _conv_simulado)
-    # Simular que sample_dem_bilinear cubre también -31.01807 para ejercitar la captura en conversión geoidal
-    monkeypatch.setattr(icesat2_mod, "sample_dem_bilinear", lambda path, lon, lat: 756.0)
+    monkeypatch.setattr(icesat2_mod, "convert_ellipsoidal_to_orthometric_many", _conv_many_simulado)
+    # Simular que sample_dem_bilinear_many cubre también -31.01807 para ejercitar el descarte geoidal en bloque
+    monkeypatch.setattr(
+        icesat2_mod,
+        "sample_dem_bilinear_many",
+        lambda path, lons, lats: np.full(len(lons), 756.0, dtype=float),
+    )
 
     rep = validate_regional_dem_icesat2(
         dem_path=PARCELA_205_DEM,
@@ -298,6 +303,77 @@ def test_segmento_en_menos_31_018_y_fuera_recorte_geoidal_no_corta(monkeypatch):
     assert rep["status"] == "ok"
     assert rep["n_segmentos"] == 1
     assert rep["segmentos_fuera_recorte_geoidal"] == 1
+
+
+def test_equivalencia_muestreo_y_geoide_en_bloque_vs_punto_a_punto():
+    """Verifica que las funciones vectorizadas coincidan (< 1e-6) con las versiones punto a punto."""
+    from geoprocessing.dem.icesat2 import sample_dem_bilinear, sample_dem_bilinear_many
+    from geoprocessing.dem.validation import (
+        convert_ellipsoidal_to_orthometric_many,
+        spatial_block_cross_validation_arrays,
+    )
+
+    segments = load_atl08_fixture(FIXTURE_ATL08)
+    lons = np.array([s.longitude for s in segments], dtype=float)
+    lats = np.array([s.latitude for s in segments], dtype=float)
+    hs = np.array([s.h_te_best_fit_m for s in segments], dtype=float)
+
+    # 1. Equivalencia sample_dem_bilinear_many vs sample_dem_bilinear
+    z_many = sample_dem_bilinear_many(PARCELA_205_DEM, lons, lats)
+    for i, s in enumerate(segments):
+        z_single = sample_dem_bilinear(PARCELA_205_DEM, s.longitude, s.latitude)
+        if z_single is None:
+            assert np.isnan(z_many[i])
+        else:
+            assert abs(float(z_many[i]) - z_single) < 1e-6
+
+    # 2. Equivalencia geoide en bloque vs punto a punto
+    h_many = convert_ellipsoidal_to_orthometric_many(lons, lats, hs, target_geoid="EGM2008")
+    for i, s in enumerate(segments):
+        h_single = convert_ellipsoidal_to_orthometric(s.longitude, s.latitude, s.h_te_best_fit_m, target_geoid="EGM2008")
+        assert abs(float(h_many[i]) - h_single) < 1e-6
+
+    # 3. Equivalencia Spatial Block CV en bloque vs diccionario
+    in_r = np.isfinite(z_many)
+    pts = [
+        {
+            "longitude": float(lons[i]),
+            "latitude": float(lats[i]),
+            "cota_dem_m": float(z_many[i]),
+            "cota_ref_m": float(h_many[i]),
+        }
+        for i in np.nonzero(in_r)[0]
+    ]
+    cv_dict = spatial_block_cross_validation(pts, block_size_km=10.0)
+    cv_arr = spatial_block_cross_validation_arrays(lons[in_r], lats[in_r], z_many[in_r], h_many[in_r], block_size_km=10.0)
+    assert cv_dict["n_blocks"] == cv_arr["n_blocks"]
+    assert abs(cv_dict["block_loo_stats"]["rmse"] - cv_arr["block_loo_stats"]["rmse"]) < 1e-6
+
+
+def test_muestreo_estratificado_max_segmentos(tmp_path):
+    """Verifica que --max-segmentos aplique muestreo estratificado reproducible por zona."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from validar_icesat2_regional import run_validation
+
+    out_dir = tmp_path / "dist-sampled"
+    res = run_validation(
+        segments_geojson=FIXTURE_ATL08,
+        out_dir=out_dir,
+        copernicus_tif=PARCELA_205_DEM,
+        max_segmentos=10,
+        seed=42,
+    )
+    assert res["sampling_info"]["aplicado"] is True
+    assert res["sampling_info"]["muestra"] == 10
+    assert res["sampling_info"]["seed"] == 42
+    md = Path(res["report_path"]).read_text(encoding="utf-8")
+    assert "--max-segmentos 10" in md
+    assert "semilla `42`" in md
 
 
 def test_classify_terrain_zone():

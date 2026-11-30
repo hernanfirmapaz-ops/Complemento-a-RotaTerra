@@ -32,8 +32,8 @@ from shapely.geometry import Point, shape
 
 from geoprocessing.dem.validation import (
     compute_robust_stats,
-    convert_ellipsoidal_to_orthometric,
-    spatial_block_cross_validation,
+    convert_ellipsoidal_to_orthometric_many,
+    spatial_block_cross_validation_arrays,
 )
 from geoprocessing.supuestos import (
     SUPUESTO_ATL08_BUFFER_LOTE_M,
@@ -292,61 +292,127 @@ def classify_terrain_zone(
     return "llanura_medanosa"
 
 
-def sample_dem_bilinear(dem_path: Path | str, lon: float, lat: float) -> float | None:
-    """Muestrea un ráster DEM mediante interpolación bilineal en coordenadas geográficas WGS84."""
+def sample_dem_bilinear_many(
+    dem_path: Path | str,
+    lons: np.ndarray | list[float],
+    lats: np.ndarray | list[float],
+) -> np.ndarray:
+    """Muestrea un ráster DEM en bloque mediante interpolación bilineal sobre arreglos numpy.
+
+    Abre el ráster una única vez, transforma todas las coordenadas con un único pyproj.Transformer,
+    lee únicamente la ventana mínima necesaria y realiza la interpolación bilineal vectorizada.
+    Devuelve np.nan para coordenadas fuera del ráster o celdas nodata.
+    """
     import pyproj
 
+    lons_arr = np.asarray(lons, dtype=float)
+    lats_arr = np.asarray(lats, dtype=float)
+    n = lons_arr.size
+    out = np.full(n, np.nan, dtype=float)
+    if n == 0:
+        return out
+
     with rasterio.open(dem_path) as src:
-        # Reproyectar (lon, lat) WGS84 al CRS del DEM si difiere
         if src.crs != "EPSG:4326":
             transformer = pyproj.Transformer.from_crs("EPSG:4326", src.crs, always_xy=True)
-            x, y = transformer.transform(lon, lat)
+            xs, ys = transformer.transform(lons_arr, lats_arr)
+            xs = np.asarray(xs, dtype=float)
+            ys = np.asarray(ys, dtype=float)
         else:
-            x, y = lon, lat
+            xs = lons_arr
+            ys = lats_arr
 
-        # Verificar si cae dentro de los límites del ráster
         b = src.bounds
-        if not (b.left <= x <= b.right and b.bottom <= y <= b.top):
-            return None
+        in_bounds = (
+            np.isfinite(xs)
+            & np.isfinite(ys)
+            & (xs >= b.left)
+            & (xs <= b.right)
+            & (ys >= b.bottom)
+            & (ys <= b.top)
+        )
+        if not np.any(in_bounds):
+            return out
 
-        # Coordenadas continuas de fila y columna
-        # transform: x = a*col + b*row + c ; y = d*col + e*row + f
+        idx_in = np.nonzero(in_bounds)[0]
+        xs_in = xs[idx_in]
+        ys_in = ys[idx_in]
+
         inv_trans = ~src.transform
-        col_cont, row_cont = inv_trans @ (x, y)
+        cols_cont = inv_trans.a * xs_in + inv_trans.b * ys_in + inv_trans.c
+        rows_cont = inv_trans.d * xs_in + inv_trans.e * ys_in + inv_trans.f
 
-        c0 = int(np.floor(col_cont))
-        r0 = int(np.floor(row_cont))
-        c1 = c0 + 1
-        r1 = r0 + 1
+        c0_all = np.floor(cols_cont).astype(np.int64)
+        r0_all = np.floor(rows_cont).astype(np.int64)
 
-        if c0 < 0 or r0 < 0 or c1 >= src.width or r1 >= src.height:
-            # En el borde: tomar el píxel más cercano
-            r_idx, c_idx = rowcol(src.transform, x, y)
-            if 0 <= r_idx < src.height and 0 <= c_idx < src.width:
-                val = float(src.read(1, window=((r_idx, r_idx + 1), (c_idx, c_idx + 1)))[0, 0])
-                return val if np.isfinite(val) and val != src.nodata else None
-            return None
+        # Ventana mínima que cubre todos los puntos válidos + 1 celda de margen para bilineal
+        r_min = max(0, int(r0_all.min()) - 1)
+        c_min = max(0, int(c0_all.min()) - 1)
+        r_max = min(src.height, int(r0_all.max()) + 3)
+        c_max = min(src.width, int(c0_all.max()) + 3)
+        if r_min >= r_max or c_min >= c_max:
+            return out
 
-        # Leer ventana de 2x2 celdas
-        window = ((r0, r1 + 1), (c0, c1 + 1))
-        data = src.read(1, window=window).astype(float)
+        data = src.read(1, window=((r_min, r_max), (c_min, c_max))).astype(float)
         if src.nodata is not None:
             data[data == src.nodata] = np.nan
 
-        if np.any(np.isnan(data)):
-            # Caída a celda válida más cercana
-            valid = data[np.isfinite(data)]
-            return float(np.mean(valid)) if valid.size > 0 else None
+        win_h, win_w = data.shape
+        r0_loc = r0_all - r_min
+        c0_loc = c0_all - c_min
+        r1_loc = r0_loc + 1
+        c1_loc = c0_loc + 1
 
-        # Pesos bilineales
-        fc = col_cont - c0
-        fr = row_cont - r0
+        interior = (c0_all >= 0) & (r0_all >= 0) & ((c0_all + 1) < src.width) & ((r0_all + 1) < src.height)
+        vals = np.full(idx_in.size, np.nan, dtype=float)
 
-        top = data[0, 0] * (1.0 - fc) + data[0, 1] * fc
-        bottom = data[1, 0] * (1.0 - fc) + data[1, 1] * fc
-        interpolated = top * (1.0 - fr) + bottom * fr
+        # 1. Puntos interiores (ventana 2x2 completa)
+        if np.any(interior):
+            ii = np.nonzero(interior)[0]
+            ri0, ci0 = r0_loc[ii], c0_loc[ii]
+            ri1, ci1 = r1_loc[ii], c1_loc[ii]
+            z00 = data[ri0, ci0]
+            z01 = data[ri0, ci1]
+            z10 = data[ri1, ci0]
+            z11 = data[ri1, ci1]
 
-        return float(interpolated)
+            all_ok = np.isfinite(z00) & np.isfinite(z01) & np.isfinite(z10) & np.isfinite(z11)
+            fc = cols_cont[ii] - c0_all[ii]
+            fr = rows_cont[ii] - r0_all[ii]
+
+            interp = (z00 * (1.0 - fc) + z01 * fc) * (1.0 - fr) + (z10 * (1.0 - fc) + z11 * fc) * fr
+            vals_int = np.where(all_ok, interp, np.nan)
+
+            partial = ~all_ok
+            if np.any(partial):
+                p_idx = np.nonzero(partial)[0]
+                stack = np.vstack([z00[p_idx], z01[p_idx], z10[p_idx], z11[p_idx]])
+                with np.errstate(invalid="ignore"):
+                    vals_int[p_idx] = np.nanmean(stack, axis=0)
+
+            vals[ii] = vals_int
+
+        # 2. Puntos en el borde del ráster -> píxel más cercano (misma semántica que rowcol)
+        border = ~interior
+        if np.any(border):
+            bi = np.nonzero(border)[0]
+            r_idx, c_idx = rowcol(src.transform, xs_in[bi], ys_in[bi])
+            r_arr = np.asarray(r_idx, dtype=np.int64)
+            c_arr = np.asarray(c_idx, dtype=np.int64)
+            ok_b = (r_arr >= 0) & (r_arr < src.height) & (c_arr >= 0) & (c_arr < src.width)
+            if np.any(ok_b):
+                ob = np.nonzero(ok_b)[0]
+                vals[bi[ob]] = data[r_arr[ob] - r_min, c_arr[ob] - c_min]
+
+        out[idx_in] = vals
+
+    return out
+
+
+def sample_dem_bilinear(dem_path: Path | str, lon: float, lat: float) -> float | None:
+    """Muestrea un ráster DEM mediante interpolación bilineal en coordenadas geográficas WGS84."""
+    val = float(sample_dem_bilinear_many(dem_path, np.array([lon]), np.array([lat]))[0])
+    return val if np.isfinite(val) else None
 
 
 def validate_lot_dem_icesat2(
@@ -420,65 +486,67 @@ def validate_lot_dem_icesat2(
             "aviso": f"No se encontraron trazas de ICESat-2 ATL08 en el lote ni en su entorno de {int(buf_m)} m.",
         }
 
-    # Procesar puntos: muestreo bilineal + conversión de datum vertical
+    # Procesar puntos en bloque: muestreo bilineal vectorizado + conversión de datum vertical en bloque
+    lons_arr = np.array([s.longitude for s in in_lot_segments], dtype=float)
+    lats_arr = np.array([s.latitude for s in in_lot_segments], dtype=float)
+    h_ellips_arr = np.array([s.h_te_best_fit_m for s in in_lot_segments], dtype=float)
+    canopy_arr = np.array([s.h_canopy_m for s in in_lot_segments], dtype=float)
+
+    z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
+    in_raster_mask = np.isfinite(z_dem_arr)
+    H_atl08_arr = np.full(len(in_lot_segments), np.nan, dtype=float)
+    if np.any(in_raster_mask):
+        H_atl08_arr[in_raster_mask] = convert_ellipsoidal_to_orthometric_many(
+            lons=lons_arr[in_raster_mask],
+            lats=lats_arr[in_raster_mask],
+            h_ellips=h_ellips_arr[in_raster_mask],
+            target_geoid=target_geoid,
+        )
+
+    fuera_recorte_geoidal = int(np.count_nonzero(in_raster_mask & (~np.isfinite(H_atl08_arr))))
+    valid_mask = in_raster_mask & np.isfinite(H_atl08_arr)
+
+    if not np.any(valid_mask):
+        return {
+            "status": "sin_interseccion_raster",
+            "source_dem": source_dem,
+            "n_segmentos": n_found,
+            "segmentos_descartados_campos_faltantes": descartados_faltantes,
+            "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
+            "calidad": "dudosa",
+            "error_relieve_rmse_m": None,
+        }
+
+    valid_indices = np.nonzero(valid_mask)[0]
+    errors_arr = z_dem_arr[valid_indices] - H_atl08_arr[valid_indices]
+    max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
+    is_bare_arr = canopy_arr[valid_indices] <= max_canopy
+    bare_errors_arr = errors_arr[is_bare_arr]
+    veg_errors_arr = errors_arr[~is_bare_arr]
+
     eval_details: list[dict[str, Any]] = []
-    errors: list[float] = []
-    bare_errors: list[float] = []
-    veg_errors: list[float] = []
-    fuera_recorte_geoidal = 0
-
-    for s in in_lot_segments:
-        z_dem = sample_dem_bilinear(dem_path, s.longitude, s.latitude)
-        if z_dem is None:
-            continue
-
-        # Conversión elipsoide WGS84 -> geoide
-        try:
-            H_atl08 = convert_ellipsoidal_to_orthometric(
-                lon=s.longitude,
-                lat=s.latitude,
-                h_ellips=s.h_te_best_fit_m,
-                target_geoid=target_geoid,
-            )
-        except ValueError:
-            fuera_recorte_geoidal += 1
-            continue
-        undulation_n = s.h_te_best_fit_m - H_atl08
-
-        # Residuo: DEM - ICESat-2 ortométrico
-        delta_z = z_dem - H_atl08
-        errors.append(delta_z)
-
-        is_bare = s.h_canopy_m <= float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
-        if is_bare:
-            bare_errors.append(delta_z)
-        else:
-            veg_errors.append(delta_z)
-
+    for k, idx in enumerate(valid_indices.tolist()):
+        s = in_lot_segments[idx]
+        H_val = float(H_atl08_arr[idx])
+        z_val = float(z_dem_arr[idx])
+        delta_z = float(errors_arr[k])
+        undulation_n = s.h_te_best_fit_m - H_val
+        is_bare = bool(is_bare_arr[k])
         eval_details.append({
             "segment_id": s.segment_id,
             "latitude": s.latitude,
             "longitude": s.longitude,
             "h_ellipsoidal_wgs84_m": round(s.h_te_best_fit_m, 2),
             "undulacion_geoidal_n_m": round(undulation_n, 2),
-            "h_ortometrica_icesat2_m": round(H_atl08, 2),
-            "cota_dem_m": round(z_dem, 2),
+            "h_ortometrica_icesat2_m": round(H_val, 2),
+            "cota_dem_m": round(z_val, 2),
             "error_delta_z_m": round(delta_z, 2),
             "h_canopy_m": round(s.h_canopy_m, 2),
             "h_te_uncertainty_m": round(s.h_te_uncertainty_m, 2),
             "tipo_cobertura": "suelo_desnudo" if is_bare else "vegetacion",
         })
 
-    if not errors:
-        return {
-            "status": "sin_interseccion_raster",
-            "source_dem": source_dem,
-            "n_segmentos": n_found,
-            "calidad": "dudosa",
-            "error_relieve_rmse_m": None,
-        }
-
-    stats = compute_robust_stats(np.array(errors))
+    stats = compute_robust_stats(errors_arr)
     rmse = stats["rmse"]
     mediana = stats["mediana"]
     nmad = stats["nmad"]
@@ -486,24 +554,24 @@ def validate_lot_dem_icesat2(
 
     ratio_lomas = round(rmse / lomas_max_m, 2) if lomas_max_m > 0 else 0.0
 
-    if len(errors) < min_seg:
+    if errors_arr.size < min_seg:
         calidad = "dudosa"
         aviso_calidad = (
-            f"Muestra limitada ({len(errors)} segmentos < {min_seg}): calidad catalogada como 'dudosa'. "
+            f"Muestra limitada ({errors_arr.size} segmentos < {min_seg}): calidad catalogada como 'dudosa'. "
             "El error se informa con carácter indicativo."
         )
     else:
         calidad = "alta" if rmse <= lomas_max_m else "media"
         aviso_calidad = None
 
-    stats_bare = compute_robust_stats(np.array(bare_errors)) if bare_errors else None
-    stats_veg = compute_robust_stats(np.array(veg_errors)) if veg_errors else None
+    stats_bare = compute_robust_stats(bare_errors_arr) if bare_errors_arr.size > 0 else None
+    stats_veg = compute_robust_stats(veg_errors_arr) if veg_errors_arr.size > 0 else None
 
     return {
         "status": "ok",
         "source_dem": source_dem,
         "target_geoid": target_geoid,
-        "n_segmentos": len(errors),
+        "n_segmentos": int(errors_arr.size),
         "segmentos_descartados_campos_faltantes": descartados_faltantes,
         "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         "calidad": calidad,
@@ -543,56 +611,37 @@ def validate_regional_dem_icesat2(
     quality_filtered, stats_filtro = filter_atl08_segments_with_stats(segments, require_clear_sky=True)
     descartados_faltantes = stats_filtro["descartados_campos_faltantes"]
 
-    evaluated_points: list[dict[str, Any]] = []
-    by_zone: dict[str, list[float]] = {
-        "llanura_medanosa": [],
-        "piedemonte": [],
-        "sierra": [],
-    }
-    by_cover: dict[str, list[float]] = {
-        "suelo_desnudo": [],
-        "vegetacion": [],
-    }
+    if not quality_filtered:
+        return {
+            "status": "sin_segmentos_en_raster",
+            "source_dem": source_dem,
+            "target_geoid": target_geoid,
+            "n_segmentos": 0,
+            "segmentos_descartados_campos_faltantes": descartados_faltantes,
+            "segmentos_fuera_recorte_geoidal": 0,
+        }
 
-    fuera_recorte_geoidal = 0
-    for s in quality_filtered:
-        z_dem = sample_dem_bilinear(dem_path, s.longitude, s.latitude)
-        if z_dem is None:
-            continue
+    lons_arr = np.array([s.longitude for s in quality_filtered], dtype=float)
+    lats_arr = np.array([s.latitude for s in quality_filtered], dtype=float)
+    h_ellips_arr = np.array([s.h_te_best_fit_m for s in quality_filtered], dtype=float)
+    slopes_pct_arr = np.array([s.terrain_slope * 100.0 for s in quality_filtered], dtype=float)
+    canopy_arr = np.array([s.h_canopy_m for s in quality_filtered], dtype=float)
 
-        try:
-            H_atl08 = convert_ellipsoidal_to_orthometric(
-                lon=s.longitude,
-                lat=s.latitude,
-                h_ellips=s.h_te_best_fit_m,
-                target_geoid=target_geoid,
-            )
-        except ValueError:
-            fuera_recorte_geoidal += 1
-            continue
-        err = z_dem - H_atl08
+    z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
+    in_raster_mask = np.isfinite(z_dem_arr)
+    H_atl08_arr = np.full(len(quality_filtered), np.nan, dtype=float)
+    if np.any(in_raster_mask):
+        H_atl08_arr[in_raster_mask] = convert_ellipsoidal_to_orthometric_many(
+            lons=lons_arr[in_raster_mask],
+            lats=lats_arr[in_raster_mask],
+            h_ellips=h_ellips_arr[in_raster_mask],
+            target_geoid=target_geoid,
+        )
 
-        # Zona geomorfológica
-        zone = classify_terrain_zone(slope_pct=s.terrain_slope * 100.0, elevation_m=H_atl08, lat=s.latitude, lon=s.longitude)
-        by_zone.setdefault(zone, []).append(err)
+    fuera_recorte_geoidal = int(np.count_nonzero(in_raster_mask & (~np.isfinite(H_atl08_arr))))
+    valid_mask = in_raster_mask & np.isfinite(H_atl08_arr)
 
-        # Cobertura
-        is_bare = s.h_canopy_m <= float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
-        cover = "suelo_desnudo" if is_bare else "vegetacion"
-        by_cover[cover].append(err)
-
-        evaluated_points.append({
-            "segment_id": s.segment_id,
-            "longitude": s.longitude,
-            "latitude": s.latitude,
-            "cota_dem_m": z_dem,
-            "cota_ref_m": H_atl08,
-            "error_m": err,
-            "zona": zone,
-            "cobertura": cover,
-        })
-
-    if not evaluated_points:
+    if not np.any(valid_mask):
         return {
             "status": "sin_segmentos_en_raster",
             "source_dem": source_dem,
@@ -602,19 +651,49 @@ def validate_regional_dem_icesat2(
             "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         }
 
-    all_errors = np.array([p["error_m"] for p in evaluated_points], dtype=float)
+    lons_v = lons_arr[valid_mask]
+    lats_v = lats_arr[valid_mask]
+    z_dem_v = z_dem_arr[valid_mask]
+    H_v = H_atl08_arr[valid_mask]
+    slopes_v = slopes_pct_arr[valid_mask]
+    canopy_v = canopy_arr[valid_mask]
+
+    all_errors = z_dem_v - H_v
     global_stats = compute_robust_stats(all_errors)
 
-    # Spatial Block Cross-Validation
-    block_cv = spatial_block_cross_validation(
-        evaluated_points,
+    # Spatial Block Cross-Validation vectorizada
+    block_cv = spatial_block_cross_validation_arrays(
+        lons=lons_v,
+        lats=lats_v,
+        dem_z=z_dem_v,
+        ref_z=H_v,
         block_size_km=block_size_km,
-        dem_key="cota_dem_m",
-        ref_key="cota_ref_m",
     )
 
-    stats_by_zone = {z: compute_robust_stats(np.array(errs)) for z, errs in by_zone.items() if errs}
-    stats_by_cover = {c: compute_robust_stats(np.array(errs)) for c, errs in by_cover.items() if errs}
+    # Estratificación por zona geomorfológica en numpy (mismos umbrales que classify_terrain_zone)
+    sierra_mask = slopes_v > 6.0
+    piedemonte_mask = (slopes_v >= 1.5) & (slopes_v <= 6.0)
+    llanura_mask = slopes_v < 1.5
+
+    stats_by_zone: dict[str, dict[str, Any]] = {}
+    for z_name, z_mask in (
+        ("llanura_medanosa", llanura_mask),
+        ("piedemonte", piedemonte_mask),
+        ("sierra", sierra_mask),
+    ):
+        if np.any(z_mask):
+            stats_by_zone[z_name] = compute_robust_stats(all_errors[z_mask])
+
+    # Estratificación por cobertura en numpy
+    max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
+    bare_mask = np.isfinite(canopy_v) & (canopy_v <= max_canopy)
+    veg_mask = ~bare_mask
+
+    stats_by_cover: dict[str, dict[str, Any]] = {}
+    if np.any(bare_mask):
+        stats_by_cover["suelo_desnudo"] = compute_robust_stats(all_errors[bare_mask])
+    if np.any(veg_mask):
+        stats_by_cover["vegetacion"] = compute_robust_stats(all_errors[veg_mask])
 
     rmse = global_stats["rmse"]
     ratio_lomas = round(rmse / lomas_max_m, 2) if lomas_max_m > 0 else 0.0
@@ -623,7 +702,7 @@ def validate_regional_dem_icesat2(
         "status": "ok",
         "source_dem": source_dem,
         "target_geoid": target_geoid,
-        "n_segmentos": len(evaluated_points),
+        "n_segmentos": int(all_errors.size),
         "segmentos_descartados_campos_faltantes": descartados_faltantes,
         "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         "error_relieve_rmse_m": rmse,

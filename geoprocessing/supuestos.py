@@ -422,6 +422,24 @@ SUPUESTO_ATL08_MIN_SEGMENTOS_LOTE = Supuesto(
     editable=False,
 )
 
+SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION = Supuesto(
+    clave="atl08_max_segmentos_validacion",
+    valor=200000,
+    unidad="segmentos",
+    motivo="Tope operativo por defecto de segmentos ATL08 para validación regional mediante muestreo aleatorio estratificado por zona geomorfológica.",
+    fuente_referencia="Decisión operativa Issue #20 (30/11/2026); calibrable vía --max-segmentos.",
+    editable=True,
+)
+
+SUPUESTO_ATL08_SEMILLA_MUESTREO = Supuesto(
+    clave="atl08_semilla_muestreo",
+    valor=42,
+    unidad="adimensional",
+    motivo="Semilla fija reproducible para el muestreo aleatorio estratificado por zona cuando se supera el tope de segmentos.",
+    fuente_referencia="Decisión operativa Issue #20 (30/11/2026).",
+    editable=True,
+)
+
 SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M = Supuesto(
     clave="relieve_lomas_medanosas_max_m",
     valor=1.5,
