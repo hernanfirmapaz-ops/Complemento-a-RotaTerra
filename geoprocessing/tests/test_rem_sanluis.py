@@ -491,6 +491,90 @@ def test_simulate_field_daily_rainfall_prioriza_rem_sobre_nasa_power(monkeypatch
         assert res["event"]["source_metadata"]["quality_flag"] == "medicion_estacion_rem_oficial"
 
 
+def test_merge_rem_temperatures_for_et0_usa_tmax_tmin_rem_en_rango():
+    """Sustituye Tmax/Tmin de NASA POWER por los de la REM (< 30 km) para ET0 Hargreaves (FAO-56 ec. 52)."""
+    from geoprocessing.rainfall.rem_sanluis import merge_rem_temperatures_for_et0
+    from geoprocessing.satellite.nasa_power_imerg import compute_monthly_water_balance
+
+    # 30 días de enero con valores NASA POWER ficticios (Tmax=25, Tmin=15)
+    nasa_rows = [
+        {
+            "date": f"2026-01-{d:02d}",
+            "year": 2026,
+            "month": 1,
+            "precip_mm": 2.0,
+            "tmax_c": 25.0,
+            "tmin_c": 15.0,
+            "tmean_c": 20.0,
+        }
+        for d in range(1, 32)
+    ]
+    # Registros REM con mayor amplitud térmica (Tmax=34, Tmin=18 -> mayor ET0)
+    rem_records = [
+        {
+            "date": f"2026-01-{d:02d}",
+            "precipitation_mm": 2.0,
+            "temp_max_c": 34.0,
+            "temp_min_c": 18.0,
+            "temp_mean_c": 26.0,
+        }
+        for d in range(1, 32)
+    ]
+
+    # 1. En Villa Mercedes (< 30 km): debe usar Tmax/Tmin de REM y declarar fuente
+    merged, src_label, meta = merge_rem_temperatures_for_et0(
+        lon=-65.5046,
+        lat=-33.6786,
+        daily_rows=nasa_rows,
+        fallback_source_label="NASA POWER",
+        records=rem_records,
+    )
+    assert meta is not None
+    assert meta["station_id"] == 42
+    assert meta["days_with_rem_temp"] == 31
+    assert "FAO-56 ec. 52" in src_label
+    assert "REM San Luis" in src_label
+    assert merged[0]["tmax_c"] == 34.0
+    assert merged[0]["tmin_c"] == 18.0
+
+    wb_rem = compute_monthly_water_balance(merged, src_label, "B", latitude_deg=-33.68)
+    wb_nasa = compute_monthly_water_balance(nasa_rows, "NASA POWER", "B", latitude_deg=-33.68)
+    assert wb_rem["months"][0]["et0_mm"] > wb_nasa["months"][0]["et0_mm"]
+
+    # 2. Fuera de rango (Pergamino): conserva NASA POWER sin cambios
+    out_rows, out_src, out_meta = merge_rem_temperatures_for_et0(
+        lon=-60.5833,
+        lat=-33.9167,
+        daily_rows=nasa_rows,
+        fallback_source_label="NASA POWER",
+        records=rem_records,
+    )
+    assert out_meta is None
+    assert out_src == "NASA POWER"
+    assert out_rows[0]["tmax_c"] == 25.0
+
+
+def test_cache_corrupto_rem_registra_advertencia(tmp_path, caplog):
+    """Un fallo leyendo caché REM debe registrar warning en logger y no silenciarse."""
+    import logging
+    from unittest.mock import patch
+
+    from geoprocessing.rainfall.rem_sanluis import fetch_and_cache_rem_full_daily_series
+
+    bad_cache = tmp_path / "rem_99_diaria_completa.csv"
+    bad_cache.write_bytes(b"corrupto")
+
+    with (
+        caplog.at_level(logging.WARNING),
+        patch("geoprocessing.rainfall.rem_sanluis.parse_rem_csv", side_effect=RuntimeError("csv corrupto")),
+        patch("geoprocessing.rainfall.rem_sanluis.urllib.request.urlopen", side_effect=OSError("sin red")),
+    ):
+        p, recs = fetch_and_cache_rem_full_daily_series(99, cache_dir=tmp_path)
+        assert p is None
+        assert recs == []
+        assert "No se pudo leer caché completo REM" in caplog.text
+
+
 
 
 

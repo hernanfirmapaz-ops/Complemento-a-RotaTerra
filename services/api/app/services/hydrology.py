@@ -1065,17 +1065,28 @@ def run_agronomic_toolkit(field_id: str, params: AgronomicToolkitIn) -> dict:
         active_mask=grids.get("active_mask") if "active_mask" in grids else None,
     )
 
-    # 2, 3 y 8. Clima diario NASA POWER -> Balance hídrico mensual, Riesgo de anegamiento real y Heladas
+    # 2, 3 y 8. Clima diario NASA POWER + Tmax/Tmin REM (< 30 km) para ET0 Hargreaves (FAO-56 ec. 52)
     lon_c, lat_c = field["centroid"]
     daily_series, climate_source, climate_warnings = fetch_nasa_power_daily_series(lon_c, lat_c, years=3)
 
-    water_balance = compute_monthly_water_balance(
+    from geoprocessing.rainfall.rem_sanluis import merge_rem_temperatures_for_et0
+
+    daily_for_wb, wb_source_label, rem_temp_meta = merge_rem_temperatures_for_et0(
+        lon=lon_c,
+        lat=lat_c,
         daily_rows=daily_series,
-        source_label=climate_source,
+        fallback_source_label=climate_source,
+    )
+
+    water_balance = compute_monthly_water_balance(
+        daily_rows=daily_for_wb,
+        source_label=wb_source_label,
         soil_group=params.soil_group,
         cover_code=params.cover_code,
         latitude_deg=lat_c,
     )
+    if rem_temp_meta is not None:
+        water_balance["et0_temperature_source"] = rem_temp_meta
 
     low_zone_cells = int((mascara & (zone_grid == 4)).sum())
     low_zone_ha = (low_zone_cells * (dem.pixel ** 2)) / 10_000.0

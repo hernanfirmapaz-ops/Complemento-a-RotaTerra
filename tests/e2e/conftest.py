@@ -116,6 +116,7 @@ class MockNetworkController:
         self.nasa_mode: str = "ok"  # ok | down | timeout | bad_json | fill_999
         self.stac_mode: str = "ok"  # ok | down | empty | cloudy | partial_cloud
         self.copernicus_mode: str = "ok"  # ok | 404 | xml_missing
+        self.rem_mode: str = "ok"  # ok | down
         self.requests: list[tuple[str, str]] = []
 
 
@@ -312,6 +313,43 @@ def mock_external_network(monkeypatch: pytest.MonkeyPatch) -> MockNetworkControl
     mock_client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
     monkeypatch.setattr(geonet, "_cliente", mock_client)
     monkeypatch.setattr(geonet, "client", lambda: mock_client)
+
+    from geoprocessing.rainfall import rem_sanluis
+
+    def _mock_fetch_rem_daily_series(
+        station_id,
+        start_date: str,
+        end_date: str,
+        cache_dir=None,
+        timeout_sec: int = 15,
+    ) -> list[dict]:
+        ctrl.requests.append(("GET", f"https://clima.sanluis.gob.ar/ObtenerCsv.aspx?estacion={station_id}"))
+        if ctrl.rem_mode != "ok":
+            return []
+        try:
+            d_start = datetime.strptime(start_date.replace("-", ""), "%Y%m%d").date()
+            d_end = datetime.strptime(end_date.replace("-", ""), "%Y%m%d").date()
+        except ValueError:
+            return []
+        records: list[dict] = []
+        cur = d_start
+        while cur <= d_end:
+            doy = cur.timetuple().tm_yday
+            seasonal = math.cos(2.0 * math.pi * (doy - 15) / 365.25)
+            tmean = 16.5 + 8.5 * seasonal
+            tmin = round(tmean - 7.5, 2)
+            tmax = round(tmean + 8.0, 2)
+            records.append({
+                "date": cur.strftime("%Y-%m-%d"),
+                "precipitation_mm": 0.0,
+                "temp_max_c": tmax,
+                "temp_min_c": tmin,
+                "temp_mean_c": round(0.5 * (tmin + tmax), 2),
+            })
+            cur += timedelta(days=1)
+        return records
+
+    monkeypatch.setattr(rem_sanluis, "fetch_rem_daily_series", _mock_fetch_rem_daily_series)
 
     yield ctrl
 
