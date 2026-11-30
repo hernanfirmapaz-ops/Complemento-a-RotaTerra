@@ -917,6 +917,65 @@ def get_rem_antecedent_rainfall_5d(
     }
 
 
+def get_rem_event_rainfall(
+    lon: float,
+    lat: float,
+    target_date_str: str,
+    records: list[dict[str, Any]] | None = None,
+    cache_dir: Path | None = None,
+) -> dict[str, Any] | None:
+    """Obtiene la lluvia medida por la estación REM más cercana para la fecha elegida.
+
+    Prioridad para Spec 016 (#94 / #121 Punto 3): si la estación REM está a menos de
+    SUPUESTO_REM_DISTANCIA_MAX_KM y posee medición válida para target_date_str,
+    retorna el registro oficial (junto con su AMC 5d si está completo); si está fuera
+    de rango o falta el dato de ese día, retorna None para degradar a NASA POWER.
+    """
+    try:
+        target_dt = datetime.strptime(target_date_str, "%Y-%m-%d")
+    except ValueError:
+        return None
+
+    rem_st = find_nearest_rem_station(lon, lat)
+    max_km = float(SUPUESTO_REM_DISTANCIA_MAX_KM.valor)
+    if float(rem_st.get("distance_km", float("inf"))) >= max_km:
+        return None
+
+    if records is None:
+        min_date = (target_dt - timedelta(days=5)).strftime("%Y-%m-%d")
+        records = fetch_rem_daily_series(
+            station_id=rem_st["id"],
+            start_date=min_date,
+            end_date=target_date_str,
+            cache_dir=cache_dir,
+        )
+
+    if not records:
+        return None
+
+    day_rec = next((r for r in records if r.get("date") == target_date_str), None)
+    if day_rec is None or day_rec.get("precipitation_mm") is None:
+        return None
+
+    pp_mm = round(float(day_rec["precipitation_mm"]), 2)
+    rem_5d = get_rem_antecedent_rainfall_5d(
+        station_id=rem_st["id"],
+        target_date_str=target_date_str,
+        latitude_deg=float(rem_st["latitude"]) if rem_st.get("latitude") is not None else lat,
+        records=records,
+        cache_dir=cache_dir,
+    )
+
+    return {
+        "station": rem_st,
+        "date": target_date_str,
+        "precipitation_mm": pp_mm,
+        "antecedent_5d": rem_5d,
+        "source_label": f"REM San Luis – {rem_st['name']} ({rem_st['distance_km']} km)",
+        "quality_flag": "medicion_estacion_rem_oficial",
+    }
+
+
 def fit_gumbel_moments(
     annual_maxima_mm: list[float],
     return_periods: list[int] | None = None,

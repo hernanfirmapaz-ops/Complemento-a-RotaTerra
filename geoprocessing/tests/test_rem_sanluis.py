@@ -429,5 +429,68 @@ def test_compute_all_stations_gumbel_exige_al_menos_10_anios_completos(tmp_path)
     assert res[31]["milimetros"]["T2"] < res[31]["milimetros"]["T10"] < res[31]["milimetros"]["T50"]
 
 
+def test_get_rem_event_rainfall_en_rango_y_fuera_de_rango():
+    """Verifica que la REM devuelva la lluvia del evento si dist < SUPUESTO_REM_DISTANCIA_MAX_KM y None fuera de rango."""
+    from geoprocessing.rainfall.rem_sanluis import get_rem_event_rainfall
+
+    records = [
+        {"date": "2026-11-15", "precipitation_mm": 0.0},
+        {"date": "2026-11-16", "precipitation_mm": 12.0},
+        {"date": "2026-11-17", "precipitation_mm": 5.0},
+        {"date": "2026-11-18", "precipitation_mm": 0.0},
+        {"date": "2026-11-19", "precipitation_mm": 4.0},
+        {"date": "2026-11-20", "precipitation_mm": 74.5},
+    ]
+
+    # Villa Mercedes (< 30 km): debe usar medición REM del 2026-11-20 (74,5 mm) y AMC de los 5d previos (21 mm)
+    ev = get_rem_event_rainfall(-65.5046, -33.6786, "2026-11-20", records=records)
+    assert ev is not None
+    assert ev["precipitation_mm"] == 74.5
+    assert ev["quality_flag"] == "medicion_estacion_rem_oficial"
+    assert ev["station"]["id"] == 42
+    assert ev["antecedent_5d"] is not None
+    assert ev["antecedent_5d"]["prior_5d_mm"] == 21.0
+
+    # Fecha sin registro -> None (para degradar a NASA POWER)
+    assert get_rem_event_rainfall(-65.5046, -33.6786, "2026-11-21", records=records) is None
+
+    # Pergamino, Buenos Aires (fuera de rango >= 30 km) -> None
+    assert get_rem_event_rainfall(-60.5833, -33.9167, "2026-11-20", records=records) is None
+
+
+def test_simulate_field_daily_rainfall_prioriza_rem_sobre_nasa_power(monkeypatch):
+    """En Spec 016 (#94 / #121 Punto 3), si la REM está en rango y tiene dato, no usa NASA POWER para el evento."""
+    from unittest.mock import patch
+
+    from services.api.app.services import hydrology as hyd_service
+    from services.api.app.services import store
+
+    fake_field = {"id": "lote-vm", "centroid": [-65.5046, -33.6786]}
+    monkeypatch.setattr(store, "load_field", lambda fid: fake_field)
+    monkeypatch.setattr(store, "list_rainfall_events", lambda fid: [])
+    monkeypatch.setattr(store, "save_rainfall_events", lambda fid, evs: None)
+    monkeypatch.setattr(hyd_service, "execute_runoff_run", lambda fid, payload: {"ok": True, "mm": payload.name})
+
+    fake_rem_event = {
+        "station": {"id": 42, "name": "Villa Mercedes", "distance_km": 0.0, "label": "REM Villa Mercedes (0.0 km)"},
+        "date": "2026-11-20",
+        "precipitation_mm": 68.4,
+        "antecedent_5d": {"prior_5d_mm": 22.0, "antecedent_moisture_amc": "medium"},
+        "source_label": "REM San Luis – Villa Mercedes (0.0 km)",
+        "quality_flag": "medicion_estacion_rem_oficial",
+    }
+
+    with (
+        patch("geoprocessing.rainfall.rem_sanluis.get_rem_event_rainfall", return_value=fake_rem_event),
+        patch("geoprocessing.rainfall.daily_national.get_field_daily_rainfall_context") as m_nasa,
+    ):
+        res = hyd_service.simulate_field_daily_rainfall("lote-vm", "2026-11-20")
+        assert m_nasa.call_count == 0
+        assert res["event"]["source_type"] == "REM_SAN_LUIS"
+        assert res["event"]["total_mm"] == 68.4
+        assert res["event"]["source_metadata"]["quality_flag"] == "medicion_estacion_rem_oficial"
+
+
+
 
 

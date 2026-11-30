@@ -1529,14 +1529,27 @@ def export_technical_report_html(field_id: str) -> str:
 
 
 def get_field_daily_rainfall(field_id: str, target_date: str | None = None) -> dict:
-    """Obtiene el contexto climático diario estimado (NASA POWER ~55 km) para el lote,
-    informando la estación SMN más cercana únicamente como referencia geográfica.
+    """Obtiene el contexto climático diario para el lote, priorizando REM San Luis (< 30 km)
+    para la fecha elegida y degradando a NASA POWER (~55 km), informando la estación SMN
+    más cercana únicamente como referencia geográfica.
     """
     from geoprocessing.rainfall.daily_national import get_field_daily_rainfall_context
+    from geoprocessing.rainfall.rem_sanluis import find_nearest_rem_station, get_rem_event_rainfall
 
     field = store.load_field(field_id)
     lon, lat = field["centroid"]
-    return get_field_daily_rainfall_context(lon, lat, target_date=target_date)
+    ctx = get_field_daily_rainfall_context(lon, lat, target_date=target_date)
+
+    rem_st = find_nearest_rem_station(lon, lat)
+    if rem_st.get("in_range"):
+        ctx["nearest_rem_station"] = rem_st
+        check_date = target_date or (ctx.get("selected_day") or {}).get("date")
+        if check_date:
+            rem_ev = get_rem_event_rainfall(lon, lat, check_date)
+            if rem_ev is not None:
+                ctx["rem_event_rainfall"] = rem_ev
+
+    return ctx
 
 
 def simulate_field_daily_rainfall(
@@ -1548,72 +1561,139 @@ def simulate_field_daily_rainfall(
     compaction_high: bool = False,
     soil_source: str | None = None,
 ) -> dict:
-    """Simula la escorrentía y respuesta hidrológica para la lluvia diaria estimada (NASA POWER ~55 km),
-    con humedad antecedente regional y estación SMN como referencia geográfica.
+    """Simula la escorrentía y respuesta hidrológica para la lluvia de la fecha elegida.
+
+    Prioriza la medición oficial de la REM San Luis si la estación más cercana está a menos
+    de SUPUESTO_REM_DISTANCIA_MAX_KM; de lo contrario, degrada a NASA POWER (~55 km).
     """
-    from geoprocessing.rainfall.daily_national import get_field_daily_rainfall_context
+    from geoprocessing.rainfall.daily_national import (
+        find_nearest_smn_station,
+        get_field_daily_rainfall_context,
+    )
+    from geoprocessing.rainfall.rem_sanluis import (
+        find_nearest_rem_station,
+        get_rem_antecedent_rainfall_5d,
+        get_rem_event_rainfall,
+    )
 
     field = store.load_field(field_id)
     lon, lat = field["centroid"]
-    ctx = get_field_daily_rainfall_context(lon, lat, target_date=date_str)
 
-    if not ctx.get("selected_day"):
-        raise ValueError(
-            f"No se encontraron registros de precipitación diaria para la fecha '{date_str}'."
-        )
+    # 1. Prioridad Spec 016 (#94 / #121 Punto 3): REM primero si está a < SUPUESTO_REM_DISTANCIA_MAX_KM
+    rem_event = get_rem_event_rainfall(lon, lat, date_str)
+    if rem_event is not None:
+        rem_st = rem_event["station"]
+        smn = find_nearest_smn_station(lon, lat)
+        p_mm = float(rem_event["precipitation_mm"])
+        rem_5d = rem_event.get("antecedent_5d")
 
-    day = ctx["selected_day"]
-    smn = ctx["nearest_smn_station"]
-    p_mm = float(day["precipitation_mm"])
-
-    from geoprocessing.rainfall.rem_sanluis import find_nearest_rem_station, get_rem_antecedent_rainfall_5d
-
-    rem_st = find_nearest_rem_station(lon, lat)
-    amc_to_use = day["antecedent_moisture_amc"]
-    amc_note = f"Humedad antecedente 5d: {day['prior_5d_rain_mm']:.1f} mm ({amc_to_use.upper()}) [NASA POWER]."
-
-    rem_used = False
-    if rem_st.get("in_range"):
-        rem_5d = get_rem_antecedent_rainfall_5d(rem_st["id"], day["date"], latitude_deg=lat)
         if rem_5d is not None and rem_5d.get("prior_5d_mm") is not None:
             amc_to_use = rem_5d["antecedent_moisture_amc"]
             amc_note = (
                 f"Humedad antecedente 5d: {rem_5d['prior_5d_mm']:.1f} mm ({amc_to_use.upper()}) "
                 f"medida por {rem_st['label']}."
             )
-            ctx["nearest_rem_station"] = rem_st
-            ctx["rem_antecedent_moisture"] = rem_5d
-            rem_used = True
+        else:
+            nasa_ctx = get_field_daily_rainfall_context(lon, lat, target_date=date_str)
+            nasa_day = nasa_ctx.get("selected_day")
+            if nasa_day:
+                amc_to_use = nasa_day["antecedent_moisture_amc"]
+                amc_note = f"Humedad antecedente 5d: {nasa_day['prior_5d_rain_mm']:.1f} mm ({amc_to_use.upper()}) [NASA POWER]."
+            else:
+                amc_to_use = "medium"
+                amc_note = "Humedad antecedente 5d: sin serie completa previa (asume AMC II medio)."
+
+        ctx = {
+            "status": "available",
+            "source_label": rem_event["source_label"],
+            "nearest_smn_station": smn,
+            "nearest_rem_station": rem_st,
+            "rem_event_rainfall": rem_event,
+            "selected_day": {
+                "date": date_str,
+                "precipitation_mm": p_mm,
+                "antecedent_moisture_amc": amc_to_use,
+                "source": rem_event["source_label"],
+                "quality_flag": "medicion_estacion_rem_oficial",
+            },
+        }
+        day = ctx["selected_day"]
+        event_name = f"Día {date_str} · {p_mm:.1f} mm ({rem_st['label']} · Ref. SMN {smn['name']} a {smn['distance_km']} km)"
+        source_type = "REM_SAN_LUIS"
+        meta, warnings = build_event_metadata(
+            source_type=source_type,
+            total_mm=max(0.1, p_mm),
+            start_at=f"{date_str}T00:00:00Z",
+            end_at=f"{date_str}T23:59:59Z",
+            has_time_series=False,
+            interval_minutes=None,
+            custom_source_product=rem_event["source_label"],
+            custom_spatial_resolution=f"Estación puntual a {rem_st['distance_km']} km",
+            quality_flag="medicion_estacion_rem_oficial",
+            custom_uncertainty_note=(
+                f"Precipitación diaria medida por {rem_st['label']} (< 30 km). "
+                f"Estación SMN más cercana (referencia): {smn['name']} ({smn['distance_km']} km). "
+                f"{amc_note}"
+            ),
+        )
+    else:
+        # 2. Fallback a NASA POWER (~55 km)
+        ctx = get_field_daily_rainfall_context(lon, lat, target_date=date_str)
+        if not ctx.get("selected_day"):
+            raise ValueError(
+                f"No se encontraron registros de precipitación diaria para la fecha '{date_str}'."
+            )
+
+        day = ctx["selected_day"]
+        smn = ctx["nearest_smn_station"]
+        p_mm = float(day["precipitation_mm"])
+
+        rem_st = find_nearest_rem_station(lon, lat)
+        amc_to_use = day["antecedent_moisture_amc"]
+        amc_note = f"Humedad antecedente 5d: {day['prior_5d_rain_mm']:.1f} mm ({amc_to_use.upper()}) [NASA POWER]."
+
+        rem_used = False
+        if rem_st.get("in_range"):
+            rem_5d = get_rem_antecedent_rainfall_5d(rem_st["id"], day["date"], latitude_deg=lat)
+            if rem_5d is not None and rem_5d.get("prior_5d_mm") is not None:
+                amc_to_use = rem_5d["antecedent_moisture_amc"]
+                amc_note = (
+                    f"Humedad antecedente 5d: {rem_5d['prior_5d_mm']:.1f} mm ({amc_to_use.upper()}) "
+                    f"medida por {rem_st['label']}."
+                )
+                ctx["nearest_rem_station"] = rem_st
+                ctx["rem_antecedent_moisture"] = rem_5d
+                rem_used = True
+
+        rem_tag = f" · {rem_st['label']}" if rem_used else ""
+        event_name = (
+            f"Día {day['date']} · {p_mm:.1f} mm (NASA POWER{rem_tag} · Ref. SMN {smn['name']} a {smn['distance_km']} km)"
+        )
+        source_type = "NASA_POWER"
+        meta, warnings = build_event_metadata(
+            source_type=source_type,
+            total_mm=max(0.1, p_mm),
+            start_at=f"{day['date']}T00:00:00Z",
+            end_at=f"{day['date']}T23:59:59Z",
+            has_time_series=False,
+            interval_minutes=None,
+            custom_source_product="NASA POWER (MERRA-2 / GPCP · ~55 km)",
+            custom_spatial_resolution="0,5° (~55 km)",
+            quality_flag="modelo_reanalisis_regional",
+            custom_uncertainty_note=(
+                f"Lluvia regional estimada (~55 km), no es la medición de su campo. "
+                f"Estación SMN más cercana (referencia, sin datos conectados): {smn['name']} ({smn['distance_km']} km). "
+                f"{amc_note}"
+            ),
+        )
 
     now = store.now_iso()
-    rem_tag = f" · {rem_st['label']}" if rem_used else ""
-    event_name = (
-        f"Día {day['date']} · {p_mm:.1f} mm (NASA POWER{rem_tag} · Ref. SMN {smn['name']} a {smn['distance_km']} km)"
-    )
-
-    meta, warnings = build_event_metadata(
-        source_type="NASA_POWER",
-        total_mm=max(0.1, p_mm),
-        start_at=f"{day['date']}T00:00:00Z",
-        end_at=f"{day['date']}T23:59:59Z",
-        has_time_series=False,
-        interval_minutes=None,
-        custom_source_product="NASA POWER (MERRA-2 / GPCP · ~55 km)",
-        custom_spatial_resolution="0,5° (~55 km)",
-        quality_flag="modelo_reanalisis_regional",
-        custom_uncertainty_note=(
-            f"Lluvia regional estimada (~55 km), no es la medición de su campo. "
-            f"Estación SMN más cercana (referencia, sin datos conectados): {smn['name']} ({smn['distance_km']} km). "
-            f"{amc_note}"
-        ),
-    )
-
     event = {
         "id": store.new_id(),
         "field_id": field_id,
         "name": event_name,
         "total_mm": round(p_mm, 2),
-        "source_type": "NASA_POWER",
+        "source_type": source_type,
         "start_at": f"{day['date']}T00:00:00Z",
         "end_at": f"{day['date']}T23:59:59Z",
         "has_time_series": False,
