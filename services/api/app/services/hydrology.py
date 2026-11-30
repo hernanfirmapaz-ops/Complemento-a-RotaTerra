@@ -319,6 +319,59 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     raw_mean_slope_in_field_pct = round(float(raw_in_field.mean()), 3) if raw_in_field.size else None
     mean_slope_in_field_pct = plane_res["slope_pct"]
 
+    # Spec 032 Parte 2 (#114): vía de escurrimiento (topografía + IGN + JRC), cubetas vecinas y flujo perimetral
+    from rasterio.transform import array_bounds
+
+    from geoprocessing.crs import WGS84, to_crs
+    from geoprocessing.hydrology.flowpath import (
+        compute_perimeter_inflow_by_sector,
+        detect_lot_in_flowpath,
+        fetch_ign_hydrography_lines,
+        fetch_jrc_occurrence_grid,
+    )
+
+    left, bottom, right, top = array_bounds(dem.z.shape[0], dem.z.shape[1], dem.transform)
+    wgs_lons, wgs_lats = to_crs([left, right], [bottom, top], dem.crs, WGS84)
+    dem_bbox_wgs84 = (min(wgs_lons), min(wgs_lats), max(wgs_lons), max(wgs_lats))
+    ign_lines = fetch_ign_hydrography_lines(dem_bbox_wgs84)
+    jrc_grid = fetch_jrc_occurrence_grid(dem)
+
+    flowpath_info = detect_lot_in_flowpath(
+        area_m2=mfd_area_m2,
+        mascara_lote=mascara,
+        slope_pct=pct_grid,
+        pixel_size_m=dem.pixel,
+        lot_geom_wgs84=field.get("geometry"),
+        ign_hydrography_lines=ign_lines,
+        jrc_occurrence_grid=jrc_grid,
+    )
+    ext_dep_ids = set(np.unique(dep_id_grid[catchment_res.mask & (~mascara)]).tolist()) - {0}
+    upstream_deps = sorted(
+        (d for d in depressions if d.id in ext_dep_ids and d.is_real),
+        key=lambda d: float(d.min_elevation_m) + float(d.max_depth_m),
+        reverse=True,
+    )
+    upstream_depressions_list = [
+        {
+            "id": int(d.id),
+            "volume_m3": round(float(d.volume_m3), 1),
+            "min_elevation_m": round(float(d.min_elevation_m), 3),
+            "spill_elevation_m": round(float(d.min_elevation_m) + float(d.max_depth_m), 3),
+            "area_ha": round(float(d.area_ha), 4),
+        }
+        for d in upstream_deps
+    ]
+    upstream_storage_m3 = round(sum(d.volume_m3 for d in upstream_deps), 1)
+    perimeter_ref = compute_perimeter_inflow_by_sector(
+        mascara_lote=mascara,
+        d8_code=d8_code,
+        d8_area_m2=d8_area_m2,
+        runoff_depth_m=0.03,
+        pixel_size_m=dem.pixel,
+        dem_transform=dem.transform,
+        dem_crs=dem.crs,
+    )
+
     summary = {
         "mean_slope_in_field_pct": mean_slope_in_field_pct,
         "raw_mean_slope_in_field_pct": raw_mean_slope_in_field_pct,
@@ -349,6 +402,24 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "upstream_catchment_total_ha": catchment_res.total_area_ha,
         "upstream_catchment_external_ha": catchment_res.external_area_ha,
         "upstream_catchment_warning": catchment_res.warning,
+        "lote_en_via_de_escurrimiento": flowpath_info["lote_en_via_de_escurrimiento"],
+        "flowpath_info": flowpath_info,
+        "upstream_depressions_count": len(upstream_deps),
+        "upstream_depressions_storage_m3": upstream_storage_m3,
+        "upstream_depressions": upstream_depressions_list,
+        "cuenca_vertiente": {
+            "area_total_ha": catchment_res.total_area_ha,
+            "area_externa_ha": catchment_res.external_area_ha,
+            "area_interna_lote_ha": catchment_res.in_field_area_ha,
+            "margen_alcanzado_km": catchment_res.margin_km,
+            "cuenca_truncada": catchment_res.is_truncated,
+            "lote_en_via_de_escurrimiento": flowpath_info["lote_en_via_de_escurrimiento"],
+            "cauce_ign_coincidente": flowpath_info["cauce_ign_coincidente"],
+            "capacidad_cubetas_vecinas_m3": upstream_storage_m3,
+            "volumen_por_tramo_borde_ref_30mm": perimeter_ref["volumen_por_tramo_borde"],
+            "puntos_ingreso_perimetro": perimeter_ref["puntos_ingreso_perimetro"],
+            "puntos_egreso_perimetro": perimeter_ref["puntos_egreso_perimetro"],
+        },
     }
 
     avisos = [w["message"] for w in terreno["quality"]["warnings"] if w["level"] in ("critico", "advertencia")]
@@ -371,6 +442,15 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         )
     if catchment_res.warning and catchment_res.warning not in avisos:
         avisos.append(catchment_res.warning)
+    if flowpath_info["alerta_ign"]:
+        avisos.append(flowpath_info["alerta_ign"])
+    elif flowpath_info["lote_en_via_de_escurrimiento"]:
+        avisos.append(
+            f"Vía de escurrimiento concentrado detectada (área de aporte máx. {flowpath_info['max_area_aporte_ha']:.1f} ha "
+            f">= {flowpath_info['umbral_area_aporte_ha']:.0f} ha)."
+        )
+    if flowpath_info["cruce_ign_jrc_estado"] != "completo":
+        avisos.append(f"Cruce hidrográfico externo: {flowpath_info['cruce_ign_jrc_estado']}.")
 
     hydro_doc = {
         "field_id": field_id,
@@ -726,6 +806,40 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         active_mask=grids.get("active_mask") if "active_mask" in grids else None,
     )
 
+    from geoprocessing.hydrology.flowpath import (
+        compute_perimeter_inflow_by_sector,
+        compute_upstream_fill_and_spill,
+    )
+
+    runoff_depth_m = max(0.0, float(cn_res.runoff_q_mm)) / 1000.0
+    hydro_summary = hydro.get("summary") or {}
+    ext_ha_raw = hydro_summary.get("upstream_catchment_external_ha")
+    storage_m3_raw = hydro_summary.get("upstream_depressions_storage_m3")
+    upstream_deps_raw = hydro_summary.get("upstream_depressions")
+
+    if ext_ha_raw is None or storage_m3_raw is None or upstream_deps_raw is None:
+        fill_and_spill = {
+            "status": "descartada",
+            "calidad": "descartada",
+            "motivo": "Faltan datos de cuenca de aporte externa o lista ordenada de cubetas vecinas en hydrology.json.",
+            "volumen_retenido_cubetas_m3": None,
+            "volumen_desborde_hacia_lote_m3": None,
+        }
+    else:
+        fill_and_spill = compute_upstream_fill_and_spill(
+            upstream_depressions=upstream_deps_raw,
+            upstream_runoff_m3=float(ext_ha_raw) * 10_000.0 * runoff_depth_m,
+        )
+    perimeter_flow = compute_perimeter_inflow_by_sector(
+        mascara_lote=mascara,
+        d8_code=grids["d8_code"],
+        d8_area_m2=grids["d8_area_m2"],
+        runoff_depth_m=runoff_depth_m,
+        pixel_size_m=dem.pixel,
+        dem_transform=dem.transform,
+        dem_crs=dem.crs,
+    )
+
     run_doc = {
         "id": run_id,
         "field_id": field_id,
@@ -749,6 +863,8 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         "cn_result": cn_res.to_dict(),
         "spatial_summary": spatial_summary,
         "erosion_summary": erosion_summary,
+        "fill_and_spill": fill_and_spill,
+        "perimeter_flow": perimeter_flow,
         "ls_mean_in_field": erosion_summary.get("ls_mean_in_field"),
         "confidence": confidence_obj,
         "assumptions_and_notes": notes + [
