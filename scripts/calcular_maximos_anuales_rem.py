@@ -14,9 +14,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
-import calendar
 import sys
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -24,8 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from geoprocessing.rainfall.rem_sanluis import parse_rem_csv  # noqa: E402
-from geoprocessing.supuestos import SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT  # noqa: E402
+from geoprocessing.rainfall.rem_sanluis import extract_annual_maxima_from_csv  # noqa: E402
 
 DEFAULT_INPUT_CSV = REPO_ROOT / "data" / "rem_sanluis" / "rem_42_diaria_2007-2025.csv"
 DEFAULT_OUTPUT_CSV = REPO_ROOT / "data" / "rem_sanluis" / "rem_maximos_anuales_estacion42.csv"
@@ -35,52 +32,8 @@ def extraer_maximos_anuales(
     raw_content: bytes | str,
     max_missing_pct: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Extrae los máximos diarios anuales de precipitación a partir de registros diarios REM.
-
-    Descarta años con porcentaje de datos faltantes superior al umbral establecido.
-    """
-    threshold_missing = (
-        max_missing_pct
-        if max_missing_pct is not None
-        else float(SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT.valor)
-    )
-
-    records = parse_rem_csv(raw_content)
-    if not records:
-        return []
-
-    # Agrupar registros por año
-    by_year: dict[int, list[dict[str, Any]]] = {}
-    for r in records:
-        dt = datetime.strptime(r["date"], "%Y-%m-%d")
-        by_year.setdefault(dt.year, []).append(r)
-
-    results: list[dict[str, Any]] = []
-
-    for year in sorted(by_year.keys()):
-        year_recs = by_year[year]
-        days_in_year = 366 if calendar.isleap(year) else 365
-
-        # Contabilizar días con medición válida
-        valid_days = [r for r in year_recs if r.get("precipitation_mm") is not None]
-        missing_days = days_in_year - len(valid_days)
-        missing_pct = (missing_days / days_in_year) * 100.0
-
-        if missing_pct > threshold_missing:
-            # Año incompleto: se descarta para no subestimar extremos
-            continue
-
-        # Encontrar el día de precipitación máxima
-        max_rec = max(valid_days, key=lambda x: float(x["precipitation_mm"]))
-        results.append({
-            "anio": year,
-            "fecha": max_rec["date"],
-            "precipitacion_maxima_diaria_mm": float(max_rec["precipitation_mm"]),
-            "dias_validos": len(valid_days),
-            "faltantes_pct": round(missing_pct, 1),
-        })
-
-    return results
+    """Extrae los máximos diarios anuales de precipitación a partir de registros diarios REM."""
+    return extract_annual_maxima_from_csv(raw_content, max_missing_pct=max_missing_pct)
 
 
 def main() -> None:

@@ -349,4 +349,85 @@ def test_load_rem_stations_sin_catalogo_lanza_error_claro(tmp_path, monkeypatch)
         rem_sanluis.load_rem_stations()
 
 
+def _build_synthetic_daily_csv_bytes(years: list[int], base_max_mm: float = 60.0) -> bytes:
+    """Construye un CSV diario cp1252 con días completos para testear caching y Gumbel offline."""
+    from datetime import date, timedelta
+
+    lines = ['"Fecha","Precipitacion (mm)","Temp Max (C)","Temp Min (C)","Temp Media (C)"']
+    for idx, y in enumerate(years):
+        d = date(y, 1, 1)
+        end = date(y, 12, 31)
+        peak_day = date(y, 2, 15)
+        while d <= end:
+            val = base_max_mm + idx * 3.5 if d == peak_day else 1.0
+            val_str = f"{val:.1f}".replace(".", ",")
+            lines.append(f'"{d.strftime("%m/%d/%Y")}","{val_str}","","",""')
+            d += timedelta(days=1)
+    return "\n".join(lines).encode("cp1252")
+
+
+def test_fetch_and_cache_rem_full_daily_series_sin_internet(tmp_path):
+    """Verifica descarga mockeada, guardado en caché local cp1252 y reutilización sin red."""
+    from unittest.mock import MagicMock, patch
+
+    from geoprocessing.rainfall.rem_sanluis import fetch_and_cache_rem_full_daily_series
+
+    csv_bytes = _build_synthetic_daily_csv_bytes([2020, 2021])
+    mock_resp = MagicMock()
+    mock_resp.read.return_value = csv_bytes
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = False
+
+    with patch("geoprocessing.rainfall.rem_sanluis.urllib.request.urlopen", return_value=mock_resp) as m_open:
+        cache_path, recs = fetch_and_cache_rem_full_daily_series(
+            station_id=31,
+            cache_dir=tmp_path,
+        )
+        assert m_open.call_count == 1
+        assert cache_path is not None and cache_path.exists()
+        assert len(recs) == 731  # 2020 bisiesto + 2021
+
+    # Segunda llamada: debe leer del caché local sin tocar urlopen
+    with patch("geoprocessing.rainfall.rem_sanluis.urllib.request.urlopen") as m_open2:
+        cache_path2, recs2 = fetch_and_cache_rem_full_daily_series(
+            station_id=31,
+            cache_dir=tmp_path,
+        )
+        assert m_open2.call_count == 0
+        assert cache_path2 == cache_path
+        assert len(recs2) == 731
+
+
+def test_compute_all_stations_gumbel_exige_al_menos_10_anios_completos(tmp_path):
+    """Calcula Gumbel solo para estaciones con >= 10 años completos y descarta series cortas."""
+    from geoprocessing.rainfall.rem_sanluis import (
+        compute_all_stations_gumbel,
+        compute_station_gumbel_from_daily_series,
+    )
+
+    # Estación 31: 12 años completos (>= 10) -> debe ajustar Gumbel
+    (tmp_path / "rem_31_diaria_completa.csv").write_bytes(
+        _build_synthetic_daily_csv_bytes(list(range(2012, 2024)), base_max_mm=45.0)
+    )
+    # Estación 47: solo 8 años completos (< 10) -> debe retornar None
+    (tmp_path / "rem_47_diaria_completa.csv").write_bytes(
+        _build_synthetic_daily_csv_bytes(list(range(2016, 2024)), base_max_mm=50.0)
+    )
+
+    assert compute_station_gumbel_from_daily_series(47, cache_dir=tmp_path) is None
+
+    stations_subset = [
+        {"id": 31, "name": "Concarán"},
+        {"id": 47, "name": "El Trapiche"},
+    ]
+    res = compute_all_stations_gumbel(stations=stations_subset, cache_dir=tmp_path, fetch_missing=False)
+    assert 31 in res
+    assert 47 not in res
+    assert res[31]["n_anios_completos"] == 12
+    assert res[31]["periodo_anios"] == "2012–2023"
+    assert set(res[31]["milimetros"].keys()) == {"T2", "T10", "T25", "T50"}
+    assert res[31]["milimetros"]["T2"] < res[31]["milimetros"]["T10"] < res[31]["milimetros"]["T50"]
+
+
+
 
