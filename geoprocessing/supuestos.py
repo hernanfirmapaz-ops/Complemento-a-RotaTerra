@@ -625,6 +625,42 @@ SUPUESTO_CUENCA_DILATACION_CELDAS = Supuesto(
     editable=True,
 )
 
+SUPUESTO_CAUCE_AREA_APORTE_MIN_HA = Supuesto(
+    clave="cauce_area_aporte_min_ha",
+    valor=50.0,
+    unidad="ha",
+    motivo="Área de aporte acumulada mínima aguas arriba para clasificar una vía de escurrimiento concentrado / cauce principal.",
+    fuente_referencia="Spec 032 §3.1 y §8; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CAUCE_RADIO_PROXIMIDAD_M = Supuesto(
+    clave="cauce_radio_proximidad_m",
+    valor=60.0,
+    unidad="m",
+    motivo="Distancia máxima respecto al perímetro del lote (2 celdas de 30 m) para activar la bandera de lote en vía de escurrimiento.",
+    fuente_referencia="Spec 032 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ALCANTARILLA_ANCHO_MAX_CELDAS = Supuesto(
+    clave="alcantarilla_ancho_max_celdas",
+    valor=2,
+    unidad="celdas",
+    motivo="Ancho máximo de apertura focalizada de alcantarilla sobre un terraplén o camino rural (≤ 2 celdas de 30 m), preservando el albardón lateral.",
+    fuente_referencia="Spec 032 §5; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CAMINO_ALTURA_TERRAPLEN_M = Supuesto(
+    clave="camino_altura_terraplen_m",
+    valor=0.5,
+    unidad="m",
+    motivo="Sobreelevación por defecto de terraplén vial o bordo rural cuando no se cuenta con cota de coronamiento medida.",
+    fuente_referencia="Spec 032 §5; supuesto calibrable",
+    editable=True,
+)
+
 # --- Escalera Precalculada de Lluvia y Curva de Anegamiento (Spec 031 / Issue #113) ---
 SUPUESTO_ESCALERA_LLUVIA_MIN_MM = Supuesto(
     clave="escalera_lluvia_min_mm",
