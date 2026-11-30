@@ -179,6 +179,10 @@ def build_markdown_report(
     results_by_source: dict[str, dict[str, Any]],
 ) -> str:
     """Construye el informe resultado_icesat2.md en Markdown."""
+    fuera_geoidal_max = max(
+        (int(r.get("segmentos_fuera_recorte_geoidal", 0)) for r in results_by_source.values() if isinstance(r, dict)),
+        default=0,
+    )
     lines = [
         "# Validación Regional ICESat-2 ATL08 (v007)",
         "",
@@ -188,6 +192,7 @@ def build_markdown_report(
         f"- **Segmentos válidos usados**: {stats_filtro['validos']}",
         f"- **Descartados por campos faltantes**: {stats_filtro['descartados_campos_faltantes']}",
         f"- **Descartados por filtros de calidad ATBD**: {stats_filtro['descartados_calidad']}",
+        f"- **Descartados fuera del recorte geoidal**: {fuera_geoidal_max}",
         "",
         "## Métricas globales por fuente DEM",
         "",

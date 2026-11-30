@@ -425,6 +425,7 @@ def validate_lot_dem_icesat2(
     errors: list[float] = []
     bare_errors: list[float] = []
     veg_errors: list[float] = []
+    fuera_recorte_geoidal = 0
 
     for s in in_lot_segments:
         z_dem = sample_dem_bilinear(dem_path, s.longitude, s.latitude)
@@ -432,12 +433,16 @@ def validate_lot_dem_icesat2(
             continue
 
         # Conversión elipsoide WGS84 -> geoide
-        H_atl08 = convert_ellipsoidal_to_orthometric(
-            lon=s.longitude,
-            lat=s.latitude,
-            h_ellips=s.h_te_best_fit_m,
-            target_geoid=target_geoid,
-        )
+        try:
+            H_atl08 = convert_ellipsoidal_to_orthometric(
+                lon=s.longitude,
+                lat=s.latitude,
+                h_ellips=s.h_te_best_fit_m,
+                target_geoid=target_geoid,
+            )
+        except ValueError:
+            fuera_recorte_geoidal += 1
+            continue
         undulation_n = s.h_te_best_fit_m - H_atl08
 
         # Residuo: DEM - ICESat-2 ortométrico
@@ -500,6 +505,7 @@ def validate_lot_dem_icesat2(
         "target_geoid": target_geoid,
         "n_segmentos": len(errors),
         "segmentos_descartados_campos_faltantes": descartados_faltantes,
+        "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         "calidad": calidad,
         "aviso_calidad": aviso_calidad,
         "error_relieve_rmse_m": rmse,
@@ -548,17 +554,22 @@ def validate_regional_dem_icesat2(
         "vegetacion": [],
     }
 
+    fuera_recorte_geoidal = 0
     for s in quality_filtered:
         z_dem = sample_dem_bilinear(dem_path, s.longitude, s.latitude)
         if z_dem is None:
             continue
 
-        H_atl08 = convert_ellipsoidal_to_orthometric(
-            lon=s.longitude,
-            lat=s.latitude,
-            h_ellips=s.h_te_best_fit_m,
-            target_geoid=target_geoid,
-        )
+        try:
+            H_atl08 = convert_ellipsoidal_to_orthometric(
+                lon=s.longitude,
+                lat=s.latitude,
+                h_ellips=s.h_te_best_fit_m,
+                target_geoid=target_geoid,
+            )
+        except ValueError:
+            fuera_recorte_geoidal += 1
+            continue
         err = z_dem - H_atl08
 
         # Zona geomorfológica
@@ -587,6 +598,8 @@ def validate_regional_dem_icesat2(
             "source_dem": source_dem,
             "target_geoid": target_geoid,
             "n_segmentos": 0,
+            "segmentos_descartados_campos_faltantes": descartados_faltantes,
+            "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         }
 
     all_errors = np.array([p["error_m"] for p in evaluated_points], dtype=float)
@@ -612,6 +625,7 @@ def validate_regional_dem_icesat2(
         "target_geoid": target_geoid,
         "n_segmentos": len(evaluated_points),
         "segmentos_descartados_campos_faltantes": descartados_faltantes,
+        "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         "error_relieve_rmse_m": rmse,
         "sesgo_mediana_m": global_stats["mediana"],
         "nmad_m": global_stats["nmad"],
