@@ -10,16 +10,197 @@ Implementa:
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pyproj
 
 from geoprocessing.supuestos import (
     SUPUESTO_DEM_DATUM_COMUN_VERTICAL,
     SUPUESTO_DEM_EXCLUIR_RED_TOPOGRAFICA,
     SUPUESTO_DEM_RASTER_REFERENCIA_PATH,
+    SUPUESTO_ICESAT2_GRILLA_GEOIDE_DIR,
 )
+
+_GEOID_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "geoid"
+_TRANSFORMERS_CACHE: dict[str, pyproj.Transformer] = {}
+
+
+def _get_geoid_transformer(
+    geoid: str = "EGM2008",
+    direction: str = "ellipsoidal_to_orthometric",
+    geoid_dir: Path | str | None = None,
+) -> pyproj.Transformer:
+    """Inicializa y cachea un transformador pyproj con grillas geoidales locales (.gtx).
+
+    Soporta 'EGM2008' y 'EGM96' con cobertura sobre San Luis y adyacencias (-37° a -31° lat, -68° a -64° lon).
+    """
+    gdir = Path(geoid_dir).resolve() if geoid_dir is not None else _GEOID_DIR
+    if not gdir.exists():
+        fallback = Path(str(SUPUESTO_ICESAT2_GRILLA_GEOIDE_DIR.valor)).resolve()
+        if fallback.exists():
+            gdir = fallback
+
+    geoid_key = geoid.strip().upper()
+    if geoid_key in ("EGM2008", "EGM08"):
+        grid_name = "egm08_san_luis.gtx"
+    elif geoid_key in ("EGM96", "EGM_96"):
+        grid_name = "egm96_san_luis.gtx"
+    else:
+        raise ValueError(f"Modelo geoidal no soportado: '{geoid}'. Opciones válidas: 'EGM2008', 'EGM96'.")
+
+    grid_file = gdir / grid_name
+    if not grid_file.exists():
+        raise FileNotFoundError(
+            f"No se encontró la grilla geoidal obligatoria en {grid_file}. "
+            "Ejecute scripts/generar_grillas_geoide.py para generarla."
+        )
+
+    # Registrar el directorio de datos en PROJ
+    pyproj.datadir.append_data_dir(str(gdir))
+
+    multiplier = -1 if direction == "ellipsoidal_to_orthometric" else 1
+    cache_key = f"{grid_name}_{multiplier}"
+
+    if cache_key not in _TRANSFORMERS_CACHE:
+        pipeline = (
+            f"+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad "
+            f"+step +proj=vgridshift +grids={grid_name} +multiplier={multiplier} "
+            f"+step +proj=unitconvert +xy_in=rad +xy_out=deg"
+        )
+        _TRANSFORMERS_CACHE[cache_key] = pyproj.Transformer.from_pipeline(pipeline)
+
+    return _TRANSFORMERS_CACHE[cache_key]
+
+
+def convert_ellipsoidal_to_orthometric(
+    lon: float | list[float] | np.ndarray,
+    lat: float | list[float] | np.ndarray,
+    h_ellips: float | list[float] | np.ndarray,
+    target_geoid: str = "EGM2008",
+    geoid_dir: Path | str | None = None,
+) -> float | np.ndarray:
+    """Convierte alturas elipsoidales WGS84 (h) a cotas ortométricas sobre el geoide (H = h - N).
+
+    Aplica la ondulación geoidal real N(lon, lat) mediante pyproj y recortes .gtx locales.
+    """
+    trans = _get_geoid_transformer(geoid=target_geoid, direction="ellipsoidal_to_orthometric", geoid_dir=geoid_dir)
+    _, _, H_out = trans.transform(lon, lat, h_ellips)
+
+    if isinstance(H_out, np.ndarray):
+        if np.any(np.isnan(H_out) | np.isinf(H_out)):
+            raise ValueError(
+                "Coordenadas fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+            )
+        return H_out
+
+    if math.isnan(H_out) or math.isinf(H_out):
+        raise ValueError(
+            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+        )
+    return float(H_out)
+
+
+def convert_orthometric_to_ellipsoidal(
+    lon: float | list[float] | np.ndarray,
+    lat: float | list[float] | np.ndarray,
+    H_ortho: float | list[float] | np.ndarray,
+    source_geoid: str = "EGM2008",
+    geoid_dir: Path | str | None = None,
+) -> float | np.ndarray:
+    """Convierte cotas ortométricas sobre el geoide (H) a alturas elipsoidales WGS84 (h = H + N)."""
+    trans = _get_geoid_transformer(geoid=source_geoid, direction="orthometric_to_ellipsoidal", geoid_dir=geoid_dir)
+    _, _, h_out = trans.transform(lon, lat, H_ortho)
+
+    if isinstance(h_out, np.ndarray):
+        if np.any(np.isnan(h_out) | np.isinf(h_out)):
+            raise ValueError(
+                "Coordenadas fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+            )
+        return h_out
+
+    if math.isnan(h_out) or math.isinf(h_out):
+        raise ValueError(
+            f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal de San Luis [-68.0°, -64.0° lon; -37.0°, -31.0° lat]."
+        )
+    return float(h_out)
+
+
+def get_geoid_undulation_m(
+    lon: float | list[float] | np.ndarray,
+    lat: float | list[float] | np.ndarray,
+    geoid: str = "EGM2008",
+    geoid_dir: Path | str | None = None,
+) -> float | np.ndarray:
+    """Calcula la ondulación geoidal N en metros (N = h - H) en las coordenadas dadas."""
+    trans = _get_geoid_transformer(geoid=geoid, direction="ellipsoidal_to_orthometric", geoid_dir=geoid_dir)
+
+    # Evaluar con h = 0.0 -> H = 0 - N = -N -> N = -H
+    if isinstance(lon, np.ndarray):
+        zeros = np.zeros_like(lon, dtype=float)
+        _, _, H_out = trans.transform(lon, lat, zeros)
+        return -H_out
+    elif isinstance(lon, list):
+        zeros = [0.0] * len(lon)
+        _, _, H_out = trans.transform(lon, lat, zeros)
+        return [-val for val in H_out]
+    else:
+        _, _, H_out = trans.transform(float(lon), float(lat), 0.0)
+        return -float(H_out)
+
+
+def convert_vertical_datum(
+    lon: float | list[float] | np.ndarray,
+    lat: float | list[float] | np.ndarray,
+    z: float | list[float] | np.ndarray,
+    source_datum: str,
+    target_datum: str,
+    geoid_dir: Path | str | None = None,
+) -> float | np.ndarray:
+    """Conversión analítica real de datum vertical geodésico mediante pyproj y grillas GTX locales.
+
+    Soporta conversiones entre:
+    - 'WGS84_ELLIPSOID' (o 'EPSG:4979')
+    - 'EGM2008' (Copernicus GLO-30)
+    - 'EGM96' (Google GEM-15, NASADEM)
+    """
+    if source_datum is None or not str(source_datum).strip():
+        raise ValueError("Sin datum declarado: 'source_datum' no puede ser nulo o vacío.")
+    if target_datum is None or not str(target_datum).strip():
+        raise ValueError("Sin datum declarado: 'target_datum' no puede ser nulo o vacío.")
+
+    src = str(source_datum).strip().upper()
+    tgt = str(target_datum).strip().upper()
+
+    if src == tgt:
+        return z
+
+    # 1. Elipsoide -> Geoide
+    if src in ("WGS84_ELLIPSOID", "EPSG:4979", "WGS84"):
+        if tgt in ("EGM2008", "EGM08", "EPSG:3855"):
+            return convert_ellipsoidal_to_orthometric(lon, lat, z, target_geoid="EGM2008", geoid_dir=geoid_dir)
+        elif tgt in ("EGM96", "EPSG:5773"):
+            return convert_ellipsoidal_to_orthometric(lon, lat, z, target_geoid="EGM96", geoid_dir=geoid_dir)
+
+    # 2. Geoide -> Elipsoide
+    if tgt in ("WGS84_ELLIPSOID", "EPSG:4979", "WGS84"):
+        if src in ("EGM2008", "EGM08", "EPSG:3855"):
+            return convert_orthometric_to_ellipsoidal(lon, lat, z, source_geoid="EGM2008", geoid_dir=geoid_dir)
+        elif src in ("EGM96", "EPSG:5773"):
+            return convert_orthometric_to_ellipsoidal(lon, lat, z, source_geoid="EGM96", geoid_dir=geoid_dir)
+
+    # 3. Geoide A -> Elipsoide -> Geoide B
+    if src in ("EGM96", "EPSG:5773") and tgt in ("EGM2008", "EGM08", "EPSG:3855"):
+        h = convert_orthometric_to_ellipsoidal(lon, lat, z, source_geoid="EGM96", geoid_dir=geoid_dir)
+        return convert_ellipsoidal_to_orthometric(lon, lat, h, target_geoid="EGM2008", geoid_dir=geoid_dir)
+
+    if src in ("EGM2008", "EGM08", "EPSG:3855") and tgt in ("EGM96", "EPSG:5773"):
+        h = convert_orthometric_to_ellipsoidal(lon, lat, z, source_geoid="EGM2008", geoid_dir=geoid_dir)
+        return convert_ellipsoidal_to_orthometric(lon, lat, h, target_geoid="EGM96", geoid_dir=geoid_dir)
+
+    raise ValueError(f"Transformación de datum vertical no soportada: de '{source_datum}' a '{target_datum}'.")
 
 
 def compute_robust_stats(errors: np.ndarray | list[float]) -> dict[str, float]:
@@ -287,4 +468,101 @@ def validate_dem_against_reference_raster(
         "total_cells": int(ref_data.size),
         "coverage_pct": round(float(diff.size) / float(ref_data.size) * 100.0, 2) if ref_data.size else 0.0,
         "metrics": stats,
+    }
+
+
+def spatial_block_cross_validation(
+    points: list[dict[str, Any]],
+    block_size_km: float = 10.0,
+    dem_key: str = "cota_dem_m",
+    ref_key: str = "cota_ref_m",
+    lon_key: str = "longitude",
+    lat_key: str = "latitude",
+) -> dict[str, Any]:
+    """Ejecuta validación cruzada por bloques espaciales (Spatial Block Cross-Validation).
+
+    Agrupa las observaciones en bloques geográficos de tamaño block_size_km x block_size_km.
+    Para cada bloque k:
+      1. Calibra el sesgo con los puntos pertenecientes a los restantes bloques (entrenamiento).
+      2. Evalúa las predicciones fuera de muestra sobre los puntos del bloque k (test).
+    Mitiga el sesgo optimista derivado de la autocorrelación espacial (Roberts et al. 2017).
+    """
+    valid = []
+    for p in points:
+        props = p.get("properties", p)
+        if (
+            props.get(dem_key) is not None
+            and props.get(ref_key) is not None
+            and props.get(lon_key) is not None
+            and props.get(lat_key) is not None
+        ):
+            valid.append(props)
+
+    if len(valid) < 2:
+        return {
+            "status": "insuficientes_puntos",
+            "n_valid": len(valid),
+            "n_blocks": 0,
+            "raw_stats": compute_robust_stats(np.array([])),
+            "in_sample_stats": compute_robust_stats(np.array([])),
+            "block_loo_stats": compute_robust_stats(np.array([])),
+        }
+
+    # Asignar bloque espacial por aproximación geodésica local
+    lat_mean = float(np.mean([float(p[lat_key]) for p in valid]))
+    rad = math.radians(lat_mean)
+    deg_lat_km = 110.574
+    deg_lon_km = 111.320 * max(0.1, math.cos(rad))
+
+    block_dlat = block_size_km / deg_lat_km
+    block_dlon = block_size_km / deg_lon_km
+
+    blocks: dict[tuple[int, int], list[int]] = {}
+    for i, p in enumerate(valid):
+        b_x = int(math.floor(float(p[lon_key]) / block_dlon))
+        b_y = int(math.floor(float(p[lat_key]) / block_dlat))
+        blocks.setdefault((b_x, b_y), []).append(i)
+
+    raw_dem = np.array([float(p[dem_key]) for p in valid], dtype=float)
+    ref_z = np.array([float(p[ref_key]) for p in valid], dtype=float)
+    raw_errors = raw_dem - ref_z
+
+    raw_stats = compute_robust_stats(raw_errors)
+    in_sample_bias = float(np.median(raw_errors))
+    in_sample_stats = compute_robust_stats(raw_errors - in_sample_bias)
+
+    if len(blocks) < 2:
+        return {
+            "status": "bloque_unico",
+            "n_valid": len(valid),
+            "n_blocks": 1,
+            "raw_stats": raw_stats,
+            "in_sample_stats": in_sample_stats,
+            "block_loo_stats": in_sample_stats,
+        }
+
+    block_loo_errors = np.zeros(len(valid), dtype=float)
+    for _b_coord, test_indices in blocks.items():
+        train_mask = np.ones(len(valid), dtype=bool)
+        train_mask[test_indices] = False
+
+        if not np.any(train_mask):
+            calib_bias = in_sample_bias
+        else:
+            calib_bias = float(np.median(raw_errors[train_mask]))
+
+        for idx in test_indices:
+            pred_z = raw_dem[idx] - calib_bias
+            block_loo_errors[idx] = pred_z - ref_z[idx]
+
+    block_loo_stats = compute_robust_stats(block_loo_errors)
+
+    return {
+        "status": "ok",
+        "n_valid": len(valid),
+        "n_blocks": len(blocks),
+        "block_size_km": block_size_km,
+        "raw_stats": raw_stats,
+        "in_sample_stats": in_sample_stats,
+        "block_loo_stats": block_loo_stats,
     }

@@ -1,0 +1,732 @@
+{
+  "metadata": {
+    "sintetico": true,
+    "descripcion": "Datos SINTÉTICOS para tests; no son mediciones ICESat-2",
+    "datum_vertical_nativo": "WGS84_ELLIPSOID",
+    "total_segmentos": 29,
+    "fecha_creacion": "2026-11-29"
+  },
+  "features": [
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.699,
+          -33.31
+        ]
+      },
+      "properties": {
+        "segment_id": 1000,
+        "longitude": -65.699,
+        "latitude": -33.31,
+        "h_te_best_fit_m": 785.8,
+        "h_te_uncertainty_m": 0.12,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.698786,
+          -33.308571
+        ]
+      },
+      "properties": {
+        "segment_id": 1001,
+        "longitude": -65.698786,
+        "latitude": -33.308571,
+        "h_te_best_fit_m": 786.321,
+        "h_te_uncertainty_m": 0.17,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.698571,
+          -33.307143
+        ]
+      },
+      "properties": {
+        "segment_id": 1002,
+        "longitude": -65.698571,
+        "latitude": -33.307143,
+        "h_te_best_fit_m": 787.16,
+        "h_te_uncertainty_m": 0.22,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.698357,
+          -33.305714
+        ]
+      },
+      "properties": {
+        "segment_id": 1003,
+        "longitude": -65.698357,
+        "latitude": -33.305714,
+        "h_te_best_fit_m": 788.173,
+        "h_te_uncertainty_m": 0.12,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.698143,
+          -33.304286
+        ]
+      },
+      "properties": {
+        "segment_id": 1004,
+        "longitude": -65.698143,
+        "latitude": -33.304286,
+        "h_te_best_fit_m": 790.508,
+        "h_te_uncertainty_m": 0.17,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.697929,
+          -33.302857
+        ]
+      },
+      "properties": {
+        "segment_id": 1005,
+        "longitude": -65.697929,
+        "latitude": -33.302857,
+        "h_te_best_fit_m": 789.265,
+        "h_te_uncertainty_m": 0.22,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.697714,
+          -33.301429
+        ]
+      },
+      "properties": {
+        "segment_id": 1006,
+        "longitude": -65.697714,
+        "latitude": -33.301429,
+        "h_te_best_fit_m": 790.185,
+        "h_te_uncertainty_m": 0.12,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.6975,
+          -33.3
+        ]
+      },
+      "properties": {
+        "segment_id": 1007,
+        "longitude": -65.6975,
+        "latitude": -33.3,
+        "h_te_best_fit_m": 791.627,
+        "h_te_uncertainty_m": 0.17,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.697286,
+          -33.298571
+        ]
+      },
+      "properties": {
+        "segment_id": 1008,
+        "longitude": -65.697286,
+        "latitude": -33.298571,
+        "h_te_best_fit_m": 792.547,
+        "h_te_uncertainty_m": 0.22,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.697071,
+          -33.297143
+        ]
+      },
+      "properties": {
+        "segment_id": 1009,
+        "longitude": -65.697071,
+        "latitude": -33.297143,
+        "h_te_best_fit_m": 792.157,
+        "h_te_uncertainty_m": 0.12,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.696857,
+          -33.295714
+        ]
+      },
+      "properties": {
+        "segment_id": 1010,
+        "longitude": -65.696857,
+        "latitude": -33.295714,
+        "h_te_best_fit_m": 792.521,
+        "h_te_uncertainty_m": 0.17,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.696643,
+          -33.294286
+        ]
+      },
+      "properties": {
+        "segment_id": 1011,
+        "longitude": -65.696643,
+        "latitude": -33.294286,
+        "h_te_best_fit_m": 794.893,
+        "h_te_uncertainty_m": 0.22,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.696429,
+          -33.292857
+        ]
+      },
+      "properties": {
+        "segment_id": 1012,
+        "longitude": -65.696429,
+        "latitude": -33.292857,
+        "h_te_best_fit_m": 795.42,
+        "h_te_uncertainty_m": 0.12,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.696214,
+          -33.291429
+        ]
+      },
+      "properties": {
+        "segment_id": 1013,
+        "longitude": -65.696214,
+        "latitude": -33.291429,
+        "h_te_best_fit_m": 797.4,
+        "h_te_uncertainty_m": 0.17,
+        "h_canopy_m": 0.25,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.696,
+          -33.29
+        ]
+      },
+      "properties": {
+        "segment_id": 1014,
+        "longitude": -65.696,
+        "latitude": -33.29,
+        "h_te_best_fit_m": 798.83,
+        "h_te_uncertainty_m": 0.22,
+        "h_canopy_m": 0.15,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.008,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "llanura_medanosa",
+        "lote_asociado": "parcela_205"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.046,
+          -33.17
+        ]
+      },
+      "properties": {
+        "segment_id": 1015,
+        "longitude": -66.046,
+        "latitude": -33.17,
+        "h_te_best_fit_m": 1048.972,
+        "h_te_uncertainty_m": 0.18,
+        "h_canopy_m": 2.4,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.045636,
+          -33.168182
+        ]
+      },
+      "properties": {
+        "segment_id": 1016,
+        "longitude": -66.045636,
+        "latitude": -33.168182,
+        "h_te_best_fit_m": 1046.99,
+        "h_te_uncertainty_m": 0.26,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.045273,
+          -33.166364
+        ]
+      },
+      "properties": {
+        "segment_id": 1017,
+        "longitude": -66.045273,
+        "latitude": -33.166364,
+        "h_te_best_fit_m": 1057.207,
+        "h_te_uncertainty_m": 0.34,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.044909,
+          -33.164545
+        ]
+      },
+      "properties": {
+        "segment_id": 1018,
+        "longitude": -66.044909,
+        "latitude": -33.164545,
+        "h_te_best_fit_m": 1065.001,
+        "h_te_uncertainty_m": 0.42,
+        "h_canopy_m": 2.4,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.044545,
+          -33.162727
+        ]
+      },
+      "properties": {
+        "segment_id": 1019,
+        "longitude": -66.044545,
+        "latitude": -33.162727,
+        "h_te_best_fit_m": 1072.184,
+        "h_te_uncertainty_m": 0.18,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.044182,
+          -33.160909
+        ]
+      },
+      "properties": {
+        "segment_id": 1020,
+        "longitude": -66.044182,
+        "latitude": -33.160909,
+        "h_te_best_fit_m": 1082.561,
+        "h_te_uncertainty_m": 0.26,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.043818,
+          -33.159091
+        ]
+      },
+      "properties": {
+        "segment_id": 1021,
+        "longitude": -66.043818,
+        "latitude": -33.159091,
+        "h_te_best_fit_m": 1080.709,
+        "h_te_uncertainty_m": 0.34,
+        "h_canopy_m": 2.4,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.043455,
+          -33.157273
+        ]
+      },
+      "properties": {
+        "segment_id": 1022,
+        "longitude": -66.043455,
+        "latitude": -33.157273,
+        "h_te_best_fit_m": 1085.78,
+        "h_te_uncertainty_m": 0.42,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.043091,
+          -33.155455
+        ]
+      },
+      "properties": {
+        "segment_id": 1023,
+        "longitude": -66.043091,
+        "latitude": -33.155455,
+        "h_te_best_fit_m": 1090.699,
+        "h_te_uncertainty_m": 0.18,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.042727,
+          -33.153636
+        ]
+      },
+      "properties": {
+        "segment_id": 1024,
+        "longitude": -66.042727,
+        "latitude": -33.153636,
+        "h_te_best_fit_m": 1094.533,
+        "h_te_uncertainty_m": 0.26,
+        "h_canopy_m": 2.4,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.042364,
+          -33.151818
+        ]
+      },
+      "properties": {
+        "segment_id": 1025,
+        "longitude": -66.042364,
+        "latitude": -33.151818,
+        "h_te_best_fit_m": 1091.174,
+        "h_te_uncertainty_m": 0.34,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -66.042,
+          -33.15
+        ]
+      },
+      "properties": {
+        "segment_id": 1026,
+        "longitude": -66.042,
+        "latitude": -33.15,
+        "h_te_best_fit_m": 1093.24,
+        "h_te_uncertainty_m": 0.42,
+        "h_canopy_m": 0.2,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.035,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15",
+        "zona_esperada": "piedemonte",
+        "lote_asociado": "piedemonte_492"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.698,
+          -33.3
+        ]
+      },
+      "properties": {
+        "segment_id": 1027,
+        "longitude": -65.698,
+        "latitude": -33.3,
+        "h_te_best_fit_m": 790.0,
+        "h_te_uncertainty_m": 25.5,
+        "h_canopy_m": 0.0,
+        "cloud_flag_atm": 0,
+        "night_flag": 1,
+        "terrain_slope": 0.01,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15"
+      }
+    },
+    {
+      "type": "Feature",
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -65.697,
+          -33.301
+        ]
+      },
+      "properties": {
+        "segment_id": 1028,
+        "longitude": -65.697,
+        "latitude": -33.301,
+        "h_te_best_fit_m": 791.0,
+        "h_te_uncertainty_m": 0.2,
+        "h_canopy_m": 0.0,
+        "cloud_flag_atm": 1,
+        "night_flag": 1,
+        "terrain_slope": 0.01,
+        "granule_id": "SINTETICO_ATL08_TEST_01",
+        "acquisition_date": "2024-03-15"
+      }
+    }
+  ]
+}
