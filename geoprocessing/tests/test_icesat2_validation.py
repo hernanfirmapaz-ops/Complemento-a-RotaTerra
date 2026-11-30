@@ -376,6 +376,82 @@ def test_muestreo_estratificado_max_segmentos(tmp_path):
     assert "semilla `42`" in md
 
 
+def test_h_canopy_nan_no_se_cuenta_como_vegetacion_y_calcula_p95():
+    """Segmentos con h_canopy_m=NaN deben ir a 'sin_dosel' (nunca 'vegetacion') y reportar p95_abs_m."""
+    segs = [
+        ATL08Segment("bare_1", -33.30, -65.698, 780.0, 0.2, h_canopy_m=0.1, cloud_flag_atm=0, night_flag=1),
+        ATL08Segment("nan_1", -33.301, -65.698, 780.0, 0.2, h_canopy_m=float("nan"), cloud_flag_atm=0, night_flag=1),
+        ATL08Segment("veg_1", -33.302, -65.698, 780.0, 0.2, h_canopy_m=3.2, cloud_flag_atm=0, night_flag=1),
+    ]
+    rep = validate_regional_dem_icesat2(PARCELA_205_DEM, segs, source_dem="copernicus_glo30")
+    assert rep["status"] == "ok"
+    assert "p95_abs_m" in rep
+    cov = rep["estratificacion_cobertura"]
+    assert cov["suelo_desnudo"]["count"] == 1
+    assert cov["sin_dosel"]["count"] == 1
+    assert cov["vegetacion"]["count"] == 1
+
+
+def test_select_balanced_granules_y_gem15_url():
+    """Verifica distribución de gránulos 2019-2025 por año/estación, parseo de fecha y URL GEM-15."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from descargar_icesat2_atl08 import _parse_acquisition_date_from_id, select_balanced_granules
+    from validar_icesat2_regional import _gem15_tile_url
+
+    assert _parse_acquisition_date_from_id("ATL08_20210715041200_03311208_007_01.h5") == "2021-07-15"
+    assert (
+        _gem15_tile_url(-33.5, -65.5)
+        == "https://storage.googleapis.com/climate-and-sustainability/gem-15/m40_m70/wm66sm34/dtm/zall/mosaic.tif"
+    )
+
+    mock_granules = [
+        {"meta": {"native-id": f"ATL08_{yr}{mo:02d}15000000_00000000_007_01.h5"}}
+        for yr in (2019, 2020, 2021, 2022, 2023, 2024, 2025)
+        for mo in (1, 4, 7, 10)
+    ]
+    sel, by_year = select_balanced_granules(mock_granules, limit=14, per_year_season=2)
+    assert len(sel) == 14
+    assert len(by_year) == 7  # Todos los años 2019-2025 representados
+
+
+def test_sample_dem_bilinear_many_sin_runtime_warning(tmp_path):
+    """Ventanas con nodata total deben devolver NaN sin emitir RuntimeWarning."""
+    import warnings
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from geoprocessing.dem.icesat2 import sample_dem_bilinear_many
+
+    tif = tmp_path / "all_nan.tif"
+    arr = np.full((6, 6), -9999.0, dtype=np.float32)
+    arr[0, 0] = 500.0
+    with rasterio.open(
+        tif,
+        "w",
+        driver="GTiff",
+        height=6,
+        width=6,
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=from_origin(-66.0, -33.0, 0.01, 0.01),
+        nodata=-9999.0,
+    ) as dst:
+        dst.write(arr, 1)
+
+    with warnings.catch_warnings(record=True) as rec:
+        warnings.simplefilter("always")
+        vals = sample_dem_bilinear_many(tif, [-65.965, -65.995], [-33.035, -33.005])
+        assert np.isnan(vals[0])
+        assert not any("Mean of empty slice" in str(w.message) for w in rec)
+
+
 def test_classify_terrain_zone():
     """Verifica la estratificación morfológica de San Luis."""
     assert classify_terrain_zone(slope_pct=0.8, elevation_m=500.0) == "llanura_medanosa"
