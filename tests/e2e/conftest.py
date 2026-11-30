@@ -307,6 +307,10 @@ def mock_external_network(monkeypatch: pytest.MonkeyPatch) -> MockNetworkControl
                 return _byte_range_response(request, _get_cached_bytes(f"S2:SCL{suffix}"))
             return httpx.Response(404)
 
+        # 5. IGN WFS hidrografía (offline mock)
+        if url_str.startswith("https://wms.ign.gob.ar/geoserver/ows"):
+            return httpx.Response(200, json={"type": "FeatureCollection", "features": []})
+
         raise AssertionError(f"Unexpected outbound HTTP request in offline E2E test: {request.method} {url_str}")
 
     mock_client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)

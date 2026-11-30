@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import math
+import os
 from typing import Any
 
 import numpy as np
@@ -16,7 +19,113 @@ from geoprocessing.supuestos import (
     SUPUESTO_CAUCE_RADIO_PROXIMIDAD_M,
 )
 
+logger = logging.getLogger(__name__)
+
 D8_OFFSETS = {code: (dr, dc) for dr, dc, code, *_ in D8_TABLE}
+
+IGN_WFS_URL = "https://wms.ign.gob.ar/geoserver/ows"
+IGN_HYDRO_LAYERS = (
+    "ign:lineas_de_aguas_continentales_perenne",
+    "ign:lineas_de_aguas_continentales_intermitentes",
+)
+JRC_OCCURRENCE_BASE_URL = "https://storage.googleapis.com/global-surface-water/downloads2021/occurrence"
+
+
+def fetch_ign_hydrography_lines(
+    bbox_wgs84: tuple[float, float, float, float],
+    timeout_sec: float = 10.0,
+) -> list[dict[str, Any]] | None:
+    """Descarga líneas hidrográficas oficiales del WFS del IGN para el recorte (lote + cuenca).
+
+    Capas verificadas vía GetCapabilities:
+    - ign:lineas_de_aguas_continentales_perenne
+    - ign:lineas_de_aguas_continentales_intermitentes
+    Retorna None si el servicio no responde o falla la red (distinto de [] cuando no hay cauces).
+    """
+    from geoprocessing.net import client
+
+    min_lon, min_lat, max_lon, max_lat = bbox_wgs84
+    features: list[dict[str, Any]] = []
+    any_ok = False
+
+    try:
+        with client(timeout=timeout_sec) as cl:
+            for layer in IGN_HYDRO_LAYERS:
+                params = {
+                    "service": "WFS",
+                    "version": "1.1.0",
+                    "request": "GetFeature",
+                    "typeName": layer,
+                    "outputFormat": "application/json",
+                    "srsName": "EPSG:4326",
+                    "bbox": f"{min_lon:.6f},{min_lat:.6f},{max_lon:.6f},{max_lat:.6f},EPSG:4326",
+                }
+                resp = cl.get(IGN_WFS_URL, params=params)
+                if resp.status_code == 200:
+                    data = resp.json()
+                    feats = data.get("features", [])
+                    if isinstance(feats, list):
+                        features.extend(feats)
+                        any_ok = True
+                else:
+                    logger.warning("IGN WFS (%s) respondió HTTP %s", layer, resp.status_code)
+    except Exception as exc:
+        logger.warning("No se pudo consultar hidrografía oficial IGN WFS: %s", exc)
+        return None
+
+    return features if any_ok else None
+
+
+def _jrc_tile_name(lon: float, lat: float) -> str:
+    """Devuelve el nombre de tesela 10°x10° de JRC Global Surface Water (esquina superior izquierda)."""
+    lon_w = math.floor(lon / 10.0) * 10
+    lat_n = math.ceil(lat / 10.0) * 10
+    ew = "W" if lon_w < 0 else "E"
+    ns = "S" if lat_n < 0 else "N"
+    return f"occurrence_{abs(lon_w)}{ew}_{abs(lat_n)}{ns}v1_4_2021.tif"
+
+
+def fetch_jrc_occurrence_grid(
+    dem: Any,
+    timeout_sec: float = 10.0,
+) -> np.ndarray | None:
+    """Descarga y reproyecta a la grilla del DEM el ráster de ocurrencia histórica JRC (1984-2021).
+
+    Retorna None si el entorno está sin red (ej. GDAL_HTTP_ENABLED=NO) o la tesela no está accesible.
+    """
+    if os.environ.get("GDAL_HTTP_ENABLED", "").upper() == "NO":
+        return None
+
+    try:
+        import rasterio
+        from rasterio.transform import array_bounds
+        from rasterio.warp import Resampling, reproject
+
+        from geoprocessing.crs import WGS84, to_crs
+
+        left, bottom, right, top = array_bounds(dem.z.shape[0], dem.z.shape[1], dem.transform)
+        lons, lats = to_crs([left, right], [bottom, top], dem.crs, WGS84)
+        c_lon = 0.5 * (lons[0] + lons[1])
+        c_lat = 0.5 * (lats[0] + lats[1])
+        tile_url = f"/vsicurl/{JRC_OCCURRENCE_BASE_URL}/{_jrc_tile_name(c_lon, c_lat)}"
+
+        dst = np.full(dem.z.shape, np.nan, dtype=float)
+        with rasterio.Env(GDAL_HTTP_TIMEOUT=str(int(timeout_sec)), GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR"):
+            with rasterio.open(tile_url) as src:
+                reproject(
+                    source=rasterio.band(src, 1),
+                    destination=dst,
+                    src_transform=src.transform,
+                    src_crs=src.crs,
+                    dst_transform=dem.transform,
+                    dst_crs=dem.crs,
+                    resampling=Resampling.nearest,
+                    dst_nodata=np.nan,
+                )
+        return dst
+    except Exception as exc:
+        logger.warning("No se pudo obtener ocurrencia histórica de agua JRC: %s", exc)
+        return None
 
 
 def _dilate_boolean_mask(mask: np.ndarray, radius_cells: int) -> np.ndarray:
@@ -93,7 +202,13 @@ def detect_lot_in_flowpath(
             line_geom = shape(geom_raw) if isinstance(geom_raw, dict) else geom_raw
             if search_poly.intersects(line_geom):
                 props = feat.get("properties", {}) if isinstance(feat, dict) else {}
-                cauce_ign_name = str(props.get("nombre") or props.get("name") or "Sin nombre")
+                cauce_ign_name = str(
+                    props.get("fna")
+                    or props.get("nam")
+                    or props.get("nombre")
+                    or props.get("name")
+                    or "Sin nombre"
+                )
                 alerta_ign = (
                     f"ALERTA: El lote intercepta el cauce hidrológico oficial '{cauce_ign_name}' (IGN)."
                 )
@@ -108,6 +223,15 @@ def detect_lot_in_flowpath(
             jrc_max_pct = round(float(jrc_in.max()), 1)
             jrc_cells = int(np.count_nonzero(jrc_in >= 10.0))
 
+    has_ign = ign_hydrography_lines is not None
+    has_jrc = jrc_occurrence_grid is not None
+    if has_ign and has_jrc:
+        cruce_ign_jrc_estado = "completo"
+    elif has_ign or has_jrc:
+        cruce_ign_jrc_estado = "parcial (sin JRC)" if has_ign else "parcial (sin IGN)"
+    else:
+        cruce_ign_jrc_estado = "sin cruce IGN/JRC"
+
     in_flowpath = topo_in_flowpath or (cauce_ign_name is not None)
 
     return {
@@ -121,6 +245,7 @@ def detect_lot_in_flowpath(
         "alerta_ign": alerta_ign,
         "jrc_max_occurrence_pct": jrc_max_pct,
         "jrc_water_cells_in_field": jrc_cells,
+        "cruce_ign_jrc_estado": cruce_ign_jrc_estado,
     }
 
 
@@ -130,46 +255,66 @@ def compute_upstream_fill_and_spill(
 ) -> dict[str, Any]:
     """Simula la retención en cascada (fill-and-spill) de cubetas vecinas aguas arriba (Spec 032 §4.1).
 
-    - Fase de llenado: si V_runoff <= V_almacenamiento, el aporte hacia el lote es 0.
-    - Fase de desborde: el 100 % del excedente (V_runoff - V_almacenamiento) drena aguas abajo.
+    Ordena las cubetas de aguas arriba hacia aguas abajo (mayor a menor cota cuando está disponible)
+    y propaga el llenado en cadena: cada cubeta retiene hasta su capacidad y transfiere el excedente
+    a la siguiente hasta llegar al lote.
     """
     runoff = max(0.0, float(upstream_runoff_m3))
 
-    volumes: list[float] = []
-    for d in upstream_depressions:
-        vol = float(d["volume_m3"] if isinstance(d, dict) else getattr(d, "volume_m3", 0.0))
-        if vol > 0.0 and np.isfinite(vol):
-            volumes.append(vol)
-
-    total_storage = float(sum(volumes))
-    if runoff <= total_storage:
-        retained = runoff
-        spill = 0.0
-        phase = "llenado"
-    else:
-        retained = total_storage
-        spill = runoff - total_storage
-        phase = "desborde"
-
-    # Estimar cuántas cubetas se colman en orden creciente de volumen
-    filled_count = 0
-    rem = runoff
-    for v in sorted(volumes):
-        if rem >= v:
-            filled_count += 1
-            rem -= v
+    parsed: list[tuple[float, float, int | str | None]] = []
+    for idx, d in enumerate(upstream_depressions):
+        if isinstance(d, dict):
+            vol = float(d.get("volume_m3", 0.0))
+            elev = d.get("spill_elevation_m", d.get("min_elevation_m"))
+            dep_id = d.get("id", idx + 1)
         else:
-            break
+            vol = float(getattr(d, "volume_m3", 0.0))
+            min_el = getattr(d, "min_elevation_m", None)
+            max_dp = getattr(d, "max_depth_m", 0.0)
+            elev = (float(min_el) + float(max_dp)) if min_el is not None else None
+            dep_id = getattr(d, "id", idx + 1)
+
+        if vol > 0.0 and np.isfinite(vol):
+            sort_elev = float(elev) if elev is not None and np.isfinite(float(elev)) else -float(idx)
+            parsed.append((sort_elev, vol, dep_id))
+
+    # Ordenar de arriba hacia abajo (mayor cota primero)
+    parsed.sort(key=lambda item: item[0], reverse=True)
+
+    total_storage = float(sum(v for _, v, _ in parsed))
+    remaining_flow = runoff
+    retained_total = 0.0
+    filled_count = 0
+    cascade_detail: list[dict[str, Any]] = []
+
+    for _, vol, dep_id in parsed:
+        retained_here = min(remaining_flow, vol)
+        spill_here = max(0.0, remaining_flow - vol)
+        retained_total += retained_here
+        if remaining_flow >= vol:
+            filled_count += 1
+        cascade_detail.append({
+            "id": dep_id,
+            "capacidad_m3": round(vol, 1),
+            "retenido_m3": round(retained_here, 1),
+            "desborde_m3": round(spill_here, 1),
+            "colmada": remaining_flow >= vol,
+        })
+        remaining_flow = spill_here
+
+    spill = remaining_flow
+    phase = "llenado" if spill <= 0.0 else "desborde"
 
     return {
         "fase": phase,
-        "cubetas_vecinas_count": len(volumes),
+        "cubetas_vecinas_count": len(parsed),
         "cubetas_vecinas_colmadas": filled_count,
         "capacidad_almacenamiento_m3": round(total_storage, 1),
         "escurrimiento_entrante_cubetas_m3": round(runoff, 1),
-        "volumen_retenido_cubetas_m3": round(retained, 1),
+        "volumen_retenido_cubetas_m3": round(retained_total, 1),
         "volumen_desborde_hacia_lote_m3": round(spill, 1),
         "fraccion_desborde": round(spill / runoff, 4) if runoff > 0.0 else 0.0,
+        "detalle_cascada": cascade_detail,
     }
 
 
@@ -296,12 +441,13 @@ def compute_perimeter_inflow_by_sector(
         if dem_transform is None or dem_crs is None:
             return None
         try:
-            from geoprocessing.core.crs import WGS84, to_crs
+            from geoprocessing.crs import WGS84, to_crs
 
-            x, y = dem_transform * (col_idx + 0.5, row_idx + 0.5)
+            x, y = dem_transform @ (col_idx + 0.5, row_idx + 0.5)
             lons, lats = to_crs([x], [y], dem_crs, WGS84)
             return [round(float(lats[0]), 6), round(float(lons[0]), 6)]
-        except Exception:
+        except Exception as exc:
+            logger.warning("No se pudo proyectar celda (%s, %s) a WGS84: %s", row_idx, col_idx, exc)
             return None
 
     # 1. Celdas externas que vierten hacia el lote

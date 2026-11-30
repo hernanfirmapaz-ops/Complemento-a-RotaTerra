@@ -36,6 +36,7 @@ def test_lot_in_flowpath_flag_topografia_ign_y_jrc():
     assert res_alto["max_area_aporte_ha"] == pytest.approx(65.0)
     assert res_alto["longitud_cauce_interno_m"] == pytest.approx(30.0)
     assert res_alto["pendiente_media_cauce_pct"] == pytest.approx(1.2)
+    assert res_alto["cruce_ign_jrc_estado"] == "sin cruce IGN/JRC"
 
     # 2. Caso plano con < 10 ha de aporte -> False
     area_baja = np.full((10, 10), 40_000.0, dtype=float)  # 4 ha
@@ -70,16 +71,23 @@ def test_lot_in_flowpath_flag_topografia_ign_y_jrc():
 
 
 def test_upstream_fill_and_spill():
-    """Balance fill-and-spill: retiene hasta colmar capacidad (5000 m3) y vierte 100 % del excedente."""
-    cubetas = [{"volume_m3": 2000.0}, {"volume_m3": 3000.0}]  # 5000 m3 totales
+    """Balance fill-and-spill en cadena ordenada de arriba hacia abajo (5000 m3 totales)."""
+    cubetas = [
+        {"id": "baja", "volume_m3": 3000.0, "spill_elevation_m": 102.0},
+        {"id": "alta", "volume_m3": 2000.0, "spill_elevation_m": 110.0},
+    ]  # 5000 m3 totales; 'alta' (110 m) debe llenarse antes que 'baja' (102 m)
 
-    # Lluvia chica: 3000 m3 -> aporte al lote = 0
+    # Lluvia chica: 3000 m3 -> llena 'alta' (2000 m3) y aporta 1000 m3 a 'baja', aporte al lote = 0
     r_chica = compute_upstream_fill_and_spill(cubetas, upstream_runoff_m3=3000.0)
     assert r_chica["fase"] == "llenado"
     assert r_chica["capacidad_almacenamiento_m3"] == 5000.0
     assert r_chica["volumen_retenido_cubetas_m3"] == 3000.0
     assert r_chica["volumen_desborde_hacia_lote_m3"] == 0.0
     assert r_chica["cubetas_vecinas_colmadas"] == 1
+    assert r_chica["detalle_cascada"][0]["id"] == "alta"
+    assert r_chica["detalle_cascada"][0]["colmada"] is True
+    assert r_chica["detalle_cascada"][1]["id"] == "baja"
+    assert r_chica["detalle_cascada"][1]["retenido_m3"] == 1000.0
 
     # Lluvia grande: 8000 m3 -> retiene 5000 m3 y transfiere 3000 m3
     r_grande = compute_upstream_fill_and_spill(cubetas, upstream_runoff_m3=8000.0)
