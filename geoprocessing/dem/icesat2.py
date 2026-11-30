@@ -387,8 +387,9 @@ def sample_dem_bilinear_many(
             if np.any(partial):
                 p_idx = np.nonzero(partial)[0]
                 stack = np.vstack([z00[p_idx], z01[p_idx], z10[p_idx], z11[p_idx]])
-                with np.errstate(invalid="ignore"):
-                    vals_int[p_idx] = np.nanmean(stack, axis=0)
+                has_any = np.any(np.isfinite(stack), axis=0)
+                if np.any(has_any):
+                    vals_int[p_idx[has_any]] = np.nanmean(stack[:, has_any], axis=0)
 
             vals[ii] = vals_int
 
@@ -520,9 +521,15 @@ def validate_lot_dem_icesat2(
     valid_indices = np.nonzero(valid_mask)[0]
     errors_arr = z_dem_arr[valid_indices] - H_atl08_arr[valid_indices]
     max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
-    is_bare_arr = canopy_arr[valid_indices] <= max_canopy
+    canopy_v = canopy_arr[valid_indices]
+    has_canopy = np.isfinite(canopy_v)
+    is_bare_arr = has_canopy & (canopy_v <= max_canopy)
+    is_veg_arr = has_canopy & (canopy_v > max_canopy)
+    is_sin_dosel_arr = ~has_canopy
+
     bare_errors_arr = errors_arr[is_bare_arr]
-    veg_errors_arr = errors_arr[~is_bare_arr]
+    veg_errors_arr = errors_arr[is_veg_arr]
+    sin_dosel_errors_arr = errors_arr[is_sin_dosel_arr]
 
     eval_details: list[dict[str, Any]] = []
     for k, idx in enumerate(valid_indices.tolist()):
@@ -531,7 +538,12 @@ def validate_lot_dem_icesat2(
         z_val = float(z_dem_arr[idx])
         delta_z = float(errors_arr[k])
         undulation_n = s.h_te_best_fit_m - H_val
-        is_bare = bool(is_bare_arr[k])
+        if is_sin_dosel_arr[k]:
+            cob_label = "sin_dosel"
+        elif is_bare_arr[k]:
+            cob_label = "suelo_desnudo"
+        else:
+            cob_label = "vegetacion"
         eval_details.append({
             "segment_id": s.segment_id,
             "latitude": s.latitude,
@@ -541,9 +553,9 @@ def validate_lot_dem_icesat2(
             "h_ortometrica_icesat2_m": round(H_val, 2),
             "cota_dem_m": round(z_val, 2),
             "error_delta_z_m": round(delta_z, 2),
-            "h_canopy_m": round(s.h_canopy_m, 2),
+            "h_canopy_m": round(s.h_canopy_m, 2) if np.isfinite(s.h_canopy_m) else None,
             "h_te_uncertainty_m": round(s.h_te_uncertainty_m, 2),
-            "tipo_cobertura": "suelo_desnudo" if is_bare else "vegetacion",
+            "tipo_cobertura": cob_label,
         })
 
     stats = compute_robust_stats(errors_arr)
@@ -551,6 +563,7 @@ def validate_lot_dem_icesat2(
     mediana = stats["mediana"]
     nmad = stats["nmad"]
     le90 = stats["le90"]
+    p95_abs = stats["p95_abs_m"]
 
     ratio_lomas = round(rmse / lomas_max_m, 2) if lomas_max_m > 0 else 0.0
 
@@ -566,6 +579,7 @@ def validate_lot_dem_icesat2(
 
     stats_bare = compute_robust_stats(bare_errors_arr) if bare_errors_arr.size > 0 else None
     stats_veg = compute_robust_stats(veg_errors_arr) if veg_errors_arr.size > 0 else None
+    stats_sin_dosel = compute_robust_stats(sin_dosel_errors_arr) if sin_dosel_errors_arr.size > 0 else None
 
     return {
         "status": "ok",
@@ -580,10 +594,12 @@ def validate_lot_dem_icesat2(
         "sesgo_mediana_m": mediana,
         "nmad_m": nmad,
         "le90_m": le90,
+        "p95_abs_m": p95_abs,
         "ratio_error_vs_lomas_1_5m": ratio_lomas,
         "alerta_lomas_medanosas": bool(rmse > lomas_max_m),
         "estratificacion_cobertura": {
             "suelo_desnudo": stats_bare,
+            "sin_dosel": stats_sin_dosel,
             "vegetacion": stats_veg,
             "sesgo_dsm_canopeo_m": round(stats_veg["mediana"] - stats_bare["mediana"], 3)
             if (stats_veg and stats_bare and stats_veg["count"] and stats_bare["count"])
@@ -684,14 +700,18 @@ def validate_regional_dem_icesat2(
         if np.any(z_mask):
             stats_by_zone[z_name] = compute_robust_stats(all_errors[z_mask])
 
-    # Estratificación por cobertura en numpy
+    # Estratificación por cobertura en numpy: NaN -> sin_dosel (nunca vegetación)
     max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
-    bare_mask = np.isfinite(canopy_v) & (canopy_v <= max_canopy)
-    veg_mask = ~bare_mask
+    has_canopy = np.isfinite(canopy_v)
+    bare_mask = has_canopy & (canopy_v <= max_canopy)
+    veg_mask = has_canopy & (canopy_v > max_canopy)
+    sin_dosel_mask = ~has_canopy
 
     stats_by_cover: dict[str, dict[str, Any]] = {}
     if np.any(bare_mask):
         stats_by_cover["suelo_desnudo"] = compute_robust_stats(all_errors[bare_mask])
+    if np.any(sin_dosel_mask):
+        stats_by_cover["sin_dosel"] = compute_robust_stats(all_errors[sin_dosel_mask])
     if np.any(veg_mask):
         stats_by_cover["vegetacion"] = compute_robust_stats(all_errors[veg_mask])
 
@@ -709,6 +729,7 @@ def validate_regional_dem_icesat2(
         "sesgo_mediana_m": global_stats["mediana"],
         "nmad_m": global_stats["nmad"],
         "le90_m": global_stats["le90"],
+        "p95_abs_m": global_stats["p95_abs_m"],
         "ratio_error_vs_lomas_1_5m": ratio_lomas,
         "alerta_lomas_medanosas": bool(rmse > lomas_max_m),
         "spatial_block_cv": block_cv,

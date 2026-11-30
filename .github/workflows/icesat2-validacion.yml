@@ -22,6 +22,9 @@ jobs:
     name: Validar DEMs contra ICESat-2 ATL08 v7
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
     env:
       EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
       EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
@@ -88,3 +91,9 @@ jobs:
 
       - name: Publicar resumen en el job
         run: cat dist-icesat2/resultado_icesat2.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar resultado en issue #20
+        if: always() && hashFiles('dist-icesat2/resultado_icesat2.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment 20 --body-file dist-icesat2/resultado_icesat2.md
