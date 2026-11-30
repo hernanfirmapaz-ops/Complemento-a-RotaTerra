@@ -134,6 +134,7 @@ def check_depression_artifacts(
     depressions: list[any],
     vertical_accuracy_m: float | None = None,
     source_name: str = "Copernicus",
+    terrain_zone: str | None = None,
 ) -> QualityWarning | None:
     """Si más del 50% de las depresiones detectadas están por debajo del umbral de error vertical,
     genera advertencia indicando que podrían ser artefactos del DEM."""
@@ -142,8 +143,9 @@ def check_depression_artifacts(
     if vertical_accuracy_m is not None and vertical_accuracy_m > 0:
         umbral = float(vertical_accuracy_m)
     else:
-        from geoprocessing.supuestos import SUPUESTO_DEPRESION_ACCURACY_NMAD_M
-        umbral = float(SUPUESTO_DEPRESION_ACCURACY_NMAD_M.valor)
+        from geoprocessing.supuestos import get_depression_threshold_for_zone
+
+        umbral = float(get_depression_threshold_for_zone(terrain_zone)["umbral_profundidad_m"])
     n_artefactos = sum(
         1
         for d in depressions

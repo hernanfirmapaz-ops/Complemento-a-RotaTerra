@@ -583,10 +583,88 @@ SUPUESTO_DEPRESION_ACCURACY_NMAD_M = Supuesto(
     clave="depresion_accuracy_nmad_m",
     valor=1.15,
     unidad="m",
-    motivo="Precisión vertical típica 1 × NMAD (1,15 m para Copernicus GLO-30 contra red de nivelación IGN en San Luis) para considerar una depresión como distinguible del error del DEM.",
-    fuente_referencia="Spec 014, tabla §1, n = 76, tesela S34 W066 (San Luis)",
+    motivo="Referencia aparte de Spec 014 (contraste con puntos fijos IGN, n=76, ver D-003 contradicción abierta). El umbral activo por zona deriva de σ_zona ICESat-2.",
+    fuente_referencia="Spec 014 (contraste con puntos fijos IGN, n=76, ver D-003 contradicción abierta)",
     editable=True,
 )
+
+# --- Error vertical por zona (σ_NMAD) y umbral de depresión D-003 (Issue #20, #101) ---
+_D003_FUENTE = "docs/registro-decisiones.md D-003; validación ICESat-2 ATL08 v7 vs Copernicus GLO-30 2019–2025, issue #20"
+
+SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M = Supuesto(
+    clave="dem_sigma_nmad_llanura_m",
+    valor=0.35,
+    unidad="m",
+    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en llanura medanosa (entrada para umbral D-003 y Monte Carlo #101).",
+    fuente_referencia=_D003_FUENTE,
+    editable=True,
+)
+
+SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M = Supuesto(
+    clave="dem_sigma_nmad_piedemonte_m",
+    valor=0.58,
+    unidad="m",
+    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en piedemonte (entrada para umbral D-003 y Monte Carlo #101).",
+    fuente_referencia=_D003_FUENTE,
+    editable=True,
+)
+
+SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M = Supuesto(
+    clave="dem_sigma_nmad_sierra_m",
+    valor=2.03,
+    unidad="m",
+    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en sierra (orientativo, N=573; entrada para umbral D-003 y Monte Carlo #101).",
+    fuente_referencia=_D003_FUENTE,
+    editable=True,
+)
+
+SUPUESTO_DEPRESION_K_CONFIANZA = Supuesto(
+    clave="depresion_k_confianza",
+    valor=1.645,
+    unidad="adimensional",
+    motivo="Factor de confianza unilateral al 95 % para umbral de profundidad real (umbral = k_confianza × √2 × σ_zona).",
+    fuente_referencia=_D003_FUENTE,
+    editable=True,
+)
+
+
+def get_depression_threshold_for_zone(zone: str | None = None) -> dict[str, object]:
+    """Calcula σ_NMAD y umbral de profundidad D-003 para la zona geomorfológica dada.
+
+    Si la zona no se puede determinar, usa el valor más conservador (sierra: 2,03 m -> 4,72 m)
+    y lo informa explícitamente en `zona_indeterminada` y `nota`.
+    """
+    import math
+
+    k = float(SUPUESTO_DEPRESION_K_CONFIANZA.valor)
+    z_norm = str(zone).strip().lower() if zone else ""
+    if z_norm == "llanura_medanosa":
+        sigma = float(SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor)
+        indeterminada = False
+        nota = None
+    elif z_norm == "piedemonte":
+        sigma = float(SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M.valor)
+        indeterminada = False
+        nota = None
+    elif z_norm == "sierra":
+        sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
+        indeterminada = False
+        nota = "orientativo, N=573"
+    else:
+        sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
+        z_norm = "indeterminada"
+        indeterminada = True
+        nota = "Zona geomorfológica indeterminada: se aplica el umbral más conservador (D-003)."
+
+    umbral = round(k * math.sqrt(2.0) * sigma, 2)
+    return {
+        "zona": z_norm,
+        "zona_indeterminada": indeterminada,
+        "sigma_nmad_m": sigma,
+        "k_confianza": k,
+        "umbral_profundidad_m": umbral,
+        "nota": nota,
+    }
 
 # --- Delimitación de Cuenca Adaptativa (Spec 032 §8 / Issue #114) ---
 SUPUESTO_CUENCA_MARGEN_INICIAL_KM = Supuesto(

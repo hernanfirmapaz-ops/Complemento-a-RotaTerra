@@ -254,6 +254,7 @@ def condition_dem(
     max_breach_depth_m: float | None = None,
     max_breach_dist_cells: int | None = None,
     vertical_accuracy_m: float | None = None,
+    terrain_zone: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[DepressionInfo]]:
     """Acondiciona el DEM según la estrategia elegida e identifica todas las depresiones cerradas.
 
@@ -283,7 +284,7 @@ def condition_dem(
     vertical_threshold_m = (
         float(vertical_accuracy_m)
         if (vertical_accuracy_m is not None and vertical_accuracy_m > 0)
-        else float(supuestos.SUPUESTO_DEPRESION_ACCURACY_NMAD_M.valor)
+        else float(supuestos.get_depression_threshold_for_zone(terrain_zone)["umbral_profundidad_m"])
     )
 
     if mode == "breach" and not is_whitebox_available():

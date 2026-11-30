@@ -127,26 +127,28 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
 
     fuente = terreno.get("source", {})
     quality = terreno.get("quality", {})
+    # Determinar zona geomorfológica del lote para umbral D-003 (σ_zona × √2 × k_confianza)
+    from geoprocessing.dem.icesat2 import classify_terrain_zone
     from geoprocessing.supuestos import (
-        SUPUESTO_DEPRESION_ACCURACY_NMAD_M,
         SUPUESTO_LE90_A_NMAD_FACTOR,
+        get_depression_threshold_for_zone,
     )
 
-    acc_cand = fuente.get("vertical_nmad_local_m")
-    if acc_cand is None:
-        acc_cand = quality.get("vertical_nmad_local_m")
+    plane_pre = fit_plane_to_field(dem, mascara)
+    slope_pre = plane_pre.get("slope_pct")
+    terrain_zone = classify_terrain_zone(slope_pct=float(slope_pre)) if slope_pre is not None else None
+    d003_info = get_depression_threshold_for_zone(terrain_zone)
 
-    if acc_cand is not None and acc_cand > 0:
-        vert_acc = float(acc_cand)
+    src_id_low = str(fuente.get("source_id") or "").lower()
+    if "copernicus" in src_id_low or "cop30" in src_id_low or not src_id_low:
+        vert_acc = float(d003_info["umbral_profundidad_m"])
     else:
-        # Si no hay NMAD local medido contra mojones IGN, convertir LE90 a NMAD bajo distribución normal (LE90 / 1.645)
-        le90_cand = fuente.get("vertical_accuracy_m")
-        if le90_cand is None:
-            le90_cand = quality.get("vertical_accuracy_m")
+        le90_cand = fuente.get("vertical_accuracy_m") or quality.get("vertical_accuracy_m")
         if le90_cand is not None and le90_cand > 0:
-            vert_acc = round(float(le90_cand) / float(SUPUESTO_LE90_A_NMAD_FACTOR.valor), 3)
+            sigma_est = float(le90_cand) / float(SUPUESTO_LE90_A_NMAD_FACTOR.valor)
+            vert_acc = round(float(d003_info["k_confianza"]) * (2.0 ** 0.5) * sigma_est, 2)
         else:
-            vert_acc = float(SUPUESTO_DEPRESION_ACCURACY_NMAD_M.valor)
+            vert_acc = float(d003_info["umbral_profundidad_m"])
 
     z_cond, sink_depth_m, dep_id_grid, depressions = condition_dem(
         dem=dem,
@@ -157,6 +159,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         burn_lines_lonlat=burn_lines,
         burn_depth_m=params.burn_depth_m,
         vertical_accuracy_m=vert_acc,
+        terrain_zone=terrain_zone,
     )
 
     from geoprocessing.dem.quality import check_depression_artifacts
@@ -165,6 +168,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         depressions=depressions,
         vertical_accuracy_m=vert_acc,
         source_name=fuente.get("source_name", "Copernicus"),
+        terrain_zone=terrain_zone,
     )
     if dep_warn:
         existing_codes = {w.get("code") for w in terreno.get("quality", {}).get("warnings", [])}
@@ -407,6 +411,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "upstream_depressions_count": len(upstream_deps),
         "upstream_depressions_storage_m3": upstream_storage_m3,
         "upstream_depressions": upstream_depressions_list,
+        "depression_threshold_d003": d003_info,
         "cuenca_vertiente": {
             "area_total_ha": catchment_res.total_area_ha,
             "area_externa_ha": catchment_res.external_area_ha,
