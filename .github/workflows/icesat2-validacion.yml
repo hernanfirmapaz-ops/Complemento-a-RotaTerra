@@ -6,7 +6,7 @@ on:
       limit:
         description: "Cantidad máxima de gránulos ATL08 v7 a descargar"
         required: false
-        default: "10"
+        default: "56"
         type: string
       bbox:
         description: "Bounding box (min_lon min_lat max_lon max_lat) — San Luis + franja de borde"
@@ -21,7 +21,7 @@ jobs:
   icesat2-validacion:
     name: Validar DEMs contra ICESat-2 ATL08 v7
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 360
     permissions:
       contents: read
       issues: write
@@ -29,7 +29,7 @@ jobs:
       EARTHDATA_USERNAME: ${{ secrets.EARTHDATA_USERNAME }}
       EARTHDATA_PASSWORD: ${{ secrets.EARTHDATA_PASSWORD }}
       BBOX: ${{ inputs.bbox || '-68.0 -37.0 -64.0 -31.0' }}
-      LIMIT: ${{ inputs.limit || '10' }}
+      LIMIT: ${{ inputs.limit || '56' }}
 
     steps:
       - name: Clonar repositorio
