@@ -11,18 +11,23 @@ Cumple con las reglas de integridad de datos (R2, R4) e Issue #23.
 
 from __future__ import annotations
 
+import calendar
 import csv
 import io
 import json
 import math
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from geoprocessing.satellite.nasa_power_imerg import determine_nrcs_amc
-from geoprocessing.supuestos import SUPUESTO_REM_DISTANCIA_MAX_KM
+from geoprocessing.supuestos import (
+    SUPUESTO_REM_DISTANCIA_MAX_KM,
+    SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT,
+    SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL,
+)
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CACHE_DIR = DATA_DIR / "cache" / "rem_sanluis"
@@ -997,17 +1002,244 @@ def load_rem_annual_maxima_station(
     return rows if rows else None
 
 
+def extract_annual_maxima_from_records(
+    records: list[dict[str, Any]],
+    max_missing_pct: float | None = None,
+) -> list[dict[str, Any]]:
+    """Extrae máximos diarios anuales de precipitación a partir de registros diarios parseados.
+
+    Descarta años calendario con porcentaje de días faltantes superior a max_missing_pct
+    (por defecto SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT = 10 %).
+    """
+    if not records:
+        return []
+
+    threshold_missing = (
+        float(max_missing_pct)
+        if max_missing_pct is not None
+        else float(SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT.valor)
+    )
+
+    by_year: dict[int, list[dict[str, Any]]] = {}
+    for r in records:
+        dt = datetime.strptime(r["date"], "%Y-%m-%d")
+        by_year.setdefault(dt.year, []).append(r)
+
+    results: list[dict[str, Any]] = []
+    for year in sorted(by_year.keys()):
+        year_recs = by_year[year]
+        days_in_year = 366 if calendar.isleap(year) else 365
+        valid_days = [r for r in year_recs if r.get("precipitation_mm") is not None]
+        missing_days = days_in_year - len(valid_days)
+        missing_pct = (missing_days / days_in_year) * 100.0
+
+        if missing_pct > threshold_missing or not valid_days:
+            continue
+
+        max_rec = max(valid_days, key=lambda x: float(x["precipitation_mm"]))
+        results.append({
+            "anio": year,
+            "fecha": max_rec["date"],
+            "precipitacion_maxima_diaria_mm": float(max_rec["precipitation_mm"]),
+            "dias_validos": len(valid_days),
+            "faltantes_pct": round(missing_pct, 1),
+        })
+
+    return results
+
+
+def extract_annual_maxima_from_csv(
+    raw_content: bytes | str,
+    max_missing_pct: float | None = None,
+) -> list[dict[str, Any]]:
+    """Extrae máximos diarios anuales directamente desde un CSV crudo REM."""
+    records = parse_rem_csv(raw_content)
+    return extract_annual_maxima_from_records(records, max_missing_pct=max_missing_pct)
+
+
+def fetch_and_cache_rem_full_daily_series(
+    station_id: int | str,
+    start_date: str = "2007-01-01",
+    end_date: str | None = None,
+    cache_dir: Path | None = None,
+    timeout_sec: int = 30,
+    force_refresh: bool = False,
+) -> tuple[Path | None, list[dict[str, Any]]]:
+    """Descarga y guarda en caché local la serie diaria completa de una estación REM.
+
+    Si ya existe en caché (rem_{id}_diaria_completa.csv o archivo histórico en data/rem_sanluis/),
+    la reutiliza sin realizar peticiones de red salvo que force_refresh=True.
+    Retorna (ruta_archivo_cache, lista_de_registros).
+    """
+    st_id = str(station_id).strip()
+    cdir = cache_dir or CACHE_DIR
+    cdir.mkdir(parents=True, exist_ok=True)
+    cache_file = cdir / f"rem_{st_id}_diaria_completa.csv"
+
+    if not force_refresh and cache_file.exists():
+        try:
+            recs = parse_rem_csv(cache_file.read_bytes())
+            if recs:
+                return cache_file, recs
+        except Exception:
+            pass
+
+    # También revisar si existe serie diaria consolidada en data/rem_sanluis/
+    if not force_refresh:
+        rem_dir = DATA_DIR / "rem_sanluis"
+        if rem_dir.exists():
+            for p in sorted(rem_dir.glob(f"rem_{st_id}_diaria_*.csv")):
+                try:
+                    recs = parse_rem_csv(p.read_bytes())
+                    if recs:
+                        return p, recs
+                except Exception:
+                    continue
+
+    e_str = end_date or date.today().isoformat()
+    s_clean = start_date.replace("-", "")
+    e_clean = e_str.replace("-", "")
+    url = f"{BASE_URL_CSV}?tipo=Mensual&estacion={st_id}&fechaDesde={s_clean}&fechahasta={e_clean}"
+
+    try:
+        req = urllib.request.Request(
+            url,
+            headers={
+                "User-Agent": "RotaTerra-Agro/1.0 (Contacto agrometeorologico)",
+                "Accept": "text/csv, application/csv",
+            },
+        )
+        with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+            content = resp.read()
+        records = parse_rem_csv(content)
+        if not records:
+            return None, []
+        cache_file.write_bytes(content)
+        return cache_file, records
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return None, []
+
+
+def compute_station_gumbel_from_daily_series(
+    station_id: int | str,
+    records: list[dict[str, Any]] | None = None,
+    raw_content: bytes | str | None = None,
+    cache_dir: Path | None = None,
+    min_years: int | None = None,
+    return_periods: list[int] | None = None,
+    fetch_missing: bool = False,
+    station_name: str | None = None,
+    distance_km: float = 0.0,
+) -> dict[str, Any] | None:
+    """Calcula máximos anuales y ajuste de Gumbel (EV1) para una estación REM.
+
+    Requiere al menos min_years años calendario completos (por defecto
+    SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL = 10). Si no alcanza el mínimo de años
+    o no hay serie disponible, retorna None.
+    """
+    min_req = int(min_years) if min_years is not None else int(SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL.valor)
+
+    if records is None and raw_content is not None:
+        records = parse_rem_csv(raw_content)
+
+    source_file: Path | None = None
+    if records is None:
+        st_id = str(station_id).strip()
+        cdir = cache_dir or CACHE_DIR
+        cache_file = cdir / f"rem_{st_id}_diaria_completa.csv"
+        if cache_file.exists():
+            source_file = cache_file
+            records = parse_rem_csv(cache_file.read_bytes())
+        else:
+            rem_dir = DATA_DIR / "rem_sanluis"
+            if rem_dir.exists():
+                for p in sorted(rem_dir.glob(f"rem_{st_id}_diaria_*.csv")):
+                    source_file = p
+                    records = parse_rem_csv(p.read_bytes())
+                    break
+        if records is None and fetch_missing:
+            source_file, records = fetch_and_cache_rem_full_daily_series(
+                station_id=station_id,
+                cache_dir=cache_dir,
+            )
+
+    if not records:
+        return None
+
+    annual_maxima = extract_annual_maxima_from_records(records)
+    if len(annual_maxima) < min_req:
+        return None
+
+    series_pp = [m["precipitacion_maxima_diaria_mm"] for m in annual_maxima]
+    milimetros = fit_gumbel_moments(series_pp, return_periods=return_periods or [2, 10, 25, 50])
+
+    if station_name is None:
+        try:
+            stations = load_rem_stations()
+            st_match = next((s for s in stations if str(s.get("id")) == str(station_id)), None)
+            station_name = st_match["name"] if st_match else f"Estación {station_id}"
+        except FileNotFoundError:
+            station_name = f"Estación {station_id}"
+
+    start_y = annual_maxima[0]["anio"]
+    end_y = annual_maxima[-1]["anio"]
+    return {
+        "station_id": int(station_id),
+        "station_name": station_name,
+        "distance_km": round(distance_km, 1),
+        "method": "Gumbel (Método de Momentos)",
+        "n_anios_completos": len(annual_maxima),
+        "periodo_anios": f"{start_y}–{end_y}",
+        "milimetros": milimetros,
+        "maximos_anuales": annual_maxima,
+        "cache_path": str(source_file) if source_file else None,
+        "source_citation": (
+            f"Red de Estaciones Meteorológicas (REM) – Universidad de La Punta. "
+            f"Ajuste Gumbel sobre {len(annual_maxima)} años completos ({start_y}–{end_y})."
+        ),
+    }
+
+
+def compute_all_stations_gumbel(
+    stations: list[dict[str, Any]] | None = None,
+    cache_dir: Path | None = None,
+    min_years: int | None = None,
+    fetch_missing: bool = False,
+) -> dict[int, dict[str, Any]]:
+    """Calcula el ajuste de Gumbel para todas las estaciones REM que posean ≥ 10 años completos."""
+    st_list = stations if stations is not None else load_rem_stations()
+    results: dict[int, dict[str, Any]] = {}
+    for st in st_list:
+        st_id = int(st["id"])
+        res = compute_station_gumbel_from_daily_series(
+            station_id=st_id,
+            cache_dir=cache_dir,
+            min_years=min_years,
+            fetch_missing=fetch_missing,
+            station_name=st.get("name"),
+        )
+        if res is not None:
+            results[st_id] = res
+    return results
+
+
 def get_rem_return_periods_for_station(
     station_id: int | str,
     distance_km: float = 0.0,
 ) -> dict[str, Any] | None:
     """Calcula las recurrencias T2..T50 para una estación REM si posee serie histórica observada.
 
+    Prioriza la tabla consolidada de máximos anuales (rem_maximos_anuales_estacion{id}.csv)
+    y luego cualquier serie diaria completa en caché con al menos 10 años completos.
     Si no se dispone de la serie histórica empírica de la estación, retorna None ("sin datos").
     """
     rows = load_rem_annual_maxima_station(station_id)
     if not rows:
-        return None
+        return compute_station_gumbel_from_daily_series(
+            station_id=station_id,
+            distance_km=distance_km,
+            fetch_missing=False,
+        )
 
     stations = load_rem_stations()
     st_match = next((s for s in stations if str(s.get("id")) == str(station_id)), None)

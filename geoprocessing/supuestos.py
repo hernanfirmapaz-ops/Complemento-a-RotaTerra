@@ -725,3 +725,12 @@ SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT = Supuesto(
     editable=True,
 )
 
+SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL = Supuesto(
+    clave="rem_min_anios_completos_gumbel",
+    valor=10,
+    unidad="años",
+    motivo="Cantidad mínima de años calendario completos (con ≤ 10 % de días faltantes) exigida para ajustar la distribución de Gumbel de máximos diarios anuales por estación REM.",
+    fuente_referencia="Decisión de diseño Issue #121 Punto 2 (29/11/2026); criterio mínimo de serie histórica, calibrable.",
+    editable=True,
+)
+
