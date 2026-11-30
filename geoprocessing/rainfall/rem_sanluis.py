@@ -15,6 +15,7 @@ import calendar
 import csv
 import io
 import json
+import logging
 import math
 import urllib.error
 import urllib.request
@@ -28,6 +29,8 @@ from geoprocessing.supuestos import (
     SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT,
     SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL,
 )
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CACHE_DIR = DATA_DIR / "cache" / "rem_sanluis"
@@ -822,8 +825,8 @@ def fetch_rem_daily_series(
     if cache_file.exists():
         try:
             return parse_rem_csv(cache_file.read_bytes())
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("No se pudo leer caché diario REM %s: %s", cache_file, exc)
 
     # Consulta HTTP
     url = f"{BASE_URL_CSV}?tipo=Mensual&estacion={station_id}&fechaDesde={s_clean}&fechahasta={e_clean}"
@@ -974,6 +977,90 @@ def get_rem_event_rainfall(
         "source_label": f"REM San Luis – {rem_st['name']} ({rem_st['distance_km']} km)",
         "quality_flag": "medicion_estacion_rem_oficial",
     }
+
+
+def merge_rem_temperatures_for_et0(
+    lon: float,
+    lat: float,
+    daily_rows: list[dict[str, Any]],
+    fallback_source_label: str,
+    records: list[dict[str, Any]] | None = None,
+    cache_dir: Path | None = None,
+) -> tuple[list[dict[str, Any]], str, dict[str, Any] | None]:
+    """Sustituye Tmax/Tmin (y Tmean) de NASA POWER por mediciones REM para ET0 Hargreaves (FAO-56 ec. 52).
+
+    Aplica únicamente cuando la estación REM más cercana está a menos de SUPUESTO_REM_DISTANCIA_MAX_KM
+    y posee registros válidos (temp_max_c >= temp_min_c). Devuelve (filas_actualizadas, fuente_et0, meta).
+    """
+    if not daily_rows:
+        return daily_rows, fallback_source_label, None
+
+    rem_st = find_nearest_rem_station(lon, lat)
+    max_km = float(SUPUESTO_REM_DISTANCIA_MAX_KM.valor)
+    if float(rem_st.get("distance_km", float("inf"))) >= max_km:
+        return daily_rows, fallback_source_label, None
+
+    if records is None:
+        dates = [str(r["date"]) for r in daily_rows if r.get("date")]
+        if not dates:
+            return daily_rows, fallback_source_label, None
+        records = fetch_rem_daily_series(
+            station_id=rem_st["id"],
+            start_date=min(dates),
+            end_date=max(dates),
+            cache_dir=cache_dir,
+        )
+
+    if not records:
+        return daily_rows, fallback_source_label, None
+
+    rem_by_date = {r["date"]: r for r in records if r.get("date")}
+    merged: list[dict[str, Any]] = []
+    days_replaced = 0
+
+    for row in daily_rows:
+        new_row = dict(row)
+        rem_rec = rem_by_date.get(str(row.get("date")))
+        if rem_rec is not None:
+            tmax = rem_rec.get("temp_max_c")
+            tmin = rem_rec.get("temp_min_c")
+            if (
+                tmax is not None
+                and tmin is not None
+                and math.isfinite(float(tmax))
+                and math.isfinite(float(tmin))
+                and float(tmax) >= float(tmin)
+            ):
+                tmean_raw = rem_rec.get("temp_mean_c")
+                tmean = (
+                    float(tmean_raw)
+                    if (tmean_raw is not None and math.isfinite(float(tmean_raw)))
+                    else (float(tmax) + float(tmin)) / 2.0
+                )
+                new_row["tmax_c"] = float(tmax)
+                new_row["tmin_c"] = float(tmin)
+                new_row["tmean_c"] = tmean
+                new_row["temp_source"] = f"REM {rem_st['name']}"
+                days_replaced += 1
+        merged.append(new_row)
+
+    if days_replaced == 0:
+        return daily_rows, fallback_source_label, None
+
+    et0_source_label = (
+        f"ET0 Hargreaves (FAO-56 ec. 52) con Tmax/Tmin REM San Luis – {rem_st['name']} "
+        f"({rem_st['distance_km']} km, {days_replaced}/{len(daily_rows)} días); "
+        f"lluvia y faltantes: {fallback_source_label}"
+    )
+    meta = {
+        "station_id": int(rem_st["id"]),
+        "station_name": rem_st["name"],
+        "distance_km": rem_st["distance_km"],
+        "days_with_rem_temp": days_replaced,
+        "total_days": len(daily_rows),
+        "formula": "Hargreaves-Samani (FAO-56, ec. 52)",
+    }
+    return merged, et0_source_label, meta
 
 
 def fit_gumbel_moments(
@@ -1140,8 +1227,8 @@ def fetch_and_cache_rem_full_daily_series(
             recs = parse_rem_csv(cache_file.read_bytes())
             if recs:
                 return cache_file, recs
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("No se pudo leer caché completo REM %s: %s", cache_file, exc)
 
     # También revisar si existe serie diaria consolidada en data/rem_sanluis/
     if not force_refresh:
@@ -1152,7 +1239,8 @@ def fetch_and_cache_rem_full_daily_series(
                     recs = parse_rem_csv(p.read_bytes())
                     if recs:
                         return p, recs
-                except Exception:
+                except Exception as exc:
+                    logger.warning("No se pudo leer archivo histórico REM %s: %s", p, exc)
                     continue
 
     e_str = end_date or date.today().isoformat()
