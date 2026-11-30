@@ -175,14 +175,14 @@ def test_requirements_con_versiones_fijas_y_separacion_dev():
 
 
 def test_maplibre_en_package_json_es_version_6():
-    """Verifica que package.json use MapLibre 6.x con versión exacta fijada sin carets (^)."""
+    """Verifica que package.json use MapLibre 6.x y Vite fijados sin carets (^)."""
     repo_root = Path(__file__).resolve().parents[2]
     pkg_json_path = repo_root / "apps" / "web" / "package.json"
     data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
     maplibre_ver = data.get("dependencies", {}).get("maplibre-gl", "")
     assert maplibre_ver == "6.19.0", f"MapLibre version {maplibre_ver} no es exactamente 6.19.0"
     vite_ver = data.get("devDependencies", {}).get("vite", "")
-    assert vite_ver == "6.4.6", f"Vite version {vite_ver} no es exactamente 6.4.6"
+    assert vite_ver == "7.3.8", f"Vite version {vite_ver} no es exactamente 7.3.8"
 
 
 def test_relieve_subido_invalido_limpia_y_rechaza_422(tmp_path, monkeypatch):
