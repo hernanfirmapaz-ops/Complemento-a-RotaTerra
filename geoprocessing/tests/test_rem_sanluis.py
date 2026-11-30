@@ -336,3 +336,17 @@ def test_parsear_catalogo_rem_offline():
     assert stations[0]["download_date"] == "2026-11-29"
 
 
+def test_load_rem_stations_sin_catalogo_lanza_error_claro(tmp_path, monkeypatch):
+    """Sin catálogo en data/rem_sanluis/rem_estaciones.json, producción no debe caer al fixture y debe lanzar error claro."""
+    import pytest
+
+    from geoprocessing.rainfall import rem_sanluis
+
+    missing_file = tmp_path / "no_existe_rem_estaciones.json"
+    monkeypatch.setattr(rem_sanluis, "REM_STATIONS_FILE", missing_file)
+
+    with pytest.raises(FileNotFoundError, match="catálogo oficial de estaciones REM"):
+        rem_sanluis.load_rem_stations()
+
+
+

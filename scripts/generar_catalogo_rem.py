@@ -128,13 +128,6 @@ def main() -> None:
         json.dump(stations, f, indent=2, ensure_ascii=False)
     print(f"Catálogo guardado en: {out_path}")
 
-    # Guardar también en la ruta alternativa data/rem_estaciones.json si difiere
-    alt_out = out_path.parent.parent / "rem_estaciones.json"
-    if alt_out != out_path:
-        with open(alt_out, "w", encoding="utf-8") as f:
-            json.dump(stations, f, indent=2, ensure_ascii=False)
-        print(f"Catálogo guardado en: {alt_out}")
-
     if args.fixture:
         fixture_path = Path(args.fixture)
         fixture_path.parent.mkdir(parents=True, exist_ok=True)

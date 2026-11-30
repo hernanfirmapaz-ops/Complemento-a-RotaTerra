@@ -27,14 +27,6 @@ from geoprocessing.supuestos import SUPUESTO_REM_DISTANCIA_MAX_KM
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CACHE_DIR = DATA_DIR / "cache" / "rem_sanluis"
 REM_STATIONS_FILE = DATA_DIR / "rem_sanluis" / "rem_estaciones.json"
-REM_STATIONS_ALT_FILE = DATA_DIR / "rem_estaciones.json"
-REM_STATIONS_FIXTURE_FILE = (
-    Path(__file__).resolve().parent.parent
-    / "tests"
-    / "fixtures"
-    / "rainfall"
-    / "rem_estaciones_fixture.json"
-)
 
 BASE_URL_CSV = "https://clima.sanluis.gob.ar/ObtenerCsv.aspx"
 
@@ -655,22 +647,29 @@ def haversine_distance_km(lon1: float, lat1: float, lon2: float, lat2: float) ->
     return 6371.0 * c
 
 
-def load_rem_stations() -> list[dict[str, Any]]:
-    """Carga el catálogo completo oficial de estaciones REM (59 estaciones).
+def load_rem_stations(stations_file: Path | str | None = None) -> list[dict[str, Any]]:
+    """Carga el catálogo completo oficial de estaciones REM desde data/rem_sanluis/rem_estaciones.json.
 
-    Prioriza data/rem_sanluis/rem_estaciones.json, data/rem_estaciones.json y el fixture de tests,
-    recurriendo al catálogo maestro verificado incorporado si los archivos no estuviesen presentes.
+    No recurre a fixtures de tests ni a listas de respaldo silenciosas en producción:
+    si el archivo de catálogo no existe o está vacío/corrupto, lanza un error explícito.
     """
-    for p in (REM_STATIONS_FILE, REM_STATIONS_ALT_FILE, REM_STATIONS_FIXTURE_FILE):
-        if p.exists():
-            try:
-                with open(p, encoding="utf-8") as f:
-                    data = json.load(f)
-                    if isinstance(data, list) and len(data) > 0:
-                        return data
-            except Exception:
-                continue
-    return REM_STATIONS
+    target_path = Path(stations_file) if stations_file is not None else REM_STATIONS_FILE
+    if not target_path.exists():
+        raise FileNotFoundError(
+            f"No se encontró el catálogo oficial de estaciones REM en '{target_path}'. "
+            "Ejecutá 'python scripts/generar_catalogo_rem.py' para generarlo."
+        )
+
+    try:
+        with open(target_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except Exception as exc:
+        raise ValueError(f"Error al leer el catálogo de estaciones REM en '{target_path}': {exc}") from exc
+
+    if not isinstance(data, list) or len(data) == 0:
+        raise ValueError(f"El catálogo de estaciones REM en '{target_path}' está vacío o no es una lista válida.")
+
+    return data
 
 
 def find_nearest_rem_station(lon: float, lat: float) -> dict[str, Any]:
