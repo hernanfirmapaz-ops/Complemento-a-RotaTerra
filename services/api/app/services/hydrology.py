@@ -103,6 +103,72 @@ def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> 
         return None
 
 
+def _compute_depression_threshold_for_source(
+    dem: Dem,
+    mascara: np.ndarray,
+    fuente: dict[str, Any],
+    quality: dict[str, Any],
+) -> tuple[str | None, dict[str, Any], float, bool]:
+    """Calcula el umbral de profundidad de depresiones según prioridad local/D-003/LE90 y detecta fuente desconocida."""
+    from geoprocessing.dem.icesat2 import classify_terrain_zone
+    from geoprocessing.supuestos import (
+        SUPUESTO_LE90_A_NMAD_FACTOR,
+        get_depression_threshold_for_zone,
+    )
+
+    plane_pre = fit_plane_to_field(dem, mascara)
+    slope_pre = plane_pre.get("slope_pct")
+    terrain_zone = classify_terrain_zone(slope_pct=float(slope_pre)) if slope_pre is not None else None
+    d003_info = get_depression_threshold_for_zone(terrain_zone)
+    k_conf = float(d003_info["k_confianza"])
+
+    src_id_low = str(fuente.get("source_id") or "").strip().lower()
+    nmad_local = fuente.get("vertical_nmad_local_m")
+    if nmad_local is None:
+        nmad_local = quality.get("vertical_nmad_local_m")
+    le90_cand = fuente.get("vertical_accuracy_m")
+    if le90_cand is None:
+        le90_cand = quality.get("vertical_accuracy_m")
+
+    fuente_desconocida = False
+    if nmad_local is not None and float(nmad_local) > 0:
+        # Prioridad 1: error medido localmente (relieve propio RTK / drone)
+        vert_acc = round(k_conf * (2.0 ** 0.5) * float(nmad_local), 2)
+        d003_info["fuente_umbral"] = "vertical_nmad_local_m"
+        d003_info["umbral_aplicado_m"] = vert_acc
+    elif "copernicus" in src_id_low or "cop30" in src_id_low:
+        # Prioridad 2: Copernicus GLO-30 -> sigma por zona (D-003)
+        vert_acc = float(d003_info["umbral_profundidad_m"])
+        d003_info["fuente_umbral"] = "copernicus_sigma_zona_d003"
+        d003_info["umbral_aplicado_m"] = vert_acc
+    elif not src_id_low:
+        # Prioridad 4: fuente desconocida (no asumir Copernicus)
+        fuente_desconocida = True
+        if le90_cand is not None and float(le90_cand) > 0:
+            sigma_est = float(le90_cand) / float(SUPUESTO_LE90_A_NMAD_FACTOR.valor)
+            vert_acc = round(k_conf * (2.0 ** 0.5) * sigma_est, 2)
+            d003_info["fuente_umbral"] = "le90_fuente_desconocida"
+        else:
+            conservador_info = get_depression_threshold_for_zone(None)
+            vert_acc = float(conservador_info["umbral_profundidad_m"])
+            d003_info["fuente_umbral"] = "conservador_fuente_desconocida"
+        d003_info["fuente_dem_desconocida"] = True
+        d003_info["umbral_aplicado_m"] = vert_acc
+    else:
+        # Prioridad 3: otra fuente conocida -> LE90/1,645 si existe, si no umbral conservador D-003
+        if le90_cand is not None and float(le90_cand) > 0:
+            sigma_est = float(le90_cand) / float(SUPUESTO_LE90_A_NMAD_FACTOR.valor)
+            vert_acc = round(k_conf * (2.0 ** 0.5) * sigma_est, 2)
+            d003_info["fuente_umbral"] = "le90_otra_fuente"
+        else:
+            conservador_info = get_depression_threshold_for_zone(None)
+            vert_acc = float(conservador_info["umbral_profundidad_m"])
+            d003_info["fuente_umbral"] = "conservador_sin_le90"
+        d003_info["umbral_aplicado_m"] = vert_acc
+
+    return terrain_zone, d003_info, vert_acc, fuente_desconocida
+
+
 def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     field = store.load_field(field_id)
     terreno = store.load_terrain(field_id)
@@ -127,28 +193,12 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
 
     fuente = terreno.get("source", {})
     quality = terreno.get("quality", {})
-    # Determinar zona geomorfológica del lote para umbral D-003 (σ_zona × √2 × k_confianza)
-    from geoprocessing.dem.icesat2 import classify_terrain_zone
-    from geoprocessing.supuestos import (
-        SUPUESTO_LE90_A_NMAD_FACTOR,
-        get_depression_threshold_for_zone,
+    terrain_zone, d003_info, vert_acc, fuente_desconocida = _compute_depression_threshold_for_source(
+        dem=dem,
+        mascara=mascara,
+        fuente=fuente,
+        quality=quality,
     )
-
-    plane_pre = fit_plane_to_field(dem, mascara)
-    slope_pre = plane_pre.get("slope_pct")
-    terrain_zone = classify_terrain_zone(slope_pct=float(slope_pre)) if slope_pre is not None else None
-    d003_info = get_depression_threshold_for_zone(terrain_zone)
-
-    src_id_low = str(fuente.get("source_id") or "").lower()
-    if "copernicus" in src_id_low or "cop30" in src_id_low or not src_id_low:
-        vert_acc = float(d003_info["umbral_profundidad_m"])
-    else:
-        le90_cand = fuente.get("vertical_accuracy_m") or quality.get("vertical_accuracy_m")
-        if le90_cand is not None and le90_cand > 0:
-            sigma_est = float(le90_cand) / float(SUPUESTO_LE90_A_NMAD_FACTOR.valor)
-            vert_acc = round(float(d003_info["k_confianza"]) * (2.0 ** 0.5) * sigma_est, 2)
-        else:
-            vert_acc = float(d003_info["umbral_profundidad_m"])
 
     z_cond, sink_depth_m, dep_id_grid, depressions = condition_dem(
         dem=dem,
@@ -167,7 +217,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     dep_warn = check_depression_artifacts(
         depressions=depressions,
         vertical_accuracy_m=vert_acc,
-        source_name=fuente.get("source_name", "Copernicus"),
+        source_name=fuente.get("source_name") or ("fuente_dem_desconocida" if fuente_desconocida else "Copernicus"),
         terrain_zone=terrain_zone,
     )
     if dep_warn:
@@ -412,6 +462,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "upstream_depressions_storage_m3": upstream_storage_m3,
         "upstream_depressions": upstream_depressions_list,
         "depression_threshold_d003": d003_info,
+        "fuente_dem_desconocida": fuente_desconocida,
         "cuenca_vertiente": {
             "area_total_ha": catchment_res.total_area_ha,
             "area_externa_ha": catchment_res.external_area_ha,
