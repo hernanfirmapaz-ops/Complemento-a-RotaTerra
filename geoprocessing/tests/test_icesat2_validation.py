@@ -452,6 +452,90 @@ def test_sample_dem_bilinear_many_sin_runtime_warning(tmp_path):
         assert not any("Mean of empty slice" in str(w.message) for w in rec)
 
 
+def test_gem15_recorte_desplazado_y_utm_sin_error_0x0(tmp_path):
+    """Un ráster UTM desplazado o fuera del bbox WGS84 devuelve False sin intentar crear dataset 0x0."""
+    import sys
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from validar_icesat2_regional import crop_raster_to_wgs84_bbox
+
+    # Ráster sintético en EPSG:32720 (San Luis zona 20S: x~250000, y~6310000)
+    src_utm = tmp_path / "gem15_utm.tif"
+    data = np.full((20, 20), 750.0, dtype=np.float32)
+    with rasterio.open(
+        src_utm,
+        "w",
+        driver="GTiff",
+        height=20,
+        width=20,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32720",
+        transform=from_origin(250000.0, 6320000.0, 30.0, 30.0),
+    ) as dst:
+        dst.write(data, 1)
+
+    # 1. Bbox desplazado sin intersección -> False sin error
+    out_empty = tmp_path / "no_intersecta.tif"
+    assert crop_raster_to_wgs84_bbox(src_utm, -64.5, -35.5, -64.4, -35.4, out_empty) is False
+    assert not out_empty.exists()
+
+    # 2. Bbox WGS84 que sí intersecta el UTM -> recorte válido > 0x0
+    out_ok = tmp_path / "si_intersecta.tif"
+    assert crop_raster_to_wgs84_bbox(src_utm, -65.70, -33.25, -65.65, -33.20, out_ok) is True
+    assert out_ok.exists()
+
+
+def test_nasadem_descomprime_zip_hgt(tmp_path):
+    """Extrae archivos .hgt desde .zip de NASADEM para su lectura."""
+    import sys
+    import zipfile
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from validar_icesat2_regional import _extract_rasters_from_nasadem_files
+
+    zip_path = tmp_path / "NASADEM_HGT_s34w066.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("s34w066.hgt", b"\x00" * 16)
+
+    rasters = _extract_rasters_from_nasadem_files([zip_path], tmp_path / "unzipped")
+    assert len(rasters) == 1
+    assert rasters[0].name == "s34w066.hgt"
+    assert rasters[0].exists()
+
+
+def test_search_granules_by_year_cubre_2019_a_2025(monkeypatch):
+    """La búsqueda año por año reúne gránulos de 2019 a 2025 antes de balancear."""
+    import sys
+    from types import SimpleNamespace
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from descargar_icesat2_atl08 import search_granules_by_year, select_balanced_granules
+
+    def _mock_search_data(short_name, version, bounding_box, temporal, count):
+        yr = temporal[0][:4]
+        return [{"meta": {"native-id": f"ATL08_{yr}0115000000_00000000_007_01.h5"}}]
+
+    monkeypatch.setitem(sys.modules, "earthaccess", SimpleNamespace(search_data=_mock_search_data))
+    all_g = search_granules_by_year([-68.0, -37.0, -64.0, -31.0])
+    assert len(all_g) == 7
+    sel, by_year = select_balanced_granules(all_g, limit=7)
+    assert len(sel) == 7
+    assert sorted(by_year.keys()) == ["2019", "2020", "2021", "2022", "2023", "2024", "2025"]
+
+
 def test_classify_terrain_zone():
     """Verifica la estratificación morfológica de San Luis."""
     assert classify_terrain_zone(slope_pct=0.8, elevation_m=500.0) == "llanura_medanosa"

@@ -127,14 +127,26 @@ def _export_filtered_segments(segments: list[ATL08Segment], out_dir: Path) -> tu
 
 
 def _merge_geotiffs(tif_paths: list[Path], out_tif: Path) -> Path:
-    """Combina múltiples GeoTIFFs en un único mosaico para validación regional."""
+    """Combina múltiples GeoTIFFs (incluso de distinta zona UTM/CRS) en un único mosaico."""
     import rasterio
     from rasterio.merge import merge
+    from rasterio.vrt import WarpedVRT
 
-    datasets = [rasterio.open(p) for p in tif_paths]
+    raw_datasets = [rasterio.open(p) for p in tif_paths]
+    vrts: list[Any] = []
     try:
-        mosaic, out_trans = merge(datasets)
-        out_meta = datasets[0].meta.copy()
+        target_crs = raw_datasets[0].crs
+        to_merge = []
+        for ds in raw_datasets:
+            if ds.crs != target_crs:
+                vrt = WarpedVRT(ds, crs=target_crs)
+                vrts.append(vrt)
+                to_merge.append(vrt)
+            else:
+                to_merge.append(ds)
+
+        mosaic, out_trans = merge(to_merge)
+        out_meta = raw_datasets[0].meta.copy()
         out_meta.update({
             "driver": "GTiff",
             "height": mosaic.shape[1],
@@ -145,7 +157,9 @@ def _merge_geotiffs(tif_paths: list[Path], out_tif: Path) -> Path:
         with rasterio.open(out_tif, "w", **out_meta) as dst:
             dst.write(mosaic)
     finally:
-        for ds in datasets:
+        for v in vrts:
+            v.close()
+        for ds in raw_datasets:
             ds.close()
     return out_tif
 
@@ -197,6 +211,64 @@ def _gem15_tile_url(lat: float, lon: float) -> str:
     return f"https://storage.googleapis.com/climate-and-sustainability/gem-15/{p_lat}_{p_lon}/{tile_folder}/dtm/zall/mosaic.tif"
 
 
+def crop_raster_to_wgs84_bbox(
+    src_uri: str | Path,
+    min_lon: float,
+    min_lat: float,
+    max_lon: float,
+    max_lat: float,
+    dest_path: Path,
+) -> bool:
+    """Recorta un ráster en cualquier CRS al bbox WGS84 dado sin producir datasets 0x0.
+
+    Transforma el bbox WGS84 al CRS nativo del ráster, intersecta con src.bounds,
+    recorta la ventana a los límites válidos de la imagen y retorna False si queda vacía.
+    """
+    import rasterio
+    from rasterio.warp import transform_bounds
+    from rasterio.windows import Window, from_bounds
+
+    with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="2"):
+        with rasterio.open(str(src_uri)) as src:
+            if src.crs and str(src.crs).upper() != "EPSG:4326":
+                tx_l, tx_b, tx_r, tx_t = transform_bounds("EPSG:4326", src.crs, min_lon, min_lat, max_lon, max_lat)
+            else:
+                tx_l, tx_b, tx_r, tx_t = min_lon, min_lat, max_lon, max_lat
+
+            b_left = max(tx_l, src.bounds.left)
+            b_bottom = max(tx_b, src.bounds.bottom)
+            b_right = min(tx_r, src.bounds.right)
+            b_top = min(tx_t, src.bounds.top)
+            if b_left >= b_right or b_bottom >= b_top:
+                return False
+
+            win = from_bounds(b_left, b_bottom, b_right, b_top, src.transform).round_offsets().round_lengths()
+            full_win = Window(0, 0, src.width, src.height)
+            try:
+                win = win.intersection(full_win)
+            except Exception:
+                return False
+
+            if win.width < 1 or win.height < 1:
+                return False
+
+            data = src.read(1, window=win)
+            if data.size == 0 or data.shape[0] < 1 or data.shape[1] < 1:
+                return False
+
+            out_meta = src.meta.copy()
+            out_meta.update({
+                "driver": "GTiff",
+                "height": data.shape[0],
+                "width": data.shape[1],
+                "transform": src.window_transform(win),
+            })
+            dest_path.parent.mkdir(parents=True, exist_ok=True)
+            with rasterio.open(dest_path, "w", **out_meta) as dst:
+                dst.write(data, 1)
+    return True
+
+
 def _prepare_gem15_dem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[Path | None, str]:
     """Descarga ventanas de las teselas COG públicas de Google GEM-15 DTM sin requerir GEE."""
     if not segments:
@@ -205,9 +277,6 @@ def _prepare_gem15_dem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[P
         return None, "sin datos (red deshabilitada)"
 
     import math
-
-    import rasterio
-    from rasterio.windows import from_bounds
 
     # Agrupar segmentos por tesela 1°x1° para descargar solo la ventana mínima necesaria
     by_tile: dict[tuple[int, int], list[ATL08Segment]] = {}
@@ -228,34 +297,46 @@ def _prepare_gem15_dem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[P
             pad = 0.01
             min_lon, max_lon = max(lon_f, min(lons) - pad), min(lon_f + 1.0, max(lons) + pad)
             min_lat, max_lat = max(lat_f, min(lats) - pad), min(lat_f + 1.0, max(lats) + pad)
-            with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="2"):
-                with rasterio.open(f"/vsicurl/{url}") as src:
-                    win = from_bounds(min_lon, min_lat, max_lon, max_lat, src.transform).round_offsets().round_lengths()
-                    data = src.read(1, window=win)
-                    out_meta = src.meta.copy()
-                    out_meta.update({
-                        "driver": "GTiff",
-                        "height": data.shape[0],
-                        "width": data.shape[1],
-                        "transform": src.window_transform(win),
-                    })
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    with rasterio.open(dest, "w", **out_meta) as dst:
-                        dst.write(data, 1)
-            downloaded.append(dest)
+            ok = crop_raster_to_wgs84_bbox(f"/vsicurl/{url}", min_lon, min_lat, max_lon, max_lat, dest)
+            if ok and dest.exists():
+                downloaded.append(dest)
         except Exception as exc:
             last_err = str(exc).splitlines()[0][:120]
             continue
 
     if not downloaded:
-        return None, f"sin datos ({last_err or 'teselas GEM-15 no accesibles'})"
+        return None, f"sin datos ({last_err or 'teselas GEM-15 sin intersección válida'})"
     if len(downloaded) == 1:
         return downloaded[0], "ok"
     return _merge_geotiffs(downloaded, cache_dir / "gem15_mosaic.tif"), "ok"
 
 
+def _extract_rasters_from_nasadem_files(files: list[str | Path], unzip_dir: Path) -> list[Path]:
+    """Extrae archivos .hgt / .tif desde descargas directas o comprimidos .zip de NASADEM."""
+    import zipfile
+
+    unzip_dir.mkdir(parents=True, exist_ok=True)
+    rasters: list[Path] = []
+    for f in files:
+        p = Path(f)
+        suf = p.suffix.lower()
+        if suf in (".tif", ".hgt") and p.exists():
+            rasters.append(p)
+        elif suf == ".zip" and p.exists():
+            with zipfile.ZipFile(p, "r") as zf:
+                for member in zf.namelist():
+                    m_low = member.lower()
+                    if m_low.endswith(".hgt") or m_low.endswith(".tif"):
+                        out_name = Path(member).name
+                        target = unzip_dir / out_name
+                        if not target.exists():
+                            target.write_bytes(zf.read(member))
+                        rasters.append(target)
+    return rasters
+
+
 def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[Path | None, str]:
-    """Descarga NASADEM vía OpenTopography o NASA Earthdata (con login explícito y sin traceback)."""
+    """Descarga NASADEM vía OpenTopography o NASA Earthdata (descomprimiendo .zip -> .hgt)."""
     if not segments:
         return None, "sin datos (sin segmentos)"
     lons = [s.longitude for s in segments]
@@ -286,11 +367,11 @@ def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[Pat
         nasa_dir = cache_dir / "nasadem_hgt"
         nasa_dir.mkdir(parents=True, exist_ok=True)
         files = earthaccess.download(granules, local_path=str(nasa_dir))
-        tifs = [Path(f) for f in files if Path(f).suffix.lower() in (".tif", ".hgt")]
-        if len(tifs) == 1:
-            return tifs[0], "ok"
-        if len(tifs) > 1:
-            return _merge_geotiffs(tifs, cache_dir / "nasadem_mosaic.tif"), "ok"
+        rasters = _extract_rasters_from_nasadem_files(files, nasa_dir / "unzipped")
+        if len(rasters) == 1:
+            return rasters[0], "ok"
+        if len(rasters) > 1:
+            return _merge_geotiffs(rasters, cache_dir / "nasadem_mosaic.tif"), "ok"
         return None, "sin datos (sin archivos raster en descarga)"
     except Exception as exc:
         motivo = str(exc).splitlines()[0][:120] or exc.__class__.__name__
@@ -330,7 +411,13 @@ def build_markdown_report(
     if temporal_info:
         if temporal_info.get("rango_fechas"):
             lines.append(f"- **Rango de fechas de adquisición**: {temporal_info['rango_fechas']}")
-        if temporal_info.get("segmentos_por_anio"):
+        if temporal_info.get("segmentos_por_anio_estacion"):
+            resumen_ae = "; ".join(
+                f"{yr}: (" + ", ".join(f"{est}={cnt}" for est, cnt in sorted(ests.items())) + ")"
+                for yr, ests in sorted(temporal_info["segmentos_por_anio_estacion"].items())
+            )
+            lines.append(f"- **Distribución real por año y estación**: {resumen_ae}")
+        elif temporal_info.get("segmentos_por_anio"):
             resumen_anios = ", ".join(f"{k}: {v}" for k, v in sorted(temporal_info["segmentos_por_anio"].items()))
             lines.append(f"- **Distribución por año**: {resumen_anios}")
     if sampling_info and sampling_info.get("aplicado"):
@@ -408,13 +495,11 @@ def build_markdown_report(
             ("vegetacion", "Con vegetación"),
         ):
             st = res.get("estratificacion_cobertura", {}).get(c_key)
-            if st:
+            if st and st.get("count", 0) > 0:
                 lines.append(
                     f"| {c_label} | {st['count']} | {_fmt(st['mediana'])} | "
                     f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} | {_fmt(st.get('p95_abs_m'))} |"
                 )
-            else:
-                lines.append(f"| {c_label} | 0 | — | — | — | — | — |")
         lines.append("")
 
     return "\n".join(lines)
@@ -486,16 +571,30 @@ def run_validation(
     else:
         results_by_source["nasadem"] = {"status": nasa_status}
 
-    # Resumen temporal de segmentos evaluados
+    # Resumen temporal de segmentos evaluados por año y estación
     dates = sorted({s.acquisition_date for s in eval_segments if s.acquisition_date})
     by_year: dict[str, int] = {}
+    by_year_season: dict[str, dict[str, int]] = {}
     for s in eval_segments:
-        if s.acquisition_date and len(s.acquisition_date) >= 4:
+        if s.acquisition_date and len(s.acquisition_date) >= 7:
             y = s.acquisition_date[:4]
             by_year[y] = by_year.get(y, 0) + 1
+            try:
+                mo = int(s.acquisition_date[5:7])
+                est = (
+                    "verano" if mo in (12, 1, 2)
+                    else "otono" if mo in (3, 4, 5)
+                    else "invierno" if mo in (6, 7, 8)
+                    else "primavera"
+                )
+            except ValueError:
+                est = "desconocida"
+            by_year_season.setdefault(y, {})
+            by_year_season[y][est] = by_year_season[y].get(est, 0) + 1
     temporal_info = {
         "rango_fechas": f"{dates[0]} a {dates[-1]}" if dates else None,
         "segmentos_por_anio": by_year,
+        "segmentos_por_anio_estacion": by_year_season,
     }
 
     report_md = build_markdown_report(

@@ -552,7 +552,7 @@ def compute_channel_velocity_and_shear_stress(
 
 def assess_new_river_piping_risk(
     max_shear_stress_n_m2: float,
-    max_area_aporte_ha: float,
+    max_area_aporte_ha: float | None,
     water_table_depth_m: float | None = None,
     is_loess_piedemonte: bool = False,
     critical_shear_n_m2: float | None = None,
@@ -573,8 +573,21 @@ def assess_new_river_piping_risk(
         else float(SUPUESTO_PIPING_PROFUNDIDAD_NAPA_MAX_M.valor)
     )
     area_crit = float(SUPUESTO_CAUCE_AREA_APORTE_MIN_HA.valor)
-
     tau = float(max_shear_stress_n_m2)
+
+    if max_area_aporte_ha is None or not math.isfinite(float(max_area_aporte_ha)):
+        return {
+            "nivel": "sin_dato",
+            "motivo": "Sin dato de área de aporte acumulada para evaluar concentración de flujo.",
+            "aviso": None,
+            "tension_corte_max_n_m2": round(tau, 2),
+            "umbral_tension_corte_n_m2": tau_crit,
+            "area_aporte_max_ha": None,
+            "napa_freatica_m": round(float(water_table_depth_m), 2) if water_table_depth_m is not None else None,
+            "umbral_napa_m": napa_crit,
+            "referencia_cientifica": "Contreras, Santoni & Jobbágy (2013), Ecohydrology 6(5): 794–805. DOI: 10.1002/eco.1302",
+        }
+
     area = float(max_area_aporte_ha)
     high_shear = tau >= tau_crit
     concentrated_flow = area >= area_crit
