@@ -263,6 +263,43 @@ def test_validar_icesat2_regional_script_offline(tmp_path):
     assert "Descartados por campos faltantes" in md
 
 
+def test_segmento_en_menos_31_018_y_fuera_recorte_geoidal_no_corta(monkeypatch):
+    """Un segmento en -31,01807 funciona con el margen de 0,5° y cualquier punto fuera del geoide se descarta sin error."""
+    # 1. Con las grillas ampliadas (-68.5..-63.5, -37.5..-30.5), (-65.16246, -31.01807) convierte sin error
+    h_egm08 = convert_ellipsoidal_to_orthometric(-65.16246, -31.01807, 750.0, target_geoid="EGM2008")
+    h_egm96 = convert_ellipsoidal_to_orthometric(-65.16246, -31.01807, 750.0, target_geoid="EGM96")
+    assert 700.0 < h_egm08 < 740.0
+    assert 700.0 < h_egm96 < 740.0
+
+    # 2. Si un segmento en -31.01807 (o fuera de grilla) cae fuera del recorte geoidal, se descarta y se cuenta
+    segs = [
+        ATL08Segment("oob_31", -31.01807, -65.16246, 750.0, h_te_uncertainty_m=0.2, cloud_flag_atm=0, night_flag=1),
+        ATL08Segment("ok_in", -33.30, -65.698, 780.0, h_te_uncertainty_m=0.2, cloud_flag_atm=0, night_flag=1),
+    ]
+
+    from geoprocessing.dem import icesat2 as icesat2_mod
+
+    orig_conv = convert_ellipsoidal_to_orthometric
+
+    def _conv_simulado(lon, lat, h_ellips, target_geoid="EGM2008"):
+        if lat > -31.1:
+            raise ValueError(f"Coordenadas ({lon}, {lat}) fuera del recorte geoidal")
+        return orig_conv(lon, lat, h_ellips, target_geoid=target_geoid)
+
+    monkeypatch.setattr(icesat2_mod, "convert_ellipsoidal_to_orthometric", _conv_simulado)
+    # Simular que sample_dem_bilinear cubre también -31.01807 para ejercitar la captura en conversión geoidal
+    monkeypatch.setattr(icesat2_mod, "sample_dem_bilinear", lambda path, lon, lat: 756.0)
+
+    rep = validate_regional_dem_icesat2(
+        dem_path=PARCELA_205_DEM,
+        segments=segs,
+        source_dem="copernicus_glo30",
+    )
+    assert rep["status"] == "ok"
+    assert rep["n_segmentos"] == 1
+    assert rep["segmentos_fuera_recorte_geoidal"] == 1
+
+
 def test_classify_terrain_zone():
     """Verifica la estratificación morfológica de San Luis."""
     assert classify_terrain_zone(slope_pct=0.8, elevation_m=500.0) == "llanura_medanosa"
