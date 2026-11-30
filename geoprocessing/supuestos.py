@@ -385,6 +385,62 @@ SUPUESTO_DEM_RASTER_REFERENCIA_PATH = Supuesto(
     editable=True,
 )
 
+# --- ICESat-2 ATL08 y Conversión Geodésica de Datum Vertical (Issue #20 / Spec 012 / Refs #125) ---
+SUPUESTO_ATL08_MAX_INCERTIDUMBRE_TERRENO_M = Supuesto(
+    clave="atl08_max_incertidumbre_terreno_m",
+    valor=15.0,
+    unidad="m",
+    motivo="Umbral máximo de incertidumbre estimada de la altura del terreno (h_te_uncertainty) para descartar segmentos fotónicos degradados por dispersión atmosférica o baja densidad de retornos.",
+    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al.; sección y ecuación sin verificar); umbral calibrable.",
+    editable=True,
+)
+
+SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M = Supuesto(
+    clave="atl08_max_canopy_suelo_desnudo_m",
+    valor=0.5,
+    unidad="m",
+    motivo="Altura de canopeo percentil 98 (h_canopy) máxima para clasificar un segmento como suelo desnudo o pastura rasa. Segmentos con h_canopy > 0.5 m se clasifican como vegetación/canopeo para evaluar el sesgo de penetración de DSMs.",
+    fuente_referencia="ICESat-2 ATL08 ATBD (Neuenschwander et al.; sección sin verificar); umbral calibrable.",
+    editable=True,
+)
+
+SUPUESTO_ATL08_BUFFER_LOTE_M = Supuesto(
+    clave="atl08_buffer_lote_m",
+    valor=1000.0,
+    unidad="m",
+    motivo="Franja de búsqueda de segmentos ATL08 alrededor del polígono del lote (lote ± 1 km) para validación altimétrica local.",
+    fuente_referencia="Decisión de diseño Issue #20 (Claude / Hernán 29/11/2026).",
+    editable=True,
+)
+
+SUPUESTO_ATL08_MIN_SEGMENTOS_LOTE = Supuesto(
+    clave="atl08_min_segmentos_lote",
+    valor=10,
+    unidad="segmentos",
+    motivo="Cantidad mínima de segmentos ATL08 en la vecindad del lote para otorgar calidad confiable a la validación altimétrica. Con menos de 10 segmentos se etiqueta como calidad 'dudosa'.",
+    fuente_referencia="Decisión de diseño Issue #20 (Claude / Hernán 29/11/2026).",
+    editable=False,
+)
+
+SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M = Supuesto(
+    clave="relieve_lomas_medanosas_max_m",
+    valor=1.5,
+    unidad="m",
+    motivo="Altura relativa máxima de las lomas medanosas eólicas típicas en la planicie medanosa del sur y centro de San Luis. Sirve como referencia morfológica de contraste frente al RMSE del sensor.",
+    fuente_referencia="SEGEMAR Boletín 348, Hoja Geológica 3366-IV Villa Mercedes (Costa et al. 2005, pág. 74).",
+    editable=False,
+)
+
+SUPUESTO_ICESAT2_GRILLA_GEOIDE_DIR = Supuesto(
+    clave="icesat2_grilla_geoide_dir",
+    valor="data/geoid",
+    unidad="ruta",
+    motivo="Directorio con recortes geoidales binarios .gtx en el repositorio para conversiones geodésicas reales elipsoide-geoide 100% offline.",
+    fuente_referencia="Requerimiento geodésico Issue #20 (conversión elipsoide a geoide obligatoria).",
+    editable=True,
+)
+
+
 # --- Suavizado de Relieve y Pendiente Filtrada para Hidrología (Spec 014 / Auditoría Relieve) ---
 SUPUESTO_SLOPE_SMOOTHING_WHITEBOX_FILTER = Supuesto(
     clave="slope_smoothing_whitebox_filter",
