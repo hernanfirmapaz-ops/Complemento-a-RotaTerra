@@ -53,6 +53,13 @@ def test_assess_new_river_piping_risk():
     assert bajo["nivel"] == "bajo"
     assert bajo["aviso"] is None
 
+    sin_dato = assess_new_river_piping_risk(
+        max_shear_stress_n_m2=4.5,
+        max_area_aporte_ha=None,
+    )
+    assert sin_dato["nivel"] == "sin_dato"
+    assert sin_dato["area_aporte_max_ha"] is None
+
 
 def test_evaluate_return_period_amc_scenarios_amc_ii_vs_iii():
     """Verifica T2..T50 con AMC II y AMC III obligatorio (escorrentía AMC III > AMC II)."""

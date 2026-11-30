@@ -162,6 +162,37 @@ def select_balanced_granules(
     return selected, dict(sorted(counts_by_year.items()))
 
 
+def search_granules_by_year(
+    bbox: list[float],
+    version: str = "007",
+    years: tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025),
+    per_year_count: int = 40,
+) -> list[Any]:
+    """Consulta gránulos ATL08 año por año (2019..2025) para evitar el sesgo de CMR hacia los más antiguos."""
+    import earthaccess
+
+    all_granules: list[Any] = []
+    seen_ids: set[str] = set()
+    for yr in years:
+        try:
+            batch = earthaccess.search_data(
+                short_name="ATL08",
+                version=version,
+                bounding_box=tuple(bbox),
+                temporal=(f"{yr}-01-01", f"{yr}-12-31"),
+                count=per_year_count,
+            )
+        except Exception:
+            continue
+        for g in batch:
+            meta = g.get("meta", {}) if isinstance(g, dict) else getattr(g, "meta", {}) or {}
+            gid = str(meta.get("native-id") or id(g))
+            if gid not in seen_ids:
+                seen_ids.add(gid)
+                all_granules.append(g)
+    return all_granules
+
+
 def _extract_segments_from_h5(
     h5_path: Path,
     bbox: list[float],
@@ -324,14 +355,26 @@ def descargar_y_extraer_segmentos(
     if not getattr(auth, "authenticated", False):
         raise RuntimeError("No se pudo autenticar con NASA Earthdata mediante variables de entorno.")
 
-    granules = earthaccess.search_data(
-        short_name="ATL08",
+    granules = search_granules_by_year(
+        bbox=bbox,
         version=version,
-        bounding_box=tuple(bbox),
-        temporal=("2019-01-01", "2025-12-31"),
-        count=max(200, limit * 10),
+        per_year_count=max(40, limit * 2),
     )
     selected_granules, granulos_por_anio = select_balanced_granules(granules, limit=limit, per_year_season=2)
+    granulos_por_anio_estacion: dict[str, dict[str, int]] = {}
+    for g in selected_granules:
+        d_str = _extract_granule_date(g)
+        if len(d_str) >= 7:
+            yr_k = d_str[:4]
+            try:
+                est_k = _season_for_month(int(d_str[5:7]))
+            except ValueError:
+                est_k = "desconocida"
+        else:
+            yr_k, est_k = "desconocido", "desconocida"
+        granulos_por_anio_estacion.setdefault(yr_k, {})
+        granulos_por_anio_estacion[yr_k][est_k] = granulos_por_anio_estacion[yr_k].get(est_k, 0) + 1
+
     target_dir = download_dir or (DEFAULT_OUT_DIR / "granules")
     target_dir.mkdir(parents=True, exist_ok=True)
 
@@ -354,6 +397,7 @@ def descargar_y_extraer_segmentos(
             "alcance_geografico": "San Luis y franja de borde de provincias limítrofes",
             "granulos_descargados": len(downloaded_files),
             "granulos_por_anio": granulos_por_anio,
+            "granulos_por_anio_estacion": dict(sorted(granulos_por_anio_estacion.items())),
             "rango_fechas_adquisicion": f"{dates[0]} a {dates[-1]}" if dates else "sin_fecha",
             "total_segmentos": len(features),
         },
