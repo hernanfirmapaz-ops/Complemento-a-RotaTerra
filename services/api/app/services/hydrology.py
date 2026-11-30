@@ -1751,6 +1751,10 @@ def get_or_compute_rainfall_ladder(
 
     ladder_dict["parameters"]["used_default_amc"] = used_default_amc
     ladder_dict["parameters"]["used_default_cover"] = used_default_cover
-    ladder_dict["return_periods_station"] = None
+
+    from geoprocessing.rainfall.rem_sanluis import get_rem_return_periods
+
+    lon, lat = field.get("centroid", (-65.5046, -33.6786))
+    ladder_dict["return_periods_station"] = get_rem_return_periods(lon, lat)
     return ladder_dict
 
