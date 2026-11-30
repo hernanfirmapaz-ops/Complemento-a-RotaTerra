@@ -241,14 +241,17 @@ def compute_robust_stats(errors: np.ndarray | list[float]) -> dict[str, float]:
             "nmad": 0.0,
             "rmse": 0.0,
             "le90": 0.0,
+            "p95_abs_m": 0.0,
             "mean": 0.0,
             "std": 0.0,
             "count": 0,
         }
     med = float(np.median(err))
+    abs_err = np.abs(err)
     nmad = float(1.4826 * np.median(np.abs(err - med)))
     rmse = float(np.sqrt(np.mean(err ** 2)))
-    le90 = float(np.percentile(np.abs(err), 90))
+    le90 = float(np.percentile(abs_err, 90))
+    p95_abs = float(np.percentile(abs_err, 95))
     mean = float(np.mean(err))
     std = float(np.std(err))
     return {
@@ -256,6 +259,7 @@ def compute_robust_stats(errors: np.ndarray | list[float]) -> dict[str, float]:
         "nmad": round(nmad, 3),
         "rmse": round(rmse, 3),
         "le90": round(le90, 3),
+        "p95_abs_m": round(p95_abs, 3),
         "mean": round(mean, 3),
         "std": round(std, 3),
         "count": int(err.size),

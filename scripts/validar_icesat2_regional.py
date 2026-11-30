@@ -181,10 +181,83 @@ def _prepare_copernicus_dem(segments: list[ATL08Segment], cache_dir: Path) -> Pa
     return _merge_geotiffs(downloaded, cache_dir / "cop30_mosaic.tif")
 
 
-def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> Path | None:
-    """Intenta descargar NASADEM vía OpenTopography (si hay API key) o NASA Earthdata."""
+def _gem15_tile_url(lat: float, lon: float) -> str:
+    """Construye la URL pública COG de Google GEM-15 DTM para la celda de 1°x1°."""
+    import math
+
+    lat_f = math.floor(lat)
+    lon_f = math.floor(lon)
+    lat_10 = math.floor(lat / 10.0) * 10
+    lon_10 = math.floor(lon / 10.0) * 10
+    p_lat = f"m{abs(lat_10)}" if lat_10 < 0 else f"p{lat_10}"
+    p_lon = f"m{abs(lon_10)}" if lon_10 < 0 else f"p{lon_10}"
+    ew = "w" if lon_f < 0 else "e"
+    ns = "s" if lat_f < 0 else "n"
+    tile_folder = f"{ew}m{abs(lon_f):02d}{ns}m{abs(lat_f):02d}"
+    return f"https://storage.googleapis.com/climate-and-sustainability/gem-15/{p_lat}_{p_lon}/{tile_folder}/dtm/zall/mosaic.tif"
+
+
+def _prepare_gem15_dem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[Path | None, str]:
+    """Descarga ventanas de las teselas COG públicas de Google GEM-15 DTM sin requerir GEE."""
     if not segments:
-        return None
+        return None, "sin datos (sin segmentos)"
+    if os.environ.get("GDAL_HTTP_ENABLED", "").upper() == "NO":
+        return None, "sin datos (red deshabilitada)"
+
+    import math
+
+    import rasterio
+    from rasterio.windows import from_bounds
+
+    # Agrupar segmentos por tesela 1°x1° para descargar solo la ventana mínima necesaria
+    by_tile: dict[tuple[int, int], list[ATL08Segment]] = {}
+    for s in segments:
+        by_tile.setdefault((math.floor(s.latitude), math.floor(s.longitude)), []).append(s)
+
+    downloaded: list[Path] = []
+    last_err = ""
+    for (lat_f, lon_f), tile_segs in sorted(by_tile.items()):
+        url = _gem15_tile_url(lat_f + 0.5, lon_f + 0.5)
+        dest = cache_dir / f"gem15_{lat_f}_{lon_f}.tif"
+        if dest.exists():
+            downloaded.append(dest)
+            continue
+        try:
+            lons = [s.longitude for s in tile_segs]
+            lats = [s.latitude for s in tile_segs]
+            pad = 0.01
+            min_lon, max_lon = max(lon_f, min(lons) - pad), min(lon_f + 1.0, max(lons) + pad)
+            min_lat, max_lat = max(lat_f, min(lats) - pad), min(lat_f + 1.0, max(lats) + pad)
+            with rasterio.Env(GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR", GDAL_HTTP_MAX_RETRY="2"):
+                with rasterio.open(f"/vsicurl/{url}") as src:
+                    win = from_bounds(min_lon, min_lat, max_lon, max_lat, src.transform).round_offsets().round_lengths()
+                    data = src.read(1, window=win)
+                    out_meta = src.meta.copy()
+                    out_meta.update({
+                        "driver": "GTiff",
+                        "height": data.shape[0],
+                        "width": data.shape[1],
+                        "transform": src.window_transform(win),
+                    })
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with rasterio.open(dest, "w", **out_meta) as dst:
+                        dst.write(data, 1)
+            downloaded.append(dest)
+        except Exception as exc:
+            last_err = str(exc).splitlines()[0][:120]
+            continue
+
+    if not downloaded:
+        return None, f"sin datos ({last_err or 'teselas GEM-15 no accesibles'})"
+    if len(downloaded) == 1:
+        return downloaded[0], "ok"
+    return _merge_geotiffs(downloaded, cache_dir / "gem15_mosaic.tif"), "ok"
+
+
+def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> tuple[Path | None, str]:
+    """Descarga NASADEM vía OpenTopography o NASA Earthdata (con login explícito y sin traceback)."""
+    if not segments:
+        return None, "sin datos (sin segmentos)"
     lons = [s.longitude for s in segments]
     lats = [s.latitude for s in segments]
     bbox = (min(lons) - 0.05, min(lats) - 0.05, max(lons) + 0.05, max(lats) + 0.05)
@@ -194,27 +267,34 @@ def _prepare_nasadem(segments: list[ATL08Segment], cache_dir: Path) -> Path | No
         dest = cache_dir / "nasadem_ot.tif"
         try:
             fetch_opentopography(bbox, dest, demtype="NASADEM")
-            return dest
+            return dest, "ok"
         except Exception:
             pass
 
-    # Opción 2: NASA Earthdata (NASADEM_HGT v001) usando credenciales ya autenticadas
+    # Opción 2: NASA Earthdata (NASADEM_HGT v001) con login explícito
     try:
         import earthaccess
 
+        auth = earthaccess.login(strategy="environment")
+        if not getattr(auth, "authenticated", False):
+            return None, "sin datos (autenticación Earthdata fallida)"
+
         granules = earthaccess.search_data(short_name="NASADEM_HGT", bounding_box=bbox, count=30)
-        if granules:
-            nasa_dir = cache_dir / "nasadem_hgt"
-            nasa_dir.mkdir(parents=True, exist_ok=True)
-            files = earthaccess.download(granules, local_path=str(nasa_dir))
-            tifs = [Path(f) for f in files if Path(f).suffix.lower() in (".tif", ".hgt")]
-            if len(tifs) == 1:
-                return tifs[0]
-            if len(tifs) > 1:
-                return _merge_geotiffs(tifs, cache_dir / "nasadem_mosaic.tif")
-    except Exception:
-        pass
-    return None
+        if not granules:
+            return None, "sin datos (0 gránulos NASADEM_HGT en el bbox)"
+
+        nasa_dir = cache_dir / "nasadem_hgt"
+        nasa_dir.mkdir(parents=True, exist_ok=True)
+        files = earthaccess.download(granules, local_path=str(nasa_dir))
+        tifs = [Path(f) for f in files if Path(f).suffix.lower() in (".tif", ".hgt")]
+        if len(tifs) == 1:
+            return tifs[0], "ok"
+        if len(tifs) > 1:
+            return _merge_geotiffs(tifs, cache_dir / "nasadem_mosaic.tif"), "ok"
+        return None, "sin datos (sin archivos raster en descarga)"
+    except Exception as exc:
+        motivo = str(exc).splitlines()[0][:120] or exc.__class__.__name__
+        return None, f"sin datos ({motivo})"
 
 
 def _fmt(val: float | int | None, dec: int = 2) -> str:
@@ -229,6 +309,7 @@ def build_markdown_report(
     stats_filtro: dict[str, int],
     results_by_source: dict[str, dict[str, Any]],
     sampling_info: dict[str, Any] | None = None,
+    temporal_info: dict[str, Any] | None = None,
 ) -> str:
     """Construye el informe resultado_icesat2.md en Markdown."""
     fuera_geoidal_max = max(
@@ -246,6 +327,12 @@ def build_markdown_report(
         f"- **Descartados por filtros de calidad ATBD**: {stats_filtro['descartados_calidad']}",
         f"- **Descartados fuera del recorte geoidal**: {fuera_geoidal_max}",
     ]
+    if temporal_info:
+        if temporal_info.get("rango_fechas"):
+            lines.append(f"- **Rango de fechas de adquisición**: {temporal_info['rango_fechas']}")
+        if temporal_info.get("segmentos_por_anio"):
+            resumen_anios = ", ".join(f"{k}: {v}" for k, v in sorted(temporal_info["segmentos_por_anio"].items()))
+            lines.append(f"- **Distribución por año**: {resumen_anios}")
     if sampling_info and sampling_info.get("aplicado"):
         lines.append(
             f"- **Muestreo estratificado por zona**: {sampling_info['muestra']} de {sampling_info['total_validos']} "
@@ -255,8 +342,8 @@ def build_markdown_report(
         "",
         "## Métricas globales por fuente DEM",
         "",
-        "| Fuente DEM | Estado | N segmentos | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+        "| Fuente DEM | Estado | N segmentos | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) | P95 \\|e\\| (m) |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
     ])
 
     labels = {
@@ -266,17 +353,18 @@ def build_markdown_report(
     }
 
     for src_key in ("copernicus_glo30", "gem15", "nasadem"):
-        res = results_by_source.get(src_key, {"status": "no_disponible"})
+        res = results_by_source.get(src_key, {"status": "sin datos"})
         label = labels.get(src_key, src_key)
-        status = res.get("status", "no_disponible")
+        status = res.get("status", "sin datos")
         if status == "ok":
             lines.append(
                 f"| {label} | OK | {_fmt(res.get('n_segmentos'), 0)} | "
                 f"{_fmt(res.get('sesgo_mediana_m'))} | {_fmt(res.get('nmad_m'))} | "
-                f"{_fmt(res.get('error_relieve_rmse_m'))} | {_fmt(res.get('le90_m'))} |"
+                f"{_fmt(res.get('error_relieve_rmse_m'))} | {_fmt(res.get('le90_m'))} | "
+                f"{_fmt(res.get('p95_abs_m'))} |"
             )
         else:
-            lines.append(f"| {label} | {status} | 0 | — | — | — | — |")
+            lines.append(f"| {label} | {status} | 0 | — | — | — | — | — |")
 
     lines.extend([
         "",
@@ -293,8 +381,8 @@ def build_markdown_report(
         lines.append("")
         lines.append("#### Por zona geomorfológica")
         lines.append("")
-        lines.append("| Zona | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |")
-        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        lines.append("| Zona | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) | P95 \\|e\\| (m) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
         for z_key, z_label in (
             ("llanura_medanosa", "Llanura medanosa"),
             ("piedemonte", "Piedemonte"),
@@ -304,28 +392,29 @@ def build_markdown_report(
             if st:
                 lines.append(
                     f"| {z_label} | {st['count']} | {_fmt(st['mediana'])} | "
-                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} |"
+                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} | {_fmt(st.get('p95_abs_m'))} |"
                 )
             else:
-                lines.append(f"| {z_label} | 0 | — | — | — | — |")
+                lines.append(f"| {z_label} | 0 | — | — | — | — | — |")
 
         lines.append("")
         lines.append("#### Por cobertura")
         lines.append("")
-        lines.append("| Cobertura | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |")
-        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+        lines.append("| Cobertura | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) | P95 \\|e\\| (m) |")
+        lines.append("| :--- | :---: | :---: | :---: | :---: | :---: | :---: |")
         for c_key, c_label in (
             ("suelo_desnudo", "Suelo desnudo"),
+            ("sin_dosel", "Sin dosel (NaN)"),
             ("vegetacion", "Con vegetación"),
         ):
             st = res.get("estratificacion_cobertura", {}).get(c_key)
             if st:
                 lines.append(
                     f"| {c_label} | {st['count']} | {_fmt(st['mediana'])} | "
-                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} |"
+                    f"{_fmt(st['nmad'])} | {_fmt(st['rmse'])} | {_fmt(st['le90'])} | {_fmt(st.get('p95_abs_m'))} |"
                 )
             else:
-                lines.append(f"| {c_label} | 0 | — | — | — | — |")
+                lines.append(f"| {c_label} | 0 | — | — | — | — | — |")
         lines.append("")
 
     return "\n".join(lines)
@@ -368,9 +457,12 @@ def run_validation(
     else:
         results_by_source["copernicus_glo30"] = {"status": "sin_datos"}
 
-    # 2. Google GEM-15 DTM
+    # 2. Google GEM-15 DTM (teselas COG públicas en GCS o GeoTIFF local)
     gem_env = os.environ.get("GEM15_DEM_PATH")
     gem_path = gem15_tif or (Path(gem_env) if gem_env else None)
+    gem_status = "ok"
+    if gem_path is None:
+        gem_path, gem_status = _prepare_gem15_dem(eval_segments, cache_dir)
     if gem_path and gem_path.exists() and eval_segments:
         results_by_source["gem15"] = validate_regional_dem_icesat2(
             dem_path=gem_path,
@@ -378,10 +470,13 @@ def run_validation(
             source_dem="gem15",
         )
     else:
-        results_by_source["gem15"] = {"status": "no_disponible (requiere archivo local / GEE)"}
+        results_by_source["gem15"] = {"status": gem_status}
 
-    # 3. NASADEM
-    nasa_path = nasadem_tif or _prepare_nasadem(eval_segments, cache_dir)
+    # 3. NASADEM (login Earthdata o GeoTIFF local, sin traceback)
+    nasa_path = nasadem_tif
+    nasa_status = "ok"
+    if nasa_path is None:
+        nasa_path, nasa_status = _prepare_nasadem(eval_segments, cache_dir)
     if nasa_path and nasa_path.exists() and eval_segments:
         results_by_source["nasadem"] = validate_regional_dem_icesat2(
             dem_path=nasa_path,
@@ -389,9 +484,26 @@ def run_validation(
             source_dem="nasadem",
         )
     else:
-        results_by_source["nasadem"] = {"status": "no_disponible"}
+        results_by_source["nasadem"] = {"status": nasa_status}
 
-    report_md = build_markdown_report(stats_filtro, results_by_source, sampling_info=sampling_info)
+    # Resumen temporal de segmentos evaluados
+    dates = sorted({s.acquisition_date for s in eval_segments if s.acquisition_date})
+    by_year: dict[str, int] = {}
+    for s in eval_segments:
+        if s.acquisition_date and len(s.acquisition_date) >= 4:
+            y = s.acquisition_date[:4]
+            by_year[y] = by_year.get(y, 0) + 1
+    temporal_info = {
+        "rango_fechas": f"{dates[0]} a {dates[-1]}" if dates else None,
+        "segmentos_por_anio": by_year,
+    }
+
+    report_md = build_markdown_report(
+        stats_filtro,
+        results_by_source,
+        sampling_info=sampling_info,
+        temporal_info=temporal_info,
+    )
     report_path = out_dir / "resultado_icesat2.md"
     report_path.write_text(report_md, encoding="utf-8")
 

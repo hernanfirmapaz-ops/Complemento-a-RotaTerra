@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.parse
 import urllib.request
@@ -67,6 +68,100 @@ def buscar_granulos_cmr(
         return entries
 
 
+def _parse_acquisition_date_from_id(granule_id: str) -> str:
+    """Extrae YYYY-MM-DD desde el nombre oficial ATL08_YYYYMMDDHHMMSS_..."""
+    m = re.search(r"ATL08_(\d{4})(\d{2})(\d{2})", granule_id)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return ""
+
+
+def _season_for_month(month: int) -> str:
+    if month in (12, 1, 2):
+        return "verano"
+    if month in (3, 4, 5):
+        return "otono"
+    if month in (6, 7, 8):
+        return "invierno"
+    return "primavera"
+
+
+def _extract_granule_date(granule: Any) -> str:
+    """Extrae YYYY-MM-DD desde metadatos UMM de earthaccess o native-id."""
+    try:
+        umm = granule.get("umm", {}) if isinstance(granule, dict) else getattr(granule, "umm", {}) or {}
+        t_ext = umm.get("TemporalExtent", {}).get("RangeDateTime", {})
+        b_dt = str(t_ext.get("BeginningDateTime", ""))
+        if len(b_dt) >= 10 and b_dt[4] == "-":
+            return b_dt[:10]
+    except Exception:
+        pass
+    try:
+        meta = granule.get("meta", {}) if isinstance(granule, dict) else getattr(granule, "meta", {}) or {}
+        native_id = str(meta.get("native-id", ""))
+        return _parse_acquisition_date_from_id(native_id)
+    except Exception:
+        return ""
+
+
+def select_balanced_granules(
+    granules: list[Any],
+    limit: int,
+    per_year_season: int = 2,
+    year_min: int = 2019,
+    year_max: int = 2025,
+) -> tuple[list[Any], dict[str, int]]:
+    """Reparte la selección de gránulos entre años (2019-2025) y estaciones en round-robin."""
+    if not granules or limit <= 0:
+        return [], {}
+
+    buckets: dict[tuple[int, str], list[Any]] = {}
+    fallback: list[Any] = []
+    for g in granules:
+        d_str = _extract_granule_date(g)
+        if len(d_str) >= 7:
+            try:
+                yr = int(d_str[:4])
+                mo = int(d_str[5:7])
+                if year_min <= yr <= year_max:
+                    buckets.setdefault((yr, _season_for_month(mo)), []).append(g)
+                    continue
+            except ValueError:
+                pass
+        fallback.append(g)
+
+    selected: list[Any] = []
+    counts_by_year: dict[str, int] = {}
+    bucket_keys = sorted(buckets.keys(), key=lambda x: (x[1], x[0]))
+
+    # Tomar hasta `per_year_season` por cada (año, estación) en rondas
+    for round_idx in range(per_year_season):
+        for bk in bucket_keys:
+            if len(selected) >= limit:
+                break
+            pool = buckets[bk]
+            if round_idx < len(pool):
+                selected.append(pool[round_idx])
+                y_key = str(bk[0])
+                counts_by_year[y_key] = counts_by_year.get(y_key, 0) + 1
+        if len(selected) >= limit:
+            break
+
+    # Completar si aún queda cupo
+    if len(selected) < limit:
+        used_ids = {id(x) for x in selected}
+        for g in granules:
+            if len(selected) >= limit:
+                break
+            if id(g) not in used_ids:
+                selected.append(g)
+                d_str = _extract_granule_date(g)
+                y_key = d_str[:4] if len(d_str) >= 4 else "desconocido"
+                counts_by_year[y_key] = counts_by_year.get(y_key, 0) + 1
+
+    return selected, dict(sorted(counts_by_year.items()))
+
+
 def _extract_segments_from_h5(
     h5_path: Path,
     bbox: list[float],
@@ -79,8 +174,17 @@ def _extract_segments_from_h5(
     beams = ("gt1l", "gt1r", "gt2l", "gt2r", "gt3l", "gt3r")
     features: list[dict[str, Any]] = []
     granule_id = h5_path.name
+    acq_date = _parse_acquisition_date_from_id(granule_id)
 
     with h5py.File(h5_path, "r") as f:
+        if not acq_date and "ancillary_data" in f and "data_start_utc" in f["ancillary_data"]:
+            try:
+                raw_utc = f["ancillary_data"]["data_start_utc"][0]
+                utc_str = raw_utc.decode("utf-8") if isinstance(raw_utc, bytes) else str(raw_utc)
+                if len(utc_str) >= 10:
+                    acq_date = utc_str[:10]
+            except Exception:
+                pass
         for beam in beams:
             if beam not in f or "land_segments" not in f[beam]:
                 continue
@@ -179,6 +283,7 @@ def _extract_segments_from_h5(
                     "segment_id": f"{beam}_{int(seg_id_arr[i])}",
                     "beam": beam,
                     "granule_id": granule_id,
+                    "acquisition_date": acq_date,
                     "cloud_flag_atm": int(cloud_arr[i]),
                     "night_flag": int(night_arr[i]),
                     "terrain_slope": slope_val,
@@ -223,17 +328,21 @@ def descargar_y_extraer_segmentos(
         short_name="ATL08",
         version=version,
         bounding_box=tuple(bbox),
-        count=limit,
+        temporal=("2019-01-01", "2025-12-31"),
+        count=max(200, limit * 10),
     )
+    selected_granules, granulos_por_anio = select_balanced_granules(granules, limit=limit, per_year_season=2)
     target_dir = download_dir or (DEFAULT_OUT_DIR / "granules")
     target_dir.mkdir(parents=True, exist_ok=True)
 
-    downloaded_files = earthaccess.download(granules, local_path=str(target_dir)) if granules else []
+    downloaded_files = earthaccess.download(selected_granules, local_path=str(target_dir)) if selected_granules else []
     features: list[dict[str, Any]] = []
     for fpath in downloaded_files:
         p = Path(fpath)
         if p.exists() and p.suffix in (".h5", ".hdf5"):
             features.extend(_extract_segments_from_h5(p, bbox))
+
+    dates = sorted({f["properties"]["acquisition_date"] for f in features if f["properties"].get("acquisition_date")})
 
     return {
         "type": "FeatureCollection",
@@ -244,6 +353,8 @@ def descargar_y_extraer_segmentos(
             "bbox_consulta": bbox,
             "alcance_geografico": "San Luis y franja de borde de provincias limítrofes",
             "granulos_descargados": len(downloaded_files),
+            "granulos_por_anio": granulos_por_anio,
+            "rango_fechas_adquisicion": f"{dates[0]} a {dates[-1]}" if dates else "sin_fecha",
             "total_segmentos": len(features),
         },
         "features": features,
