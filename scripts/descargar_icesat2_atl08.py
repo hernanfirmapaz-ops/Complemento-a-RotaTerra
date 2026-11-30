@@ -111,12 +111,11 @@ def select_balanced_granules(
     year_min: int = 2019,
     year_max: int = 2025,
 ) -> tuple[list[Any], dict[str, int]]:
-    """Reparte la selección de gránulos entre años (2019-2025) y estaciones en round-robin."""
+    """Reparte la selección de gránulos entre años (2019-2025) y las 4 estaciones del hemisferio sur."""
     if not granules or limit <= 0:
         return [], {}
 
     buckets: dict[tuple[int, str], list[Any]] = {}
-    fallback: list[Any] = []
     for g in granules:
         d_str = _extract_granule_date(g)
         if len(d_str) >= 7:
@@ -128,22 +127,26 @@ def select_balanced_granules(
                     continue
             except ValueError:
                 pass
-        fallback.append(g)
 
     selected: list[Any] = []
     counts_by_year: dict[str, int] = {}
-    bucket_keys = sorted(buckets.keys(), key=lambda x: (x[1], x[0]))
+    seasons_order = ("verano", "otono", "invierno", "primavera")
+    years_present = sorted({yr for yr, _ in buckets.keys()})
 
-    # Tomar hasta `per_year_season` por cada (año, estación) en rondas
+    # Round-robin intercalando estaciones por año para garantizar cobertura de los 4 trimestres y todos los años
     for round_idx in range(per_year_season):
-        for bk in bucket_keys:
+        for pass_idx in range(len(seasons_order)):
+            for yr_idx, yr in enumerate(years_present):
+                if len(selected) >= limit:
+                    break
+                season = seasons_order[(yr_idx + pass_idx) % len(seasons_order)]
+                pool = buckets.get((yr, season), [])
+                if round_idx < len(pool):
+                    selected.append(pool[round_idx])
+                    y_key = str(yr)
+                    counts_by_year[y_key] = counts_by_year.get(y_key, 0) + 1
             if len(selected) >= limit:
                 break
-            pool = buckets[bk]
-            if round_idx < len(pool):
-                selected.append(pool[round_idx])
-                y_key = str(bk[0])
-                counts_by_year[y_key] = counts_by_year.get(y_key, 0) + 1
         if len(selected) >= limit:
             break
 
@@ -168,28 +171,37 @@ def search_granules_by_year(
     years: tuple[int, ...] = (2019, 2020, 2021, 2022, 2023, 2024, 2025),
     per_year_count: int = 40,
 ) -> list[Any]:
-    """Consulta gránulos ATL08 año por año (2019..2025) para evitar el sesgo de CMR hacia los más antiguos."""
+    """Consulta gránulos ATL08 por año y por trimestre/estación (DEF, MAM, JJA, SON) para cubrir 2019..2025."""
     import earthaccess
 
     all_granules: list[Any] = []
     seen_ids: set[str] = set()
+    per_season_count = max(5, per_year_count // 4)
     for yr in years:
-        try:
-            batch = earthaccess.search_data(
-                short_name="ATL08",
-                version=version,
-                bounding_box=tuple(bbox),
-                temporal=(f"{yr}-01-01", f"{yr}-12-31"),
-                count=per_year_count,
-            )
-        except Exception:
-            continue
-        for g in batch:
-            meta = g.get("meta", {}) if isinstance(g, dict) else getattr(g, "meta", {}) or {}
-            gid = str(meta.get("native-id") or id(g))
-            if gid not in seen_ids:
-                seen_ids.add(gid)
-                all_granules.append(g)
+        quarters = (
+            (f"{yr}-01-01", f"{yr}-02-28"),
+            (f"{yr}-03-01", f"{yr}-05-31"),
+            (f"{yr}-06-01", f"{yr}-08-31"),
+            (f"{yr}-09-01", f"{yr}-11-30"),
+            (f"{yr}-12-01", f"{yr}-12-31"),
+        )
+        for t_start, t_end in quarters:
+            try:
+                batch = earthaccess.search_data(
+                    short_name="ATL08",
+                    version=version,
+                    bounding_box=tuple(bbox),
+                    temporal=(t_start, t_end),
+                    count=per_season_count,
+                )
+            except Exception:
+                continue
+            for g in batch:
+                meta = g.get("meta", {}) if isinstance(g, dict) else getattr(g, "meta", {}) or {}
+                gid = str(meta.get("native-id") or id(g))
+                if gid not in seen_ids:
+                    seen_ids.add(gid)
+                    all_granules.append(g)
     return all_granules
 
 

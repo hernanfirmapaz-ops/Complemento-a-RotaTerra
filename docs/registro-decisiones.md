@@ -47,7 +47,7 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 | Campo | Contenido |
 |---|---|
 | Fecha | 2026-11-30 |
-| Estado | Aprobado, pendiente de implementación |
+| Estado | Vigente (implementado) |
 | Antes | Valor único 1,15 m = 1 × NMAD de Copernicus contra 76 puntos de nivelación IGN (Spec 014, tesela S34 W066). |
 | Decisión | σ por zona geomorfológica y umbral = k × √2 × σ, con k = 1,645 (95 % unilateral). |
 

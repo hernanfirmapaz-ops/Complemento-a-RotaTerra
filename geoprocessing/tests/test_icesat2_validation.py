@@ -536,6 +536,47 @@ def test_search_granules_by_year_cubre_2019_a_2025(monkeypatch):
     assert sorted(by_year.keys()) == ["2019", "2020", "2021", "2022", "2023", "2024", "2025"]
 
 
+def test_estaciones_hemisferio_sur_4_trimestres_y_nota_gem15(tmp_path):
+    """Verifica DEF/MAM/JJA/SON en select_balanced_granules, años faltantes y nota GEM-15 en el informe."""
+    import sys
+
+    scripts_dir = Path(__file__).resolve().parent.parent.parent / "scripts"
+    if str(scripts_dir) not in sys.path:
+        sys.path.insert(0, str(scripts_dir))
+
+    from descargar_icesat2_atl08 import _season_for_month, select_balanced_granules
+    from validar_icesat2_regional import build_markdown_report
+
+    # Hemisferio sur: DEF verano, MAM otoño, JJA invierno, SON primavera
+    for m in (12, 1, 2):
+        assert _season_for_month(m) == "verano"
+    for m in (3, 4, 5):
+        assert _season_for_month(m) == "otono"
+    for m in (6, 7, 8):
+        assert _season_for_month(m) == "invierno"
+    for m in (9, 10, 11):
+        assert _season_for_month(m) == "primavera"
+
+    # Fechas de los 4 trimestres across 2019..2025 (sin 2023)
+    granules = [
+        {"meta": {"native-id": f"ATL08_{yr}{mo:02d}15000000_00000000_007_01.h5"}}
+        for yr in (2019, 2020, 2021, 2022, 2024, 2025)
+        for mo in (1, 4, 7, 10)
+    ]
+    sel, _ = select_balanced_granules(granules, limit=16, per_year_season=1)
+    seasons_selected = {_season_for_month(int(g["meta"]["native-id"][10:12])) for g in sel}
+    assert seasons_selected == {"verano", "otono", "invierno", "primavera"}
+
+    # Informe explicita año faltante (2023) y nota GEM-15 D-001
+    md = build_markdown_report(
+        stats_filtro={"total_entrada": 10, "validos": 10, "descartados_campos_faltantes": 0, "descartados_calidad": 0},
+        results_by_source={"copernicus_glo30": {"status": "sin datos"}},
+        temporal_info={"rango_fechas": "2019-01-15 a 2025-10-15", "segmentos_por_anio": {"2019": 5, "2025": 5}},
+    )
+    assert "**Años sin gránulos/segmentos en la descarga**: 2020, 2021, 2022, 2023, 2024" in md
+    assert "sesgo regional de varios metros documentado por Google (ficha GEM-15 en Earth Engine, ver D-001); comparar NMAD, no sesgo" in md
+
+
 def test_classify_terrain_zone():
     """Verifica la estratificación morfológica de San Luis."""
     assert classify_terrain_zone(slope_pct=0.8, elevation_m=500.0) == "llanura_medanosa"

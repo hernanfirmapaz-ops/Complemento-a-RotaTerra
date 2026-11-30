@@ -416,10 +416,13 @@ def build_markdown_report(
                 f"{yr}: (" + ", ".join(f"{est}={cnt}" for est, cnt in sorted(ests.items())) + ")"
                 for yr, ests in sorted(temporal_info["segmentos_por_anio_estacion"].items())
             )
-            lines.append(f"- **Distribución real por año y estación**: {resumen_ae}")
+            lines.append(f"- **Distribución real por año y estación (HS: DEF verano, MAM otoño, JJA invierno, SON primavera)**: {resumen_ae}")
         elif temporal_info.get("segmentos_por_anio"):
             resumen_anios = ", ".join(f"{k}: {v}" for k, v in sorted(temporal_info["segmentos_por_anio"].items()))
             lines.append(f"- **Distribución por año**: {resumen_anios}")
+        missing_years = [str(y) for y in range(2019, 2026) if str(y) not in temporal_info.get("segmentos_por_anio", {})]
+        if missing_years:
+            lines.append(f"- **Años sin gránulos/segmentos en la descarga**: {', '.join(missing_years)}")
     if sampling_info and sampling_info.get("aplicado"):
         lines.append(
             f"- **Muestreo estratificado por zona**: {sampling_info['muestra']} de {sampling_info['total_validos']} "
@@ -452,6 +455,11 @@ def build_markdown_report(
             )
         else:
             lines.append(f"| {label} | {status} | 0 | — | — | — | — | — |")
+
+    lines.extend([
+        "",
+        "> **Nota sobre GEM-15:** sesgo regional de varios metros documentado por Google (ficha GEM-15 en Earth Engine, ver D-001); comparar NMAD, no sesgo.",
+    ])
 
     lines.extend([
         "",
