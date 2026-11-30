@@ -578,10 +578,54 @@ def test_estaciones_hemisferio_sur_4_trimestres_y_nota_gem15(tmp_path):
 
 
 def test_classify_terrain_zone():
-    """Verifica la estratificación morfológica de San Luis."""
+    """Verifica la estratificación morfológica de San Luis y None sin datos."""
+    assert classify_terrain_zone() is None
+    assert classify_terrain_zone(lat=-33.6) is None
     assert classify_terrain_zone(slope_pct=0.8, elevation_m=500.0) == "llanura_medanosa"
     assert classify_terrain_zone(slope_pct=3.5, elevation_m=850.0) == "piedemonte"
     assert classify_terrain_zone(slope_pct=12.0, elevation_m=1300.0) == "sierra"
+    assert classify_terrain_zone(lat=-33.8, lon=-65.5) == "llanura_medanosa"
+
+
+def test_validar_por_bloques_y_combinaciones_anio_estacion_faltantes(tmp_path):
+    """Procesamiento por bloques produce resultados idénticos y reporta año/estación faltantes."""
+    from validar_icesat2_regional import build_markdown_report, run_validation
+
+    out_chunked = tmp_path / "chunked"
+    out_single = tmp_path / "single"
+    res_chunked = run_validation(
+        segments_geojson=FIXTURE_ATL08,
+        out_dir=out_chunked,
+        copernicus_tif=PARCELA_205_DEM,
+        gem15_tif=PARCELA_205_DEM,
+        nasadem_tif=PARCELA_205_DEM,
+        chunk_size=2,
+    )
+    res_single = run_validation(
+        segments_geojson=FIXTURE_ATL08,
+        out_dir=out_single,
+        copernicus_tif=PARCELA_205_DEM,
+        gem15_tif=PARCELA_205_DEM,
+        nasadem_tif=PARCELA_205_DEM,
+        chunk_size=10000,
+    )
+    cop_c = res_chunked["results_by_source"]["copernicus_glo30"]
+    cop_s = res_single["results_by_source"]["copernicus_glo30"]
+    assert cop_c["status"] == "ok"
+    for k in ("n_segmentos", "sesgo_mediana_m", "nmad_m", "error_relieve_rmse_m", "le90_m", "p95_abs_m"):
+        assert cop_c[k] == cop_s[k]
+
+    md = build_markdown_report(
+        stats_filtro={"total_entrada": 4, "validos": 4, "descartados_campos_faltantes": 0, "descartados_calidad": 0},
+        results_by_source={"copernicus_glo30": {"status": "ok", "n_segmentos": 4}},
+        temporal_info={
+            "rango_fechas": "2023-01-15 a 2023-01-15",
+            "segmentos_por_anio": {"2023": 4},
+            "segmentos_por_anio_estacion": {"2023": {"verano": 4}},
+        },
+    )
+    assert "**Combinaciones año/estación sin gránulos/segmentos**" in md
+    assert "2023 (otono, invierno, primavera)" in md
 
 
 # ==============================================================================

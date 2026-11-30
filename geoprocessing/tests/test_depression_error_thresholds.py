@@ -166,3 +166,41 @@ def test_quality_report_no_warning_when_minority_are_below_error():
     # 1 de 3 (< 1.15 m) -> 33.3% <= 50%: no dispara warning
     warn = check_depression_artifacts(depressions, vertical_accuracy_m=1.15, source_name="Copernicus")
     assert warn is None
+
+
+def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
+    """Restituye prioridad de vertical_nmad_local_m y marca fuente_dem_desconocida sin asumir Copernicus."""
+    from services.api.app.services.hydrology import _compute_depression_threshold_for_source
+
+    nx, ny = 24, 24
+    pixel = 30.0
+    xx, _ = np.meshgrid(np.arange(nx) * pixel, np.arange(ny) * pixel)
+    # Pendiente suave < 1.5 % -> llanura_medanosa (Copernicus sería 0.81 m)
+    z = (100.0 - 0.005 * xx).astype("float32")
+    dem = _make_dem(z, pixel=pixel)
+    mascara = np.ones((ny, nx), dtype=bool)
+
+    # 1. DEM propio RTK/drone con vertical_nmad_local_m = 0.05 m -> 1.645 * sqrt(2) * 0.05 = 0.12 m
+    zone1, info1, umb1, desc1 = _compute_depression_threshold_for_source(
+        dem, mascara, {"source_id": "copernicus_glo30", "vertical_nmad_local_m": 0.05}, {}
+    )
+    assert zone1 == "llanura_medanosa"
+    assert umb1 == 0.12
+    assert info1["fuente_umbral"] == "vertical_nmad_local_m"
+    assert desc1 is False
+
+    # 2. Fuente desconocida sin LE90 -> no asume Copernicus (0.81), usa conservador 4.72 y marca fuente_dem_desconocida
+    _, info2, umb2, desc2 = _compute_depression_threshold_for_source(dem, mascara, {}, {})
+    assert desc2 is True
+    assert info2["fuente_dem_desconocida"] is True
+    assert umb2 == 4.72
+    assert info2["fuente_umbral"] == "conservador_fuente_desconocida"
+
+    # 3. Fuente desconocida con LE90 = 1.645 -> sigma = 1.0 -> umbral = 2.33 y marca fuente_dem_desconocida
+    _, info3, umb3, desc3 = _compute_depression_threshold_for_source(
+        dem, mascara, {"vertical_accuracy_m": 1.645}, {}
+    )
+    assert desc3 is True
+    assert info3["fuente_dem_desconocida"] is True
+    assert umb3 == 2.33
+    assert info3["fuente_umbral"] == "le90_fuente_desconocida"

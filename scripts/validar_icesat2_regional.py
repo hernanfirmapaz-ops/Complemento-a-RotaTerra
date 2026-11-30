@@ -24,17 +24,24 @@ if str(REPO_ROOT) not in sys.path:
 from geoprocessing.dem.icesat2 import (  # noqa: E402
     ATL08Segment,
     classify_terrain_zone,
+    convert_ellipsoidal_to_orthometric_many,
     filter_atl08_segments_with_stats,
-    validate_regional_dem_icesat2,
+    sample_dem_bilinear_many,
 )
 from geoprocessing.dem.sources import (  # noqa: E402
     copernicus_tile,
     fetch_copernicus,
     fetch_opentopography,
 )
+from geoprocessing.dem.validation import (  # noqa: E402
+    compute_robust_stats,
+    spatial_block_cross_validation_arrays,
+)
 from geoprocessing.supuestos import (  # noqa: E402
+    SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M,
     SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION,
     SUPUESTO_ATL08_SEMILLA_MUESTREO,
+    SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M,
 )
 
 
@@ -54,7 +61,7 @@ def stratified_sample_segments(
 
     by_zone: dict[str, list[ATL08Segment]] = {}
     for s in segments:
-        z = classify_terrain_zone(slope_pct=s.terrain_slope * 100.0, elevation_m=s.h_te_best_fit_m, lat=s.latitude, lon=s.longitude)
+        z = classify_terrain_zone(slope_pct=s.terrain_slope * 100.0, elevation_m=s.h_te_best_fit_m, lat=s.latitude, lon=s.longitude) or "indeterminada"
         by_zone.setdefault(z, []).append(s)
 
     rng = np.random.default_rng(rng_seed)
@@ -85,23 +92,23 @@ def stratified_sample_segments(
 
 
 def _export_filtered_segments(segments: list[ATL08Segment], out_dir: Path) -> tuple[Path, Path]:
-    """Exporta los segmentos ATL08 filtrados a GeoJSON y CSV."""
+    """Exporta los segmentos ATL08 filtrados a GeoJSON y CSV en streaming."""
     out_dir.mkdir(parents=True, exist_ok=True)
     geojson_path = out_dir / "recorte_atl08_filtrado.geojson"
     csv_path = out_dir / "recorte_atl08_filtrado.csv"
 
-    features = [
-        {
-            "type": "Feature",
-            "geometry": {"type": "Point", "coordinates": [s.longitude, s.latitude]},
-            "properties": s.to_dict(),
-        }
-        for s in segments
-    ]
-    geojson_path.write_text(
-        json.dumps({"type": "FeatureCollection", "features": features}, indent=2, ensure_ascii=False),
-        encoding="utf-8",
-    )
+    with open(geojson_path, "w", encoding="utf-8") as gf:
+        gf.write('{"type": "FeatureCollection", "features": [\n')
+        for idx, s in enumerate(segments):
+            feat = {
+                "type": "Feature",
+                "geometry": {"type": "Point", "coordinates": [s.longitude, s.latitude]},
+                "properties": s.to_dict(),
+            }
+            if idx > 0:
+                gf.write(",\n")
+            gf.write(json.dumps(feat, ensure_ascii=False))
+        gf.write("\n]}\n")
 
     fieldnames = [
         "segment_id",
@@ -423,6 +430,18 @@ def build_markdown_report(
         missing_years = [str(y) for y in range(2019, 2026) if str(y) not in temporal_info.get("segmentos_por_anio", {})]
         if missing_years:
             lines.append(f"- **Años sin gránulos/segmentos en la descarga**: {', '.join(missing_years)}")
+        if temporal_info.get("segmentos_por_anio_estacion") is not None:
+            all_seasons = ("verano", "otono", "invierno", "primavera")
+            by_ys = temporal_info["segmentos_por_anio_estacion"]
+            years_to_check = sorted({str(y) for y in range(2019, 2026)} | set(by_ys.keys()))
+            missing_combos: list[str] = []
+            for yr in years_to_check:
+                yr_ests = by_ys.get(yr, {})
+                faltantes = [est for est in all_seasons if yr_ests.get(est, 0) == 0]
+                if faltantes:
+                    missing_combos.append(f"{yr} ({', '.join(faltantes)})")
+            if missing_combos:
+                lines.append(f"- **Combinaciones año/estación sin gránulos/segmentos**: {'; '.join(missing_combos)}")
     if sampling_info and sampling_info.get("aplicado"):
         lines.append(
             f"- **Muestreo estratificado por zona**: {sampling_info['muestra']} de {sampling_info['total_validos']} "
@@ -513,6 +532,161 @@ def build_markdown_report(
     return "\n".join(lines)
 
 
+def _iter_granule_chunks(
+    segments: list[ATL08Segment],
+    chunk_size: int = 5000,
+) -> list[list[ATL08Segment]]:
+    """Agrupa segmentos por gránulo (subdividiendo en bloques <= chunk_size) para acotar memoria."""
+    if not segments:
+        return []
+    eff_chunk = max(1, int(chunk_size))
+    by_granule: dict[str, list[ATL08Segment]] = {}
+    for seg in segments:
+        gid = seg.granule_id or "__sin_granulo__"
+        by_granule.setdefault(gid, []).append(seg)
+
+    chunks: list[list[ATL08Segment]] = []
+    for gid in sorted(by_granule.keys()):
+        grp = by_granule[gid]
+        for start in range(0, len(grp), eff_chunk):
+            chunks.append(grp[start : start + eff_chunk])
+    return chunks
+
+
+def validate_dem_by_blocks(
+    dem_path: Path | str,
+    segments: list[ATL08Segment],
+    source_dem: str = "copernicus_glo30",
+    chunk_size: int = 5000,
+    block_size_km: float = 10.0,
+) -> dict[str, Any]:
+    """Valida un DEM regional procesando los segmentos por gránulo/bloque sin cargar todo junto."""
+    import numpy as np
+
+    src_clean = source_dem.lower()
+    target_geoid = "EGM96" if ("gem" in src_clean or "nasadem" in src_clean) else "EGM2008"
+    lomas_max_m = float(SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M.valor)
+
+    if not segments:
+        return {
+            "status": "sin_segmentos_en_raster",
+            "source_dem": source_dem,
+            "target_geoid": target_geoid,
+            "n_segmentos": 0,
+            "segmentos_descartados_campos_faltantes": 0,
+            "segmentos_fuera_recorte_geoidal": 0,
+        }
+
+    lons_parts: list[np.ndarray] = []
+    lats_parts: list[np.ndarray] = []
+    z_dem_parts: list[np.ndarray] = []
+    h_parts: list[np.ndarray] = []
+    slopes_parts: list[np.ndarray] = []
+    canopy_parts: list[np.ndarray] = []
+    fuera_recorte_geoidal = 0
+
+    for chunk in _iter_granule_chunks(segments, chunk_size=chunk_size):
+        lons_arr = np.array([s.longitude for s in chunk], dtype=float)
+        lats_arr = np.array([s.latitude for s in chunk], dtype=float)
+        h_ellips_arr = np.array([s.h_te_best_fit_m for s in chunk], dtype=float)
+        slopes_pct_arr = np.array([s.terrain_slope * 100.0 for s in chunk], dtype=float)
+        canopy_arr = np.array([s.h_canopy_m for s in chunk], dtype=float)
+
+        z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
+        in_raster_mask = np.isfinite(z_dem_arr)
+        h_atl08_arr = np.full(len(chunk), np.nan, dtype=float)
+        if np.any(in_raster_mask):
+            h_atl08_arr[in_raster_mask] = convert_ellipsoidal_to_orthometric_many(
+                lons=lons_arr[in_raster_mask],
+                lats=lats_arr[in_raster_mask],
+                h_ellips=h_ellips_arr[in_raster_mask],
+                target_geoid=target_geoid,
+            )
+
+        fuera_recorte_geoidal += int(np.count_nonzero(in_raster_mask & (~np.isfinite(h_atl08_arr))))
+        valid_mask = in_raster_mask & np.isfinite(h_atl08_arr)
+        if np.any(valid_mask):
+            lons_parts.append(lons_arr[valid_mask])
+            lats_parts.append(lats_arr[valid_mask])
+            z_dem_parts.append(z_dem_arr[valid_mask])
+            h_parts.append(h_atl08_arr[valid_mask])
+            slopes_parts.append(slopes_pct_arr[valid_mask])
+            canopy_parts.append(canopy_arr[valid_mask])
+
+    if not lons_parts:
+        return {
+            "status": "sin_segmentos_en_raster",
+            "source_dem": source_dem,
+            "target_geoid": target_geoid,
+            "n_segmentos": 0,
+            "segmentos_descartados_campos_faltantes": 0,
+            "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
+        }
+
+    lons_v = np.concatenate(lons_parts)
+    lats_v = np.concatenate(lats_parts)
+    z_dem_v = np.concatenate(z_dem_parts)
+    h_v = np.concatenate(h_parts)
+    slopes_v = np.concatenate(slopes_parts)
+    canopy_v = np.concatenate(canopy_parts)
+
+    all_errors = z_dem_v - h_v
+    global_stats = compute_robust_stats(all_errors)
+    block_cv = spatial_block_cross_validation_arrays(
+        lons=lons_v,
+        lats=lats_v,
+        dem_z=z_dem_v,
+        ref_z=h_v,
+        block_size_km=block_size_km,
+    )
+
+    sierra_mask = slopes_v > 6.0
+    piedemonte_mask = (slopes_v >= 1.5) & (slopes_v <= 6.0)
+    llanura_mask = slopes_v < 1.5
+    stats_by_zone: dict[str, dict[str, Any]] = {}
+    for z_name, z_mask in (
+        ("llanura_medanosa", llanura_mask),
+        ("piedemonte", piedemonte_mask),
+        ("sierra", sierra_mask),
+    ):
+        if np.any(z_mask):
+            stats_by_zone[z_name] = compute_robust_stats(all_errors[z_mask])
+
+    max_canopy = float(SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M.valor)
+    has_canopy = np.isfinite(canopy_v)
+    bare_mask = has_canopy & (canopy_v <= max_canopy)
+    veg_mask = has_canopy & (canopy_v > max_canopy)
+    sin_dosel_mask = ~has_canopy
+    stats_by_cover: dict[str, dict[str, Any]] = {}
+    if np.any(bare_mask):
+        stats_by_cover["suelo_desnudo"] = compute_robust_stats(all_errors[bare_mask])
+    if np.any(sin_dosel_mask):
+        stats_by_cover["sin_dosel"] = compute_robust_stats(all_errors[sin_dosel_mask])
+    if np.any(veg_mask):
+        stats_by_cover["vegetacion"] = compute_robust_stats(all_errors[veg_mask])
+
+    rmse = global_stats["rmse"]
+    ratio_lomas = round(rmse / lomas_max_m, 2) if lomas_max_m > 0 else 0.0
+    return {
+        "status": "ok",
+        "source_dem": source_dem,
+        "target_geoid": target_geoid,
+        "n_segmentos": int(all_errors.size),
+        "segmentos_descartados_campos_faltantes": 0,
+        "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
+        "error_relieve_rmse_m": rmse,
+        "sesgo_mediana_m": global_stats["mediana"],
+        "nmad_m": global_stats["nmad"],
+        "le90_m": global_stats["le90"],
+        "p95_abs_m": global_stats["p95_abs_m"],
+        "ratio_error_vs_lomas_1_5m": ratio_lomas,
+        "alerta_lomas_medanosas": bool(rmse > lomas_max_m),
+        "spatial_block_cv": block_cv,
+        "estratificacion_zona": stats_by_zone,
+        "estratificacion_cobertura": stats_by_cover,
+    }
+
+
 def run_validation(
     segments_geojson: Path,
     out_dir: Path,
@@ -521,17 +695,37 @@ def run_validation(
     nasadem_tif: Path | None = None,
     max_segmentos: int | None = None,
     seed: int | None = None,
+    chunk_size: int = 5000,
 ) -> dict[str, Any]:
-    """Ejecuta el pipeline completo de filtrado, validación multi-DEM y generación de informe."""
+    """Ejecuta el pipeline completo de filtrado, validación multi-DEM por bloques y generación de informe."""
     raw_data = json.loads(segments_geojson.read_text(encoding="utf-8"))
     raw_items = raw_data.get("features", raw_data) if isinstance(raw_data, dict) else raw_data
 
-    valid_segments, stats_filtro = filter_atl08_segments_with_stats(raw_items, require_clear_sky=True)
+    eff_chunk = max(1, int(chunk_size))
+    valid_segments: list[ATL08Segment] = []
+    stats_filtro = {
+        "total_entrada": 0,
+        "validos": 0,
+        "descartados_campos_faltantes": 0,
+        "descartados_calidad": 0,
+    }
+    for start in range(0, len(raw_items), eff_chunk):
+        chunk_valid, chunk_stats = filter_atl08_segments_with_stats(
+            raw_items[start : start + eff_chunk],
+            require_clear_sky=True,
+        )
+        valid_segments.extend(chunk_valid)
+        for k in stats_filtro:
+            stats_filtro[k] += chunk_stats[k]
+    del raw_data, raw_items
+
     eval_segments, sampling_info = stratified_sample_segments(
         valid_segments,
         max_segments=max_segmentos,
         seed=seed,
     )
+    if eval_segments is not valid_segments:
+        del valid_segments
     geojson_out, csv_out = _export_filtered_segments(eval_segments, out_dir)
 
     cache_dir = out_dir / "dem_cache"
@@ -542,10 +736,11 @@ def run_validation(
     # 1. Copernicus GLO-30
     cop_path = copernicus_tif or _prepare_copernicus_dem(eval_segments, cache_dir)
     if cop_path and cop_path.exists() and eval_segments:
-        results_by_source["copernicus_glo30"] = validate_regional_dem_icesat2(
+        results_by_source["copernicus_glo30"] = validate_dem_by_blocks(
             dem_path=cop_path,
             segments=eval_segments,
             source_dem="copernicus_glo30",
+            chunk_size=eff_chunk,
         )
     else:
         results_by_source["copernicus_glo30"] = {"status": "sin_datos"}
@@ -557,10 +752,11 @@ def run_validation(
     if gem_path is None:
         gem_path, gem_status = _prepare_gem15_dem(eval_segments, cache_dir)
     if gem_path and gem_path.exists() and eval_segments:
-        results_by_source["gem15"] = validate_regional_dem_icesat2(
+        results_by_source["gem15"] = validate_dem_by_blocks(
             dem_path=gem_path,
             segments=eval_segments,
             source_dem="gem15",
+            chunk_size=eff_chunk,
         )
     else:
         results_by_source["gem15"] = {"status": gem_status}
@@ -571,10 +767,11 @@ def run_validation(
     if nasa_path is None:
         nasa_path, nasa_status = _prepare_nasadem(eval_segments, cache_dir)
     if nasa_path and nasa_path.exists() and eval_segments:
-        results_by_source["nasadem"] = validate_regional_dem_icesat2(
+        results_by_source["nasadem"] = validate_dem_by_blocks(
             dem_path=nasa_path,
             segments=eval_segments,
             source_dem="nasadem",
+            chunk_size=eff_chunk,
         )
     else:
         results_by_source["nasadem"] = {"status": nasa_status}

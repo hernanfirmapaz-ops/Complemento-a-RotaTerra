@@ -255,16 +255,20 @@ def classify_terrain_zone(
     elevation_m: float | None = None,
     lat: float | None = None,
     lon: float | None = None,
-) -> str:
+) -> str | None:
     """Clasifica la unidad morfológica del terreno en San Luis.
 
     Categorías:
     - 'llanura_medanosa': planicie eólica medanosa central/sur (pendiente < 1,5 %, lomas ≤ 1,5 m).
     - 'piedemonte': rampa de piedemonte y transición serrana (pendiente 1,5 % a 6,0 % o cota 750 a 1100 m).
     - 'sierra': relieve montañoso escarpado (pendiente > 6,0 % o cota > 1100 m).
+    - None: zona indeterminada (sin pendiente, cota ni coordenadas).
     """
     s = float(slope_pct) if slope_pct is not None else None
     e = float(elevation_m) if elevation_m is not None else None
+
+    if s is None and e is None and (lat is None or lon is None):
+        return None
 
     if s is not None:
         if s > 6.0:
@@ -353,59 +357,86 @@ def sample_dem_bilinear_many(
         if r_min >= r_max or c_min >= c_max:
             return out
 
-        data = src.read(1, window=((r_min, r_max), (c_min, c_max))).astype(float)
-        if src.nodata is not None:
-            data[data == src.nodata] = np.nan
+        def _sample_window(sub_idx: np.ndarray) -> np.ndarray:
+            sr0_all = r0_all[sub_idx]
+            sc0_all = c0_all[sub_idx]
+            sr_min = max(0, int(sr0_all.min()) - 1)
+            sc_min = max(0, int(sc0_all.min()) - 1)
+            sr_max = min(src.height, int(sr0_all.max()) + 3)
+            sc_max = min(src.width, int(sc0_all.max()) + 3)
 
-        win_h, win_w = data.shape
-        r0_loc = r0_all - r_min
-        c0_loc = c0_all - c_min
-        r1_loc = r0_loc + 1
-        c1_loc = c0_loc + 1
+            data = src.read(1, window=((sr_min, sr_max), (sc_min, sc_max))).astype(float)
+            if src.nodata is not None:
+                data[data == src.nodata] = np.nan
 
-        interior = (c0_all >= 0) & (r0_all >= 0) & ((c0_all + 1) < src.width) & ((r0_all + 1) < src.height)
-        vals = np.full(idx_in.size, np.nan, dtype=float)
+            r0_loc = sr0_all - sr_min
+            c0_loc = sc0_all - sc_min
+            r1_loc = r0_loc + 1
+            c1_loc = c0_loc + 1
 
-        # 1. Puntos interiores (ventana 2x2 completa)
-        if np.any(interior):
-            ii = np.nonzero(interior)[0]
-            ri0, ci0 = r0_loc[ii], c0_loc[ii]
-            ri1, ci1 = r1_loc[ii], c1_loc[ii]
-            z00 = data[ri0, ci0]
-            z01 = data[ri0, ci1]
-            z10 = data[ri1, ci0]
-            z11 = data[ri1, ci1]
+            interior = (sc0_all >= 0) & (sr0_all >= 0) & ((sc0_all + 1) < src.width) & ((sr0_all + 1) < src.height)
+            vals = np.full(sub_idx.size, np.nan, dtype=float)
 
-            all_ok = np.isfinite(z00) & np.isfinite(z01) & np.isfinite(z10) & np.isfinite(z11)
-            fc = cols_cont[ii] - c0_all[ii]
-            fr = rows_cont[ii] - r0_all[ii]
+            # 1. Puntos interiores (ventana 2x2 completa)
+            if np.any(interior):
+                ii = np.nonzero(interior)[0]
+                ri0, ci0 = r0_loc[ii], c0_loc[ii]
+                ri1, ci1 = r1_loc[ii], c1_loc[ii]
+                z00 = data[ri0, ci0]
+                z01 = data[ri0, ci1]
+                z10 = data[ri1, ci0]
+                z11 = data[ri1, ci1]
 
-            interp = (z00 * (1.0 - fc) + z01 * fc) * (1.0 - fr) + (z10 * (1.0 - fc) + z11 * fc) * fr
-            vals_int = np.where(all_ok, interp, np.nan)
+                all_ok = np.isfinite(z00) & np.isfinite(z01) & np.isfinite(z10) & np.isfinite(z11)
+                fc = cols_cont[sub_idx[ii]] - sc0_all[ii]
+                fr = rows_cont[sub_idx[ii]] - sr0_all[ii]
 
-            partial = ~all_ok
-            if np.any(partial):
-                p_idx = np.nonzero(partial)[0]
-                stack = np.vstack([z00[p_idx], z01[p_idx], z10[p_idx], z11[p_idx]])
-                has_any = np.any(np.isfinite(stack), axis=0)
-                if np.any(has_any):
-                    vals_int[p_idx[has_any]] = np.nanmean(stack[:, has_any], axis=0)
+                interp = (z00 * (1.0 - fc) + z01 * fc) * (1.0 - fr) + (z10 * (1.0 - fc) + z11 * fc) * fr
+                vals_int = np.where(all_ok, interp, np.nan)
 
-            vals[ii] = vals_int
+                partial = ~all_ok
+                if np.any(partial):
+                    p_idx = np.nonzero(partial)[0]
+                    stack = np.vstack([z00[p_idx], z01[p_idx], z10[p_idx], z11[p_idx]])
+                    has_any = np.any(np.isfinite(stack), axis=0)
+                    if np.any(has_any):
+                        vals_int[p_idx[has_any]] = np.nanmean(stack[:, has_any], axis=0)
 
-        # 2. Puntos en el borde del ráster -> píxel más cercano (misma semántica que rowcol)
-        border = ~interior
-        if np.any(border):
-            bi = np.nonzero(border)[0]
-            r_idx, c_idx = rowcol(src.transform, xs_in[bi], ys_in[bi])
-            r_arr = np.asarray(r_idx, dtype=np.int64)
-            c_arr = np.asarray(c_idx, dtype=np.int64)
-            ok_b = (r_arr >= 0) & (r_arr < src.height) & (c_arr >= 0) & (c_arr < src.width)
-            if np.any(ok_b):
-                ob = np.nonzero(ok_b)[0]
-                vals[bi[ob]] = data[r_arr[ob] - r_min, c_arr[ob] - c_min]
+                vals[ii] = vals_int
 
-        out[idx_in] = vals
+            # 2. Puntos en el borde del ráster -> píxel más cercano (misma semántica que rowcol)
+            border = ~interior
+            if np.any(border):
+                bi = np.nonzero(border)[0]
+                r_idx, c_idx = rowcol(src.transform, xs_in[sub_idx[bi]], ys_in[sub_idx[bi]])
+                r_arr = np.asarray(r_idx, dtype=np.int64)
+                c_arr = np.asarray(c_idx, dtype=np.int64)
+                ok_b = (r_arr >= 0) & (r_arr < src.height) & (c_arr >= 0) & (c_arr < src.width)
+                if np.any(ok_b):
+                    ob = np.nonzero(ok_b)[0]
+                    vals[bi[ob]] = data[r_arr[ob] - sr_min, c_arr[ob] - sc_min]
+
+            return vals
+
+        if (r_max - r_min) * (c_max - c_min) <= 4_000_000:
+            all_sub = np.arange(idx_in.size, dtype=np.int64)
+            out[idx_in] = _sample_window(all_sub)
+        else:
+            # Procesar por teselas de 1024x1024 píxeles para evitar leer el ráster completo en RAM
+            tile_size = 1024
+            tile_r = r0_all // tile_size
+            tile_c = c0_all // tile_size
+            tile_keys = tile_r * 1_000_000 + tile_c
+            order = np.argsort(tile_keys, kind="mergesort")
+            sorted_keys = tile_keys[order]
+            splits = np.flatnonzero(np.diff(sorted_keys)) + 1
+            starts = np.concatenate(([0], splits))
+            ends = np.concatenate((splits, [sorted_keys.size]))
+            vals_all = np.full(idx_in.size, np.nan, dtype=float)
+            for s_i, e_i in zip(starts, ends):
+                sub = order[s_i:e_i]
+                vals_all[sub] = _sample_window(sub)
+            out[idx_in] = vals_all
 
     return out
 
