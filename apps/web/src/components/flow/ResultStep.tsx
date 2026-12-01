@@ -489,6 +489,19 @@ export function ResultStep({
               source="Servicio Meteorológico Nacional (SMN)"
               details="Referencia geográfica de estación provincial"
             />
+            {(run?.rem_attribution ||
+              run?.rainfall_source_type === 'REM_SAN_LUIS' ||
+              (run?.rainfall_event_name ?? '').includes('REM') ||
+              toolkit?.water_balance_monthly?.et0_temperature_source ||
+              (toolkit?.water_balance_monthly?.source ?? '').includes('REM')) && (
+              <SourceNote
+                source="REM San Luis"
+                details={
+                  run?.rem_attribution ||
+                  'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'
+                }
+              />
+            )}
             <SourceNote
               isNotice
               source=""
@@ -497,6 +510,17 @@ export function ResultStep({
           </div>
         </Details>
       </div>
+
+      {(run?.rem_attribution ||
+        run?.rainfall_source_type === 'REM_SAN_LUIS' ||
+        (run?.rainfall_event_name ?? '').includes('REM') ||
+        toolkit?.water_balance_monthly?.et0_temperature_source ||
+        (toolkit?.water_balance_monthly?.source ?? '').includes('REM')) && (
+        <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.4rem' }}>
+          {run?.rem_attribution ||
+            'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+        </div>
+      )}
 
       {/* Acciones para continuar o cambiar */}
       <div className="result-footer-actions">

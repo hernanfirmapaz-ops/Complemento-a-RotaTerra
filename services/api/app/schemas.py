@@ -452,6 +452,8 @@ class RunoffRunOut(BaseModel):
     name: str
     rainfall_event_id: str
     rainfall_event_name: str
+    rainfall_source_type: str | None = None
+    rem_attribution: str | None = None
     model: str
     processing_version: str
     created_at: str

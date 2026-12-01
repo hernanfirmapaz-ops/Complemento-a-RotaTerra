@@ -575,6 +575,117 @@ def test_cache_corrupto_rem_registra_advertencia(tmp_path, caplog):
         assert "No se pudo leer caché completo REM" in caplog.text
 
 
+def test_atribucion_rem_d006_en_salidas_informe_y_docs(tmp_path, monkeypatch):
+    """D-006: toda salida con datos REM, el informe HTML, observaciones y data-sources.md incluyen la atribución."""
+    from pathlib import Path
+
+    from geoprocessing.rainfall.rem_sanluis import (
+        REM_ATTRIBUTION,
+        get_rem_event_rainfall,
+        get_rem_return_periods_for_station,
+    )
+    from services.api.app.services import hydrology as hydro_svc
+    from services.api.app.services import observaciones as obs_svc
+    from services.api.app.services import store
+
+    assert REM_ATTRIBUTION == "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
+
+    # 1. geoprocessing REM: evento diario y recurrencias Gumbel
+    records = [
+        {"date": f"2026-11-{d:02d}", "precipitation_mm": 0.0, "temp_max_c": 26.0, "temp_min_c": 12.0}
+        for d in range(15, 21)
+    ]
+    records[-1]["precipitation_mm"] = 62.0
+    ev_rem = get_rem_event_rainfall(-65.5046, -33.6786, "2026-11-20", records=records)
+    assert ev_rem is not None
+    assert ev_rem["attribution"] == REM_ATTRIBUTION
+
+    rp_rem = get_rem_return_periods_for_station(42, distance_km=1.2)
+    assert rp_rem is not None
+    assert rp_rem["attribution"] == REM_ATTRIBUTION
+    assert REM_ATTRIBUTION in rp_rem["source_citation"]
+
+    # 2. docs/data-sources.md contiene la atribución obligatoria
+    docs_path = Path(__file__).resolve().parents[2] / "docs" / "data-sources.md"
+    assert REM_ATTRIBUTION in docs_path.read_text(encoding="utf-8")
+
+    # 3. Informe HTML y Observaciones con evento/corrida REM
+    field_id = "aabbccdd11223344"
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
+    store.save_field(
+        {
+            "id": field_id,
+            "name": "Lote Prueba REM",
+            "area_ha": 100.0,
+            "utm_epsg": 32720,
+            "centroid": [-65.5046, -33.6786],
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[-65.51, -33.68], [-65.50, -33.68], [-65.50, -33.67], [-65.51, -33.67], [-65.51, -33.68]]],
+            },
+        }
+    )
+    store.save_rainfall_events(
+        field_id,
+        [
+            {
+                "id": "ev-rem-1",
+                "field_id": field_id,
+                "name": "Día 2026-11-20 · 62.0 mm (REM Villa Mercedes)",
+                "total_mm": 62.0,
+                "source_type": "REM_SAN_LUIS",
+                "start_at": "2026-11-20T00:00:00Z",
+                "end_at": "2026-11-20T23:59:59Z",
+                "has_time_series": False,
+                "interval_minutes": None,
+                "intervals": [],
+                "max_intensity_mm_h": None,
+                "source_metadata": {"attribution": REM_ATTRIBUTION},
+                "warnings": [],
+                "created_at": "2026-11-20T12:00:00Z",
+            }
+        ],
+    )
+    store.save_runoff_runs(
+        field_id,
+        [
+            {
+                "id": "run-rem-1",
+                "field_id": field_id,
+                "name": "Escenario REM",
+                "rainfall_event_id": "ev-rem-1",
+                "rainfall_event_name": "Día 2026-11-20 · 62.0 mm (REM Villa Mercedes)",
+                "rainfall_source_type": "REM_SAN_LUIS",
+                "rem_attribution": REM_ATTRIBUTION,
+                "created_at": "2026-11-20T12:05:00Z",
+                "is_active": True,
+                "cn_result": {
+                    "precipitation_mm": 62.0,
+                    "cn_effective": 75.0,
+                    "initial_abstraction_ia_mm": 16.9,
+                    "runoff_q_mm": 16.2,
+                    "runoff_coefficient": 0.26,
+                },
+                "spatial_summary": {
+                    "field_runoff_generated_m3": 16200.0,
+                    "net_outflow_potential_m3": 12000.0,
+                    "peak_discharge_m3_s": 1.2,
+                },
+                "confidence": {"level": "alto"},
+            }
+        ],
+    )
+
+    html_report = hydro_svc.export_technical_report_html(field_id)
+    assert REM_ATTRIBUTION in html_report
+
+    obs_list = obs_svc.observaciones_del_lote(field_id)
+    lluvia_obs = next(o for o in obs_list if o["variable"] == "lluvia_evento_mm")
+    assert "REM San Luis (ULP)" in lluvia_obs["fuente"]
+    assert REM_ATTRIBUTION in lluvia_obs["nota"]
+    assert lluvia_obs["calidad"] == "buena"
+
+
 
 
 

@@ -327,6 +327,7 @@ export type RainfallSourceType =
   | 'CHIRPS'
   | 'ERA5-Land'
   | 'NASA_POWER'
+  | 'REM_SAN_LUIS'
   | 'manual'
 
 export interface RainfallIntervalOut {
@@ -447,6 +448,8 @@ export interface RunoffRunOut {
   name: string
   rainfall_event_id: string
   rainfall_event_name: string
+  rainfall_source_type?: string | null
+  rem_attribution?: string | null
   model: string
   processing_version: string
   created_at: string
@@ -602,6 +605,15 @@ export interface AgronomicToolkitOut {
   }
   water_balance_monthly: {
     source: string
+    et0_temperature_source?: {
+      station_id?: number
+      station_name?: string
+      distance_km?: number
+      days_with_rem_temp?: number
+      total_days?: number
+      formula?: string
+      attribution?: string | null
+    } | null
     available_water_capacity_max_mm: number
     annual_precipitation_mm: number
     annual_et0_mm: number
@@ -769,11 +781,35 @@ export interface DailyRainfallDayOut {
   quality_flag: string
   is_rainy: boolean
   limitation_note?: string | null
+  attribution?: string | null
 }
 
 export interface DailyRainfallContextOut {
   status: 'available' | 'unavailable'
   nearest_smn_station: SmnStationOut
+  nearest_rem_station?: {
+    id: number
+    name: string
+    distance_km: number
+    label: string
+    in_range?: boolean
+  } | null
+  rem_event_rainfall?: {
+    precipitation_mm: number
+    attribution?: string | null
+    source_label?: string | null
+    station?: {
+      name: string
+      distance_km: number
+      label?: string
+    } | null
+  } | null
+  rem_antecedent_moisture?: {
+    prior_5d_mm: number
+    antecedent_moisture_amc: string
+    attribution?: string | null
+  } | null
+  rem_attribution?: string | null
   selected_day: DailyRainfallDayOut | null
   recent_rainy_days: DailyRainfallDayOut[]
   total_days_available: number
@@ -828,6 +864,7 @@ export interface ReturnPeriodsStationOut {
     T50?: number
     [key: string]: number | undefined
   }
+  attribution?: string | null
   source_citation?: string | null
 }
 

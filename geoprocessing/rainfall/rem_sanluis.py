@@ -35,6 +35,7 @@ logger = logging.getLogger(__name__)
 DATA_DIR = Path(__file__).resolve().parent.parent.parent / "data"
 CACHE_DIR = DATA_DIR / "cache" / "rem_sanluis"
 REM_STATIONS_FILE = DATA_DIR / "rem_sanluis" / "rem_estaciones.json"
+REM_ATTRIBUTION = "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
 
 BASE_URL_CSV = "https://clima.sanluis.gob.ar/ObtenerCsv.aspx"
 
@@ -917,6 +918,7 @@ def get_rem_antecedent_rainfall_5d(
         "antecedent_moisture_amc": amc,
         "days_evaluated": prior_days,
         "quality_flag": "medicion_estacion_rem_oficial",
+        "attribution": REM_ATTRIBUTION,
     }
 
 
@@ -976,6 +978,7 @@ def get_rem_event_rainfall(
         "antecedent_5d": rem_5d,
         "source_label": f"REM San Luis – {rem_st['name']} ({rem_st['distance_km']} km)",
         "quality_flag": "medicion_estacion_rem_oficial",
+        "attribution": REM_ATTRIBUTION,
     }
 
 
@@ -1049,7 +1052,7 @@ def merge_rem_temperatures_for_et0(
 
     et0_source_label = (
         f"ET0 Hargreaves (FAO-56 ec. 52) con Tmax/Tmin REM San Luis – {rem_st['name']} "
-        f"({rem_st['distance_km']} km, {days_replaced}/{len(daily_rows)} días); "
+        f"({rem_st['distance_km']} km, {days_replaced}/{len(daily_rows)} días) · {REM_ATTRIBUTION}; "
         f"lluvia y faltantes: {fallback_source_label}"
     )
     meta = {
@@ -1059,6 +1062,7 @@ def merge_rem_temperatures_for_et0(
         "days_with_rem_temp": days_replaced,
         "total_days": len(daily_rows),
         "formula": "Hargreaves-Samani (FAO-56, ec. 52)",
+        "attribution": REM_ATTRIBUTION,
     }
     return merged, et0_source_label, meta
 
@@ -1340,8 +1344,9 @@ def compute_station_gumbel_from_daily_series(
         "milimetros": milimetros,
         "maximos_anuales": annual_maxima,
         "cache_path": str(source_file) if source_file else None,
+        "attribution": REM_ATTRIBUTION,
         "source_citation": (
-            f"Red de Estaciones Meteorológicas (REM) – Universidad de La Punta. "
+            f"{REM_ATTRIBUTION}. "
             f"Ajuste Gumbel sobre {len(annual_maxima)} años completos ({start_y}–{end_y})."
         ),
     }
@@ -1401,8 +1406,9 @@ def get_rem_return_periods_for_station(
         "distance_km": round(distance_km, 1),
         "method": "Gumbel (Método de Momentos)",
         "milimetros": milimetros,
+        "attribution": REM_ATTRIBUTION,
         "source_citation": (
-            f"Red de Estaciones Meteorológicas (REM) – Universidad de La Punta. "
+            f"{REM_ATTRIBUTION}. "
             f"Ajuste Gumbel sobre serie observada de {len(series_pp)} años ({rows[0]['anio']}–{rows[-1]['anio']}). "
             f"Descarga oficial: 2026-11-25."
         ),

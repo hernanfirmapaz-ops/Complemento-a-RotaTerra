@@ -250,6 +250,15 @@ export function RainfallRunoffPanel({
                 </div>
               )}
             </dl>
+            {(activeEvent.source_type === 'REM_SAN_LUIS' ||
+              Boolean(activeEvent.source_metadata?.attribution)) && (
+              <div className="muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>
+                {String(
+                  activeEvent.source_metadata?.attribution ||
+                    'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta',
+                )}
+              </div>
+            )}
             {activeEvent.warnings.map((w, i) => (
               <div key={i} className="alert alert-advertencia">
                 {w}

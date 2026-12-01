@@ -76,6 +76,17 @@ SOURCE_PRESETS: dict[str, dict[str, str]] = {
         "temporal_resolution": "Acumulado de evento",
         "uncertainty_note": "Escenario exploratorio definido por el usuario para análisis de sensibilidad.",
     },
+    "REM_SAN_LUIS": {
+        "source": "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta",
+        "source_product": "REM San Luis (medición diaria oficial)",
+        "spatial_resolution": "Estación meteorológica puntual (< 30 km)",
+        "temporal_resolution": "Diaria",
+        "uncertainty_note": (
+            "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta. "
+            "Medición diaria de estación oficial dentro del radio de cobertura."
+        ),
+        "attribution": "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta",
+    },
 }
 
 
@@ -321,4 +332,6 @@ def build_event_metadata(
         "total_mm": round(float(total_mm), 2),
         "has_time_series": has_time_series,
     }
+    if preset.get("attribution"):
+        metadata["attribution"] = preset["attribution"]
     return metadata, warnings

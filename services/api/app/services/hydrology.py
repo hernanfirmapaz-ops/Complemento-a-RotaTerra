@@ -614,7 +614,7 @@ def get_hydrology_catalog() -> dict:
             {"code": "wet", "label": "AMC III — Húmeda (lluvias previas recientes / suelo cercano a capacidad de campo)"},
         ],
         "rainfall_sources": [
-            {"code": code, **meta} for code, meta in SOURCE_PRESETS.items()
+            {"code": code, **meta} for code, meta in SOURCE_PRESETS.items() if code != "REM_SAN_LUIS"
         ],
     }
 
@@ -951,6 +951,12 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         "name": auto_name,
         "rainfall_event_id": rain_ev["id"],
         "rainfall_event_name": rain_ev["name"],
+        "rainfall_source_type": rain_ev.get("source_type"),
+        "rem_attribution": (
+            rem_rp.get("attribution")
+            if rem_rp and rem_rp.get("attribution")
+            else rain_ev.get("source_metadata", {}).get("attribution")
+        ),
         "model": "event_runoff_nrcs_cn_mfd_v1",
         "processing_version": PROCESSING_VERSION,
         "created_at": store.now_iso(),
@@ -1650,10 +1656,47 @@ def export_technical_report_html(field_id: str) -> str:
     terreno = store.load_terrain(field_id) if (carpeta / "terrain.json").exists() else None
     hydro = store.load_hydrology(field_id) if (carpeta / "hydrology.json").exists() else None
     runs = store.list_runoff_runs(field_id)
+    events = store.list_rainfall_events(field_id)
+    toolkit = (
+        json.loads((carpeta / "toolkit.json").read_text(encoding="utf-8"))
+        if (carpeta / "toolkit.json").exists()
+        else None
+    )
     observations = store.list_observations(field_id)
 
+    from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
+
+    uses_rem = (
+        any(
+            ev.get("source_type") == "REM_SAN_LUIS"
+            or REM_ATTRIBUTION in str(ev.get("source_metadata") or "")
+            or REM_ATTRIBUTION in str(ev.get("warnings") or "")
+            for ev in events
+        )
+        or any(
+            r.get("rainfall_source_type") == "REM_SAN_LUIS"
+            or r.get("rem_attribution")
+            or r.get("escenarios_retorno_amc")
+            or "REM" in str(r.get("rainfall_event_name") or "")
+            for r in runs
+        )
+        or (
+            toolkit is not None
+            and (
+                (toolkit.get("water_balance_monthly") or {}).get("et0_temperature_source") is not None
+                or "REM" in str((toolkit.get("water_balance_monthly") or {}).get("source") or "")
+            )
+        )
+    )
     def esc(v):
         return html.escape(str(v if v is not None else "s/d"))
+
+    rem_attr_html = (
+        f'<p class="meta" style="margin-top:8px;"><strong>{esc(REM_ATTRIBUTION)}</strong></p>'
+        if uses_rem
+        else ""
+    )
+    rem_warn_li = f"<li>{esc(REM_ATTRIBUTION)}</li>" if uses_rem else ""
 
     def format_ponded(r: dict, field_ha: float | None) -> str:
         h2d = r.get("hydrodynamic_2d_summary") or {}
@@ -1743,6 +1786,7 @@ def export_technical_report_html(field_id: str) -> str:
     </thead>
     <tbody>{runs_rows}</tbody>
   </table>
+  {rem_attr_html}
 
   <h2>4. Observaciones Reales de Campo y Estructuras Relevadas (CU-06)</h2>
   <table>
@@ -1756,6 +1800,7 @@ def export_technical_report_html(field_id: str) -> str:
     <strong>Advertencias técnicas, supuestos y limitaciones obligatorias (SDD §1.1, §5.2 y §6.4):</strong>
     <ul>
       {warnings_html}
+      {rem_warn_li}
       <li>La escorrentía directa Q (mm) y la carga acumulada MFD no representan profundidad física de inundación ni reemplazan un estudio hidráulico 2D calibrado con mediciones locales.</li>
     </ul>
   </div>
@@ -1769,7 +1814,11 @@ def get_field_daily_rainfall(field_id: str, target_date: str | None = None) -> d
     más cercana únicamente como referencia geográfica.
     """
     from geoprocessing.rainfall.daily_national import get_field_daily_rainfall_context
-    from geoprocessing.rainfall.rem_sanluis import find_nearest_rem_station, get_rem_event_rainfall
+    from geoprocessing.rainfall.rem_sanluis import (
+        REM_ATTRIBUTION,
+        find_nearest_rem_station,
+        get_rem_event_rainfall,
+    )
 
     field = store.load_field(field_id)
     lon, lat = field["centroid"]
@@ -1778,6 +1827,7 @@ def get_field_daily_rainfall(field_id: str, target_date: str | None = None) -> d
     rem_st = find_nearest_rem_station(lon, lat)
     if rem_st.get("in_range"):
         ctx["nearest_rem_station"] = rem_st
+        ctx["rem_attribution"] = REM_ATTRIBUTION
         check_date = target_date or (ctx.get("selected_day") or {}).get("date")
         if check_date:
             rem_ev = get_rem_event_rainfall(lon, lat, check_date)
@@ -1806,6 +1856,7 @@ def simulate_field_daily_rainfall(
         get_field_daily_rainfall_context,
     )
     from geoprocessing.rainfall.rem_sanluis import (
+        REM_ATTRIBUTION,
         find_nearest_rem_station,
         get_rem_antecedent_rainfall_5d,
         get_rem_event_rainfall,
@@ -1841,6 +1892,7 @@ def simulate_field_daily_rainfall(
         ctx = {
             "status": "available",
             "source_label": rem_event["source_label"],
+            "rem_attribution": REM_ATTRIBUTION,
             "nearest_smn_station": smn,
             "nearest_rem_station": rem_st,
             "rem_event_rainfall": rem_event,
@@ -1849,6 +1901,7 @@ def simulate_field_daily_rainfall(
                 "precipitation_mm": p_mm,
                 "antecedent_moisture_amc": amc_to_use,
                 "source": rem_event["source_label"],
+                "attribution": REM_ATTRIBUTION,
                 "quality_flag": "medicion_estacion_rem_oficial",
             },
         }
@@ -1866,6 +1919,7 @@ def simulate_field_daily_rainfall(
             custom_spatial_resolution=f"Estación puntual a {rem_st['distance_km']} km",
             quality_flag="medicion_estacion_rem_oficial",
             custom_uncertainty_note=(
+                f"{REM_ATTRIBUTION}. "
                 f"Precipitación diaria medida por {rem_st['label']} (< 30 km). "
                 f"Estación SMN más cercana (referencia): {smn['name']} ({smn['distance_km']} km). "
                 f"{amc_note}"
@@ -1898,9 +1952,11 @@ def simulate_field_daily_rainfall(
                 )
                 ctx["nearest_rem_station"] = rem_st
                 ctx["rem_antecedent_moisture"] = rem_5d
+                ctx["rem_attribution"] = REM_ATTRIBUTION
                 rem_used = True
 
         rem_tag = f" · {rem_st['label']}" if rem_used else ""
+        rem_note_prefix = f"{REM_ATTRIBUTION}. " if rem_used else ""
         event_name = (
             f"Día {day['date']} · {p_mm:.1f} mm (NASA POWER{rem_tag} · Ref. SMN {smn['name']} a {smn['distance_km']} km)"
         )
@@ -1916,6 +1972,7 @@ def simulate_field_daily_rainfall(
             custom_spatial_resolution="0,5° (~55 km)",
             quality_flag="modelo_reanalisis_regional",
             custom_uncertainty_note=(
+                f"{rem_note_prefix}"
                 f"Lluvia regional estimada (~55 km), no es la medición de su campo. "
                 f"Estación SMN más cercana (referencia, sin datos conectados): {smn['name']} ({smn['distance_km']} km). "
                 f"{amc_note}"

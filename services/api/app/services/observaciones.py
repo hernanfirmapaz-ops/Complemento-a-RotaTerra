@@ -132,11 +132,20 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
         nivel = (corrida.get("confidence") or {}).get("level")
         cal_run = "buena" if nivel == "alto" else "dudosa"
         eventos = {e.get("id"): e for e in store.list_rainfall_events(field_id)}
-        tipo_lluvia = str(eventos.get(corrida.get("rainfall_event_id"), {}).get("source_type") or "")
+        ev_corrida = eventos.get(corrida.get("rainfall_event_id"), {})
+        tipo_lluvia = str(ev_corrida.get("source_type") or "")
         nota_run = f"Corrida '{corrida.get('name', '')}' · confianza {nivel or 'sin dato'}"
-        cal_lluvia = "buena" if tipo_lluvia.lower() in ("gauge", "pluviometro", "local_pluviometer") else "dudosa"
+        cal_lluvia = "buena" if tipo_lluvia.lower() in ("gauge", "pluviometro", "local_pluviometer", "rem_san_luis") else "dudosa"
+        fuente_lluvia = corrida.get("rainfall_event_name") or FUENTE_MODELO
+        nota_lluvia = nota_run
+        if tipo_lluvia == "REM_SAN_LUIS" or corrida.get("rem_attribution"):
+            rem_attr = corrida.get("rem_attribution") or ev_corrida.get("source_metadata", {}).get("attribution") or (
+                "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
+            )
+            fuente_lluvia = "REM San Luis (ULP)"
+            nota_lluvia = f"{nota_run} · {rem_attr}"
         out.append(_obs(lote, f_run, "lluvia_evento_mm", cn.get("precipitation_mm"), "mm",
-                        corrida.get("rainfall_event_name") or FUENTE_MODELO, 0, cal_lluvia, nota_run))
+                        fuente_lluvia, 0, cal_lluvia, nota_lluvia))
         coef = cn.get("runoff_coefficient")
         for variable, valor, unidad in (
             ("escurrimiento_mm", cn.get("runoff_q_mm"), "mm"),

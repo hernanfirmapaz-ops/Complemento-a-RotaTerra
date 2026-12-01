@@ -1407,11 +1407,15 @@ export function TerrainDiorama3D({
         )}
       </div>
 
-      {/* Placa de trazabilidad de lluvia diaria estimada */}
+      {/* Placa de trazabilidad de lluvia diaria estimada / REM */}
       {dailyRainContext?.selected_day && (
         <div className="diorama-smn-watermark">
           <div className="smn-badge-row">
-            <span className="smn-sat-pill">NASA POWER (~55 km)</span>
+            <span className="smn-sat-pill">
+              {dailyRainContext.rem_event_rainfall || dailyRainContext.selected_day.source?.includes('REM')
+                ? dailyRainContext.selected_day.source
+                : 'NASA POWER (~55 km)'}
+            </span>
             <span className="smn-station-label">
               Estación SMN {dailyRainContext.nearest_smn_station.name} ({dailyRainContext.nearest_smn_station.distance_km} km) · referencia geográfica
             </span>
@@ -1419,13 +1423,30 @@ export function TerrainDiorama3D({
           <div className="smn-metrics-row">
             <span>Fecha: <strong>{dailyRainContext.selected_day.date}</strong></span>
             <span className="sep">·</span>
-            <span>Lluvia estimada: <strong>{dailyRainContext.selected_day.precipitation_mm.toFixed(1)} mm</strong></span>
+            <span>
+              {dailyRainContext.rem_event_rainfall || dailyRainContext.selected_day.source?.includes('REM')
+                ? 'Lluvia REM: '
+                : 'Lluvia estimada: '}
+              <strong>{dailyRainContext.selected_day.precipitation_mm.toFixed(1)} mm</strong>
+            </span>
             <span className="sep">·</span>
             <span>Humedad antecedente: <strong>{dailyRainContext.selected_day.prior_5d_rain_mm.toFixed(1)} mm ({formatAmcLabel(dailyRainContext.selected_day.antecedent_moisture_amc)})</strong></span>
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--ink-2)', marginTop: '3px' }}>
-            Aviso: Lluvia regional estimada (~55 km), no es la medición de su campo.
-          </div>
+          {(dailyRainContext.rem_event_rainfall ||
+            dailyRainContext.rem_antecedent_moisture ||
+            dailyRainContext.rem_attribution ||
+            dailyRainContext.selected_day.attribution ||
+            dailyRainContext.selected_day.source?.includes('REM')) ? (
+            <div style={{ fontSize: '11px', color: 'var(--ink-2)', marginTop: '3px' }}>
+              {dailyRainContext.rem_attribution ||
+                dailyRainContext.selected_day.attribution ||
+                'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+            </div>
+          ) : (
+            <div style={{ fontSize: '11px', color: 'var(--ink-2)', marginTop: '3px' }}>
+              Aviso: Lluvia regional estimada (~55 km), no es la medición de su campo.
+            </div>
+          )}
         </div>
       )}
 

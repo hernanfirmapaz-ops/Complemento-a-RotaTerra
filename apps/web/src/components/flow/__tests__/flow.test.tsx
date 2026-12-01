@@ -836,5 +836,71 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       fireEvent.click(navLoteBtn)
       expect(screen.getByText('Elegí tu lote')).toBeInTheDocument()
     })
+
+    it('muestra atribución obligatoria REM (D-006) cuando se usan datos REM en lluvia y resultados', () => {
+      const remAttr = 'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'
+      const ladderConRem = {
+        field_id: 'field-1',
+        status: 'ok',
+        parameters: { soil_id: 'B', amc: 'medium', cover_type: 'soja_maiz_sd_buena', cn_base: 75 },
+        benchmark_timing_ms: 10,
+        step_size_mm: 10,
+        critical_ponding_threshold_mm: 80,
+        return_periods_station: {
+          station_id: 42,
+          station_name: 'Villa Mercedes',
+          distance_km: 1.5,
+          method: 'Gumbel',
+          milimetros: { T2: 52.2, T10: 76.8, T25: 89.2, T50: 98.4 },
+          attribution: remAttr,
+        },
+        ladder: [
+          { precipitation_mm: 30, ponded_area_ha: 0.5, ponded_area_pct: 0.3, outflow_volume_m3: 100, soil_loss_t_ha_yr: 1.0 },
+          { precipitation_mm: 80, ponded_area_ha: 3.0, ponded_area_pct: 2.0, outflow_volume_m3: 1200, soil_loss_t_ha_yr: 3.5 },
+        ],
+      }
+
+      const { unmount } = render(
+        <RainStep
+          stormMm={80}
+          onSelectMm={vi.fn()}
+          amc="medium"
+          onChangeAmc={vi.fn()}
+          coverCode="soja_maiz_sd_buena"
+          onChangeCoverCode={vi.fn()}
+          dailyRainContext={null}
+          selectedDate=""
+          onChangeSelectedDate={vi.fn()}
+          onSimulateDailyDate={vi.fn()}
+          onSimulate={vi.fn()}
+          onBack={vi.fn()}
+          ladderData={ladderConRem}
+          busy={false}
+        />,
+      )
+      expect(screen.getAllByText(remAttr).length).toBeGreaterThanOrEqual(1)
+      unmount()
+
+      const remRun = {
+        ...mockRun,
+        rainfall_source_type: 'REM_SAN_LUIS',
+        rem_attribution: remAttr,
+      }
+      render(
+        <ResultStep
+          stormMm={80}
+          run={remRun}
+          runsList={[remRun]}
+          toolkit={mockToolkit}
+          terrain={mockTerrain}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      expect(screen.getAllByText(remAttr).length).toBeGreaterThanOrEqual(1)
+    })
   })
 })
