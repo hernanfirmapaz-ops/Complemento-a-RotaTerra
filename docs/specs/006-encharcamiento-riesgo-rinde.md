@@ -1,9 +1,9 @@
 # Spec 006 · Días de Encharcamiento y Riesgo de Rinde
 
 **Proyecto:** `Complemento-a-RotaTerra`  
-**Etapa:** 3 (Plan de Trabajo 20/11/2026, tareas 3.2, 3.3, 3.4)  
+**Etapa:** 3 (Plan de Trabajo 20/11/2026, tareas 3.2, 3.3, 3.4; actualizada por D-007 punto 5 y auditoría panel 30/11)  
 **Mejoras que cubre:** R1 (Días de anegamiento y vaciado), R2 (Riesgo agronómico de rinde por zona)  
-**Dependencias:** Spec 001 (Escurrimiento 2D), Spec 004 (Suelos reales / $K_{sat}$ Rawls 1982), Spec 005 (WhiteboxTools / dos grillas).
+**Dependencias:** Spec 001 (Escurrimiento 2D), Spec 004 (Suelos reales / $K_{sat}$ Rawls 1982), Spec 005 (WhiteboxTools / dos grillas), D-006 (REM temperaturas), D-007 (cultivos prioritarios San Luis).
 
 ---
 
@@ -25,10 +25,8 @@ Una celda encharcada ($h > 0.01\text{ m}$) pierde agua a través de dos mecanism
 $$\Delta h_{\text{día}} = K_{\text{sat, efectivo}} + ET_0$$
 
 Donde:
-1. **$K_{\text{sat, efectivo}}$ (Conductividad hidráulica saturada de fondo):**
-   - Obtenida a partir de la textura USDA real reportada por SoilGrids 2.0 (Spec 004) según la tabla original de **Rawls, Brakensiek & Saxton (1982)** (*Estimation of soil water properties*, Trans. ASAE, Vol. 25, No. 5, pp. 1316–1320, Table 2, pág. 1318).
-   - Conversión de unidades estándar: $1\text{ cm/h} = 10\text{ mm/h} = 240\text{ mm/día}$.
-   - Los valores de media geométrica de conductividad hidráulica saturada están publicados en la **página 1318, Table 2** de Rawls et al. (1982) (*Estimation of Soil Water Properties*, Trans. ASAE, Vol. 25, No. 5, pp. 1316–1320, DOI: 10.13031/2013.33720). Se eliminó la columna de desvío estándar por no estar reportada en dicha unidad/columna en la Tabla 2 original:
+1. **$K_{\text{sat, efectivo}}$ (Conductividad hidráulica saturada de fondo — textura + napa/capa limitante):**
+   - Base textural: tabla original de **Rawls, Brakensiek & Saxton (1982)** (*Estimation of soil water properties*, Trans. ASAE, Vol. 25, No. 5, pp. 1316–1320, Table 2, pág. 1318). Conversión: $1\text{ cm/h} = 10\text{ mm/h} = 240\text{ mm/día}$.
 
    | Textura USDA (Clase) | $K_{sat}$ media (cm/h) | $K_{sat}$ efectiva (mm/día) |
    |---|---|---|
@@ -44,10 +42,14 @@ Donde:
    | Arcillo limosa (*Silty clay*) | 0,09 | **22** |
    | Arcillosa (*Clay*) | 0,06 | **14** |
 
-   - **Regla estricta de ausencia de datos de suelo:** Si no hay textura de SoilGrids ni de análisis de suelo, el valor de $K_{sat}$ es `null` (calidad `"descartada"`, nota `"Sin textura de suelo disponible; cálculo de vaciado suspendido"`). **Se prohíbe el uso de valores de respaldo por omisión silenciosos.**
-   - **Condicionamiento de campo:** Si el bajo conecta con napa freática superficial a menos de 0,5 m, la infiltración neta cae hacia cero ($K_{sat} \to 0$) y la evacuación ocurre casi exclusivamente por evapotranspiración ($ET_0$).
+   - **Limitación crítica marcada por el panel (napa y capa limitante):** el vaciado de los bajos **no** puede depender solo de la $K_{sat}$ de la textura superficial (0–30 cm), porque en los bajos de San Luis suele haber napa cercana, horizonte textural B2t o piso de compactación que impiden el drenaje vertical:
+     - Si el bajo tiene **napa freática somera** ($\le$ profundidad crítica, ej. `0,5 m`, *supuesto calibrable*), el drenaje vertical efectivo cae a cero ($K_{\text{sat, efectivo}} = 0$) y el vaciado depende exclusivamente de $ET_0$.
+     - Si se declara o cartografía una **capa limitante subsuperficial** (ej. horizonte Bt, tosca o compactación) con menor permeabilidad, rige la mínima conductividad de la columna: $K_{\text{sat, efectivo}} = \min(K_{\text{sat, textura}}, K_{\text{sat, capa limitante}})$.
+     - Si no hay dato de profundidad de napa ni de capa limitante, el sistema **no asume drenaje libre único**: informa el rango entre el escenario con textura superficial ($K_{\text{sat, textura}} + ET_0$) y el escenario impedido ($ET_0$ solo), advirtiendo la incertidumbre.
+   - **Regla estricta de ausencia de datos de suelo:** Si no hay textura de GeoINTA/SoilGrids ni análisis de suelo, $K_{sat}$ es `null` (calidad `"descartada"`, nota `"Sin textura de suelo disponible; cálculo de vaciado suspendido"`). **Se prohíbe el uso de valores de respaldo por omisión silenciosos.**
 2. **$ET_0$ (Evapotranspiración diaria de referencia):**
-   - Obtenida del promedio del mes del evento según FAO-56 Penman-Monteith (NASA POWER climatológica ya implementada en el módulo de balance hídrico). Típicamente $3\text{ a }7\text{ mm/día}$ en verano pampeano.
+   - Calculada por **Hargreaves-Samani (FAO-56, ec. 52)** utilizando **$T_{\max}$ y $T_{\min}$ medidas por la REM San Luis** (estación más cercana dentro de `SUPUESTO_REM_DISTANCIA_MAX_KM = 30 km`, con atribución obligatoria D-006).
+   - Solo si no hay estación REM en rango o faltan registros térmicos para la fecha, se degrada explícitamente a **NASA POWER** declarando el cambio de fuente.
 3. **Cálculo de días:**
 
 $$\Delta h_{\text{día}} = K_{\text{sat, efectivo}} + ET_0$$
@@ -71,19 +73,20 @@ El exceso de agua desplaza el oxígeno del espacio poroso del suelo (anoxia o hi
 3. Muerte del ápice meristemático si queda sumergido (etapas vegetativas tempranas en maíz y girasol).
 4. Aborto de estructuras reproductivas por estrés oxidativo y caída en la tasa de llenado de grano.
 
-### 3.2 Tabla verificada de mermas de rinde en función de días de encharcamiento ($h > 1\text{ cm}$)
+### 3.2 Tabla de mermas de rinde en función de días de encharcamiento ($h > 1\text{ cm}$)
 
-Conforme a la **Regla de datos del proyecto** (*"Ningún número sin fuente consultada en el documento original"*), cada fila incluye obligatoriamente DOI o enlace verificable que abre el documento, tabla o página exacta, y una frase textual corta del original que contiene el dato numérico. **Toda fila que no pudo ser abierta y leída directamente en la publicación original ha sido eliminada.**
+Según **D-007 punto 5**, los cultivos prioritarios para San Luis son **maíz, soja, girasol y maní** en sus etapas críticas (sorgo queda para una etapa posterior). Conforme a la **Regla de datos del proyecto** (*"Ningún número sin fuente consultada en el documento original; si no hay dato publicado con cita textual leída, queda `sin dato`"*):
 
-| Cultivo | Días con agua superficial ($h > 1\text{ cm}$) | Fenología / Etapa | Merma de rinde reportada | Fuente documental verificada en el original (documento + tabla/página / DOI / cita textual) |
+| Cultivo | Días con agua superficial ($h > 1\text{ cm}$) | Fenología / Etapa crítica | Merma de rinde reportada | Fuente documental verificada en el original (documento + tabla/página / DOI / cita textual) |
 |---|---|---|---|---|
-| **Trigo** (*Triticum aestivum*) y **Cebada** (*Hordeum vulgare*) | 15 a 20 días | Aparición de Hoja 7 a antesis (período crítico previo a floración) | **34 – 92 %** (trigo, experimentos E1 y E2)<br>**40 – 79 %** (cebada, experimentos E1 y E2) | De San Celedonio, R. P., Abeledo, L. G., & Miralles, D. J. (2014). *"Identifying the critical period for waterlogging on yield and its components in wheat and barley"*, *Plant and Soil*, 378(1-2):265–277. DOI: [10.1007/s11104-014-2028-6](https://doi.org/10.1007/s11104-014-2028-6). Texto completo en repositorio institucional FAUBA: [2014desanceledonio.pdf](http://ri.agro.uba.ar/files/download/articulo/2014desanceledonio.pdf) y CONICET Digital: [handle 11336/4210](http://hdl.handle.net/11336/4210). **Cita textual:** *"The greatest yield penalties occurred when waterlogging was applied from Leaf 7 appearance on the main stem to anthesis (from 34 to 92 % of losses in wheat, and from 40 to 79 % in barley for E1 and E2 respectively)"* (pág. 265 / Abstract). |
+| **Maíz** (*Zea mays*) | — | Vegetativo temprano (V4–V10) y floración (VT–R1) | **sin dato** | Sin publicación original abierta y verificada con cita textual en esta sesión; queda `sin dato` hasta leer el texto original. |
 | **Soja** (*Glycine max*) | Hasta 8 días (192 h) | Reproductivo / Llenado de grano (R5) | **20 – 39 %** (cultivares en R5) | Rhine, M. D., Stevens, G., Shannon, G., Wrather, A., & Sleper, D. (2010). *"Yield and nutritional responses to waterlogging of soybean cultivars"*, *Irrigation Science*, 28(2):135–142. DOI: [10.1007/s00271-009-0168-x](https://doi.org/10.1007/s00271-009-0168-x). **Cita textual:** *"Soybean yields from cultivars flooded at R5 were reduced by 20–39% compared to non-flooded checks."* (pág. 135 / Abstract). Ensayos con anegamiento continuo de hasta 192 h (8 días). |
 | **Girasol** (*Helianthus annuus*) | 3 días | Etapa vegetativa | **26 %** | Sandoval, M. N., Cirilo, A. G., Paytas, M. J., Zuil, S., & Izquierdo, N. G. (2024). *"Critical Periods for Waterlogging Effects on Yield and Grain Components in Sunflower (Helianthus annuus), Soybean (Glycine max) and Sorghum (Sorghum bicolor): A Comparative Study"*, *Journal of Agronomy and Crop Science*, 210(5): e12765. DOI: [10.1111/jac.12765](https://doi.org/10.1111/jac.12765). Repositorio INTA: [handle 20.500.12123/19493](http://hdl.handle.net/20.500.12123/19493). **Cita textual:** *"Sunflower expressed the most negative impact of waterlogging during the vegetative stages (26, 78 and 98% of yield losses with 3, 7 and 10 days, respectively)"* (Abstract). Ensayos en EEA INTA Reconquista con 3 días de anegamiento. |
 | **Girasol** (*Helianthus annuus*) | 7 días | Etapa vegetativa | **78 %** | Sandoval, M. N., Cirilo, A. G., Paytas, M. J., Zuil, S., & Izquierdo, N. G. (2024). *"Critical Periods for Waterlogging Effects on Yield and Grain Components in Sunflower (Helianthus annuus), Soybean (Glycine max) and Sorghum (Sorghum bicolor): A Comparative Study"*, *Journal of Agronomy and Crop Science*, 210(5): e12765. DOI: [10.1111/jac.12765](https://doi.org/10.1111/jac.12765). Repositorio INTA: [handle 20.500.12123/19493](http://hdl.handle.net/20.500.12123/19493). **Cita textual:** *"Sunflower expressed the most negative impact of waterlogging during the vegetative stages (26, 78 and 98% of yield losses with 3, 7 and 10 days, respectively)"* (Abstract). Ensayos en EEA INTA Reconquista con 7 días de anegamiento. |
 | **Girasol** (*Helianthus annuus*) | 10 días | Etapa vegetativa | **98 %** | Sandoval, M. N., Cirilo, A. G., Paytas, M. J., Zuil, S., & Izquierdo, N. G. (2024). *"Critical Periods for Waterlogging Effects on Yield and Grain Components in Sunflower (Helianthus annuus), Soybean (Glycine max) and Sorghum (Sorghum bicolor): A Comparative Study"*, *Journal of Agronomy and Crop Science*, 210(5): e12765. DOI: [10.1111/jac.12765](https://doi.org/10.1111/jac.12765). Repositorio INTA: [handle 20.500.12123/19493](http://hdl.handle.net/20.500.12123/19493). **Cita textual:** *"Sunflower expressed the most negative impact of waterlogging during the vegetative stages (26, 78 and 98% of yield losses with 3, 7 and 10 days, respectively)"* (Abstract). Ensayos en EEA INTA Reconquista con 10 días de anegamiento. |
+| **Maní** (*Arachis hypogaea*) | — | Floración, clavado y llenado de vainas | **sin dato** | Sin publicación original abierta y verificada con cita textual en esta sesión; queda `sin dato` hasta leer el texto original. |
 
-*(Cualquier otra combinación de cultivo, días o fenología sin ensayo medido y verificado en la publicación original devuelve `null` + calidad `'descartada'` con nota `'Sin ensayo agronómico verificado en original para esta condición'`. Por ejemplo, maíz no cuenta actualmente con filas verificadas en el original y queda descartado hasta disponer de publicación accesible con cita textual).*
+*(Cualquier combinación de cultivo, días o fenología marcada como `sin dato` o sin ensayo medido y verificado en la publicación original devuelve `null` + calidad `'descartada'` con nota `'sin dato: sin ensayo agronómico verificado en original para esta condición'`. Trigo/cebada y sorgo quedan fuera de esta etapa prioritaria según D-007 punto 5).*
 
 ### 3.3 Reglas de aplicación agronómica en el software
 
@@ -112,10 +115,11 @@ Cada valor con su `fuente`, `calidad` y `nota` (cultivo, etapa y referencia bibl
 ## 5. Criterios de Aceptación Técnicos
 
 1. **Balance de vaciado:**
-   - [ ] Test unitario que valida que el vaciado por infiltración y $ET_0$ consume exactamente el volumen almacenado ($h_{\text{final}} \to 0$).
-   - [ ] Cálculo de días determinístico y sin división por cero cuando la infiltración es muy baja.
+   - [ ] Test unitario que valida que el vaciado por infiltración efectiva ($K_{\text{sat, efectivo}}$ limitado por napa o capa limitante) y $ET_0$ (Hargreaves REM) consume exactamente el volumen almacenado ($h_{\text{final}} \to 0$).
+   - [ ] Si hay napa somera o capa limitante, $K_{\text{sat, efectivo}}$ se reduce o anula; sin dato de napa/capa limitante, se entrega rango entre escenario drenado e impedido.
+   - [ ] Cálculo de días determinístico y sin división por cero cuando la infiltración es nula o muy baja.
 2. **Estimación agronómica:**
-   - [ ] Tests de rango de merma para cultivos con ensayo verificado en el original (Trigo, Soja, Girasol) y retorno de `null` + `'descartada'` para cultivos sin ensayo verificado (Maíz), sin números mágicos hardcodeados.
+   - [ ] Tests de rango de merma para cultivos con ensayo verificado en el original (Soja, Girasol) y retorno de `null` + `'descartada'` para cultivos sin dato verificado (Maíz, Maní), sin números mágicos hardcodeados.
    - [ ] Rango devuelto siempre como tupla `(min_pct, max_pct)`.
 3. **Interfaz:**
    - [ ] Capa de visualización "Días de anegamiento" en el visor con paleta discreta (1 día, 2 días, 3-4 días, $\ge 5$ días).
