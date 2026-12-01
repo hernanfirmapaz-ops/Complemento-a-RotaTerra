@@ -14,10 +14,6 @@ from geoprocessing.agronomy.erosion_usle import (
     compute_usle_erosion_and_gullies,
     design_and_simulate_contour_terraces,
 )
-from geoprocessing.agronomy.seeding_and_rotation import (
-    calculate_seeding_and_fertilizer,
-    compare_triennial_rotations,
-)
 from geoprocessing.agronomy.zonation import ZONE_CATALOG, classify_hydro_agronomic_zones
 from geoprocessing.dem.quality import field_mask
 from geoprocessing.dem.terrain import (
@@ -1267,34 +1263,6 @@ def run_agronomic_toolkit(field_id: str, params: AgronomicToolkitIn) -> dict:
         active_mask=grids.get("active_mask") if "active_mask" in grids else None,
     )
 
-    # 5. Calculadora de Siembra y Fertilizante (Tablas INTA)
-    seeding_calc = calculate_seeding_and_fertilizer(
-        crop_code=params.crop_code,
-        field_area_ha=field["area_ha"],
-        soil_group=params.soil_group,
-        environment_zone=params.environment_zone,
-        target_yield_t_ha=params.target_yield_t_ha,
-    )
-
-    # 6. Comparador de Rotaciones Trienales (Secuencia A vs. Secuencia B)
-    rotation_comp = compare_triennial_rotations(
-        sequence_a_name=params.sequence_a_name,
-        sequence_a_crops=params.sequence_a_crops,
-        sequence_b_name=params.sequence_b_name,
-        sequence_b_crops=params.sequence_b_crops,
-        soil_group=params.soil_group,
-        design_storm_mm=params.storm_precipitation_mm,
-        mfd_area_m2=grids["mfd_area_m2"],
-        slope_pct=pct_grid,
-        spi=spi_grid,
-        mascara_lote=mascara,
-        pixel_size_m=dem.pixel,
-        sand_pct=sand_p,
-        silt_pct=silt_p,
-        clay_pct=clay_p,
-        active_mask=grids.get("active_mask") if "active_mask" in grids else None,
-    )
-
     # 2, 3 y 8. Clima diario NASA POWER + Tmax/Tmin REM (< 30 km) para ET0 Hargreaves (FAO-56 ec. 52)
     lon_c, lat_c = field["centroid"]
     daily_series, climate_source, climate_warnings = fetch_nasa_power_daily_series(lon_c, lat_c, years=3)
@@ -1369,8 +1337,6 @@ def run_agronomic_toolkit(field_id: str, params: AgronomicToolkitIn) -> dict:
         "water_balance_monthly": water_balance,
         "real_waterlogging_by_date": real_waterlogging,
         "contour_terraces": terraces_sim,
-        "seeding_calculator_inta": seeding_calc,
-        "rotation_comparator_3yr": rotation_comp,
         "ndvi_vigor_monitor": ndvi_res["summary"],
         "frost_risk_sowing": frost_risk,
         "warnings": all_warnings,

@@ -116,3 +116,39 @@ def test_spatial_distribution_and_scenario_comparison():
     meta, warnings = build_event_metadata("IMERG", 60.0, None, None, has_time_series=False, interval_minutes=None)
     assert meta["units"] == "mm"
     assert any("no se inventa intensidad" in w for w in warnings)
+
+
+def test_caudal_pico_descartado_y_cn_tr55_sin_respaldo_silencioso():
+    """Auditoria 30/11: caudal_pico_m3_s=None descartado, TR-55 contrastado y sin fallback silencioso."""
+    from geoprocessing.rainfall.nrcs_cn import CN_II_LOOKUP
+
+    # 1. Caudal pico descartado en distribute_event_runoff_mfd
+    res = compute_nrcs_cn(80.0, 75.0, "medium")
+    mfd_area = np.full((6, 6), 900.0, dtype="float32")
+    mascara = np.ones((6, 6), dtype=bool)
+    _, _, summary = distribute_event_runoff_mfd(res, mfd_area, mascara, 30.0, 10.0, 0.0)
+    assert summary["peak_discharge_m3_s"] is None
+    assert summary["caudal_pico_m3_s"] is None
+    assert summary["caudal_pico_estado"] == "descartado: requiere hidrograma (#75)"
+
+    # 2. lookup_cn_ii sin respaldo silencioso ante cobertura desconocida
+    with pytest.raises(ValueError, match="cobertura_desconocida"):
+        lookup_cn_ii("cobertura_inventada", "B")
+
+    # 3. Valores TR-55 Tabla 2-2b / 2-2c contrastados y trazabilidad por fila
+    assert CN_II_LOOKUP["soja_maiz_sd_buena"]["values"] == {"A": 64, "B": 75, "C": 82, "D": 85}
+    assert CN_II_LOOKUP["soja_maiz_convencional"]["values"] == {"A": 72, "B": 81, "C": 88, "D": 91}
+    assert CN_II_LOOKUP["soja_maiz_convencional"]["values"] != CN_II_LOOKUP["barbecho_suelo_desnudo"]["values"]
+    assert CN_II_LOOKUP["pastura_pradera_buena"]["values"] == {"A": 39, "B": 61, "C": 74, "D": 80}
+    assert "supuesto calibrable" in CN_II_LOOKUP["cultivo_cobertura_vicia_centeno"]["fuente_referencia"]
+    for code, entry in CN_II_LOOKUP.items():
+        assert "tr55_row" in entry, f"Falta tr55_row en {code}"
+        assert "fuente_referencia" in entry and entry["fuente_referencia"], f"Falta fuente_referencia en {code}"
+
+    # 4. Ajustes CN desde supuestos.py
+    cn_base, _ = lookup_cn_ii("soja_maiz_sd_buena", "B")
+    cn_alta, _ = lookup_cn_ii("soja_maiz_sd_buena", "B", cover_percent=75.0)
+    cn_baja, _ = lookup_cn_ii("soja_maiz_sd_buena", "B", cover_percent=10.0, compaction_high=True)
+    assert cn_base == 75.0
+    assert cn_alta == 73.0
+    assert cn_baja == 80.0

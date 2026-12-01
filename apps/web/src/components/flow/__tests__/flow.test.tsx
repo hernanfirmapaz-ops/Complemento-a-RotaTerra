@@ -902,5 +902,34 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       )
       expect(screen.getAllByText(remAttr).length).toBeGreaterThanOrEqual(1)
     })
+
+    it('muestra confianza "Sin evaluar" sin datos y caudal pico descartado (#75) en ResultStep', () => {
+      const runSinConfianzaNiPico = {
+        ...mockRun,
+        confidence: null,
+        spatial_summary: {
+          ...mockRun.spatial_summary,
+          peak_discharge_m3_s: null,
+          caudal_pico_m3_s: null,
+          caudal_pico_estado: 'descartado: requiere hidrograma (#75)',
+        },
+      }
+      render(
+        <ResultStep
+          stormMm={80}
+          run={runSinConfianzaNiPico}
+          runsList={[runSinConfianzaNiPico]}
+          toolkit={mockToolkit}
+          terrain={mockTerrain}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      expect(screen.getByText(/Indicador de confianza:\s*Sin evaluar/i)).toBeInTheDocument()
+      expect(screen.getByText('descartado: requiere hidrograma (#75)')).toBeInTheDocument()
+    })
   })
 })

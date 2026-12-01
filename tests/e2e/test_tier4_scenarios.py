@@ -94,8 +94,8 @@ def test_e2e_t4_s2_llanura_parcela_205_management_and_rotation_cu04(api_client: 
 
     api_client.post(f"/api/v1/fields/{fid}/hydrology/runoff-runs/{run_b['id']}/activate").raise_for_status()
     tk = api_client.post(f"/api/v1/fields/{fid}/hydrology/toolkit/run", json={"storm_precipitation_mm": 80.0}).json()
-    assert tk["rotation_comparator_3yr"]["delta_b_vs_a"]["soil_saved_by_b_tons"] > 0.0
-    assert tk["rotation_comparator_3yr"]["delta_b_vs_a"]["runoff_saved_by_b_mm"] > 0.0
+    assert tk["erosion_usle"]["mean_soil_loss_t_ha"] >= 0.0
+    assert "rotation_comparator_3yr" not in tk
 
     mesh = api_client.get(f"/api/v1/fields/{fid}/terrain/mesh?max_size=48").json()
     assert mesh["runoff_load_mm"] is not None
@@ -213,7 +213,7 @@ def test_e2e_t4_s5_offline_satellite_outage_and_cloud_resilience_r4(
     tk = api_client.post(f"/api/v1/fields/{fid}/hydrology/toolkit/run", json={}).json()
 
     assert tk["erosion_usle"]["mean_soil_loss_t_ha"] >= 0.0
-    assert tk["seeding_calculator_inta"]["seeds_to_sow_ha"] > 0
+    assert "seeding_calculator_inta" not in tk
     assert tk["ndvi_vigor_monitor"]["is_satellite_observed"] is False
     assert tk["ndvi_vigor_monitor"].get("scene_id") != "synthetic-ecohydro-proxy"
     assert "calibrada" not in tk["water_balance_monthly"]["source"].lower()

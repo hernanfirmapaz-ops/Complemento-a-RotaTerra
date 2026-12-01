@@ -51,10 +51,10 @@ export function ResultStep({
   const [comparison, setComparison] = useState<ScenarioComparisonOut | null>(null)
   const [comparing, setComparing] = useState(false)
 
-  // Indicador de confianza (SDD-003 §3)
+  // Indicador de confianza (SDD-003 §3; sin dato -> "sin evaluar", nunca "Medio")
   const confidence = run?.confidence
-  const confLevel = confidence?.level ?? 'medio'
-  const confScore = confidence ? Math.round(confidence.score * 100) : null
+  const confLevel = confidence?.level ?? 'sin_evaluar'
+  const confScore = confidence?.score !== null && confidence?.score !== undefined ? Math.round(confidence.score * 100) : null
 
   // Cálculo de métricas
   const runoffCoeff = run?.cn_result?.runoff_coefficient ?? null
@@ -169,7 +169,15 @@ export function ResultStep({
           >
             <span className="confidence-chip-dot" />
             <span className="confidence-chip-text">
-              Indicador de confianza: {confLevel === 'alto' ? 'Alto' : confLevel === 'bajo' ? 'Bajo' : 'Medio'} · DEM {terrain?.source?.nominal_resolution_m ?? 30} m
+              Indicador de confianza:{' '}
+              {confLevel === 'alto'
+                ? 'Alto'
+                : confLevel === 'medio'
+                  ? 'Medio'
+                  : confLevel === 'bajo'
+                    ? 'Bajo'
+                    : 'Sin evaluar'}{' '}
+              · DEM {terrain?.source?.nominal_resolution_m ?? 30} m
             </span>
             <Icon name={showConfidenceDetails ? 'chevron-up' : 'chevron-down'} size={14} />
           </button>
@@ -177,21 +185,17 @@ export function ResultStep({
           {showConfidenceDetails && (
             <div className="confidence-panel">
               <div className="confidence-panel-header">
-                Fundamento técnico del cálculo ({confScore !== null ? `${confScore}%` : 'Sin dato'}):
+                Fundamento técnico del cálculo ({confScore !== null ? `${confScore}%` : 'Sin evaluar'}):
               </div>
               <ul className="confidence-reasons-list">
-                {(confidence?.reasons ?? [
-                  'Relieve satelital Copernicus 30 m (precisión vertical ±2 m)',
-                  'Suelo por omisión, sin confirmar',
-                  'Tormenta de diseño regional basada en curva IDF transpuesta',
-                ]).map((reason, idx) => (
+                {(confidence?.reasons ?? ['Sin corrida o datos suficientes para evaluar confianza.']).map((reason, idx) => (
                   <li key={idx}>{reason}</li>
                 ))}
               </ul>
               <div className="confidence-notes-row">
-                <div><strong>Relieve:</strong> {confidence?.relief_note ?? 'Copernicus GLO-30 (30 m)'}</div>
-                <div><strong>Suelo:</strong> {confidence?.soil_note ?? 'Suelo por omisión, sin confirmar'}</div>
-                <div><strong>Lluvia:</strong> {confidence?.rain_note ?? 'Diseño regional IDF INA'}</div>
+                <div><strong>Relieve:</strong> {confidence?.relief_note ?? 'Sin evaluar'}</div>
+                <div><strong>Suelo:</strong> {confidence?.soil_note ?? 'Sin evaluar'}</div>
+                <div><strong>Lluvia:</strong> {confidence?.rain_note ?? 'Sin evaluar'}</div>
               </div>
             </div>
           )}
@@ -444,12 +448,18 @@ export function ResultStep({
               <span>Lámina de escorrentía directa Q:</span>
               <strong>{run?.cn_result?.runoff_q_mm !== undefined && run?.cn_result?.runoff_q_mm !== null ? `${run.cn_result.runoff_q_mm.toFixed(1)} mm` : 'Sin dato'}</strong>
             </div>
-            {run?.spatial_summary?.peak_discharge_m3_s !== undefined && run?.spatial_summary?.peak_discharge_m3_s !== null && (
-              <div className="tech-row">
-                <span>Caudal pico estimado:</span>
-                <strong>{run.spatial_summary.peak_discharge_m3_s.toFixed(2)} m³/s</strong>
-              </div>
-            )}
+            <div className="tech-row">
+              <span>Caudal pico estimado:</span>
+              <strong>
+                {run?.spatial_summary?.caudal_pico_m3_s !== undefined &&
+                run?.spatial_summary?.caudal_pico_m3_s !== null
+                  ? `${run.spatial_summary.caudal_pico_m3_s.toFixed(2)} m³/s`
+                  : run?.spatial_summary?.peak_discharge_m3_s !== undefined &&
+                      run?.spatial_summary?.peak_discharge_m3_s !== null
+                    ? `${run.spatial_summary.peak_discharge_m3_s.toFixed(2)} m³/s`
+                    : (run?.spatial_summary?.caudal_pico_estado ?? 'descartado: requiere hidrograma (#75)')}
+              </strong>
+            </div>
             {extInflowM3 > 0 && (
               <div className="tech-row">
                 <span>Aporte cuenca externa (buffer):</span>

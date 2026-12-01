@@ -13,11 +13,11 @@ Estado: **Integrada** = conectada y en uso · **Planificada** = aprobada, falta 
 | Capa | Fuente | Resolución / escala | Licencia | Acceso | Estado |
 |---|---|---|---|---|---|
 | Relieve | Relevamiento propio (dron RTK, LiDAR, GNSS) | 0,05–2 m | Del productor | Subida de GeoTIFF | Integrada |
-| Relieve | ICESat-2 ATL08 (LiDAR orbital de fotones) | Puntual (~11 m huella, 100 m paso) | Dominio público (NASA/NSIDC) | Earthdata / OpenAltimetry API | Planificada (spec 012) |
-| Relieve | Google GEM-15 DTM v1 | 15 m | CC BY 4.0 | Google Cloud Storage / COG | Planificada (spec 014) |
-| Relieve | IGN · MDT/MDE aerofotogramétrico | 5 m | IGN (citar fuente) | Descarga por hoja / Geoserver IGN | A verificar (cobertura en General Pedernera) |
+| Relieve | ICESat-2 ATL08 v7 (LiDAR orbital de fotones) | Puntual (~11 m huella, 100 m paso) | Dominio público (NASA/NSIDC) | Earthdata / `earthaccess` | Integrada (D-004 / #20) |
+| Relieve | Google GEM-15 DTM v1 | 15 m | CC BY 4.0 | Google Cloud Storage / COG | Evaluada, no preferida (D-001) |
+| Relieve | IGN · MDT/MDE aerofotogramétrico | 5 m | IGN (citar fuente) | Descarga por hoja / Geoserver IGN | No adquirida por ahora (D-002) |
 | Relieve | IGN · MDE-Ar v2.1 | 30 m | IGN (citar fuente) | Descarga por hoja / WCS | Planificada |
-| Relieve | Copernicus DEM GLO-30 | 30 m | Copernicus (libre con atribución) | AWS COG / OpenTopography | Integrada |
+| Relieve | Copernicus DEM GLO-30 | 30 m | Copernicus (libre con atribución) | AWS COG / OpenTopography | Integrada — DEM base (D-001, D-005) |
 | Relieve | FABDEM | 30 m | **CC BY-NC-SA 4.0 (no comercial)** | Tiles de data.bris | Planificada |
 | Relieve | NASADEM / SRTM | 30 m | Dominio público | OpenTopography | Integrada (respaldo) |
 | Suelos | Cartas de suelo INTA (GeoINTA) | 1:100.000 | INTA | WMS/WFS GeoINTA | A verificar (servicio y capas) |
@@ -203,6 +203,14 @@ Estado: **Integrada** = conectada y en uso · **Planificada** = aprobada, falta 
 - **Acceso:** Portal REM (`http://clima.sanluis.gob.ar/ObtenerCsv.aspx?...`, Windows-1252) y series publicadas en `data/rem_sanluis/`.
 - **Fecha de actualización:** 2026-11-30.
 - **Estado:** Integrada en `geoprocessing/rainfall/rem_sanluis.py` (#23, #120, #121, D-006). Prioridad dentro de los 30 km (`SUPUESTO_REM_DISTANCIA_MAX_KM`) para lluvia del evento, humedad antecedente de 5 días (AMC), Tmax/Tmin para ET0 Hargreaves (FAO-56 ec. 52) y recurrencias Gumbel observadas.
+
+### 6.5b Decisiones vigentes sobre fuentes (D-001 a D-006)
+Ver detalle completo y evidencia en [docs/registro-decisiones.md](registro-decisiones.md):
+- **D-001:** Copernicus GLO-30 (EGM2008) es el DEM base; GEM-15 (EGM96) y NASADEM (EGM96) quedan como alternativas no preferidas.
+- **D-002:** No adquirir por ahora el MDE IGN 5 m.
+- **D-003 / D-005:** Umbral de profundidad real de depresiones derivado de σ_NMAD por zona (llanura medanosa `0,38 m` → `0,88 m`; piedemonte `0,68 m` → `1,58 m`; sierra orientativo `2,09 m` → `4,86 m`).
+- **D-004:** Validación altimétrica con ICESat-2 ATL08 v7 convirtiendo explícitamente los geoides (EGM2008 / EGM96 en `data/geoid/`).
+- **D-006:** Uso y redistribución de series REM San Luis con atribución obligatoria de la Universidad de La Punta.
 
 ### 6.6 NISAR SME2 (NASA-ISRO SAR Mission - Soil Moisture)
 - **Proveedor:** Misión conjunta NASA / ISRO.

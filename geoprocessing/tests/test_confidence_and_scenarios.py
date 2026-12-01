@@ -74,6 +74,15 @@ def test_confidence_soil_without_source_is_not_attributed_to_inta():
     assert not any("INTA" in r for r in ci["reasons"])
 
 
+def test_confidence_without_relief_and_soil_data_returns_sin_evaluar():
+    """Sin datos de relieve (pendiente) ni suelo confirmado, devuelve 'sin_evaluar' (no 'medio')."""
+    ci = compute_confidence_indicator(mean_slope_pct=None, soil_source=None)
+    assert ci["level"] == "sin_evaluar"
+    assert ci["score"] is None
+    assert ci["relief_note"] == "Sin evaluar"
+    assert ci["soil_note"] == "Sin evaluar"
+
+
 def test_confidence_rain_sources_are_named_exactly():
     """Cada fuente de lluvia se nombra con su resolución real; ninguna cae en una curva IDF inexistente."""
     assert "IMERG" in compute_confidence_indicator(rain_source_type="IMERG")["rain_note"]

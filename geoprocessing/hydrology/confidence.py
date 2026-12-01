@@ -9,7 +9,17 @@ from __future__ import annotations
 
 from typing import Literal
 
-from geoprocessing.supuestos import SUPUESTO_CUENCA_TRUNCADA_PENALIZACION_CONFIANZA
+from geoprocessing.supuestos import (
+    SUPUESTO_CONFIANZA_DEM_ALTA_RES_M,
+    SUPUESTO_CONFIANZA_PENDIENTE_LLANA_PCT,
+    SUPUESTO_CONFIANZA_PESO_LLUVIA,
+    SUPUESTO_CONFIANZA_PESO_RELIEVE,
+    SUPUESTO_CONFIANZA_PESO_SUELO,
+    SUPUESTO_CONFIANZA_SCORE_RELIEVE_MIN_ALTO,
+    SUPUESTO_CONFIANZA_UMBRAL_ALTO,
+    SUPUESTO_CONFIANZA_UMBRAL_MEDIO,
+    SUPUESTO_CUENCA_TRUNCADA_PENALIZACION_CONFIANZA,
+)
 
 
 def compute_confidence_indicator(
@@ -41,12 +51,24 @@ def compute_confidence_indicator(
 
     res_m = max(0.5, float(resolution_m))
 
-    # 1. Componente Relieve (peso 0.40)
-    is_high_res_dem = res_m <= 2.5 or (source_id or "").lower() in ("drone", "lidar", "dron_local", "uploaded_highres")
+    # 1. Componente Relieve
+    alta_res_m = float(SUPUESTO_CONFIANZA_DEM_ALTA_RES_M.valor)
+    is_high_res_dem = res_m <= alta_res_m or (source_id or "").lower() in ("drone", "lidar", "dron_local", "uploaded_highres")
+
+    soil_key = (soil_source or "default").lower()
+    if mean_slope_pct is None and (soil_source is None or soil_key == "default"):
+        return {
+            "level": "sin_evaluar",
+            "score": None,
+            "reasons": ["Faltan datos de relieve (pendiente) y fuente de suelos para evaluar confianza."],
+            "relief_note": "Sin evaluar",
+            "soil_note": "Sin evaluar",
+            "rain_note": RAIN_SOURCES.get((rain_source_type or "manual").lower(), RAIN_SOURCES["manual"])["note"],
+        }
 
     if mean_slope_pct is None:
         is_flat_plain = False
-        score_relief = 0.40
+        score_relief = float(SUPUESTO_CONFIANZA_PESO_RELIEVE.valor)
         relief_note = (
             f"DEM local alta precisión ({res_m:.1f} m) · pendiente sin dato"
             if is_high_res_dem
@@ -55,7 +77,7 @@ def compute_confidence_indicator(
         reasons.append("Pendiente media del lote sin dato; relieve sin confirmación topográfica")
     else:
         slope_pct = max(0.0, float(mean_slope_pct))
-        is_flat_plain = slope_pct < 0.3
+        is_flat_plain = slope_pct < float(SUPUESTO_CONFIANZA_PENDIENTE_LLANA_PCT.valor)
 
         if is_high_res_dem:
             score_relief = 0.95
@@ -73,34 +95,38 @@ def compute_confidence_indicator(
             relief_note = f"Copernicus GLO-30 ({res_m:.0f} m)"
             reasons.append(f"Relieve satelital Copernicus {res_m:.0f} m con pendiente moderada ({slope_pct:.1f}%)")
 
-    # 2. Componente Suelo (peso 0.30)
-    # Cada fuente declara exactamente de dónde sale el dato: nunca se atribuye
-    # el suelo a una fuente que no se consultó (AGENTS.md, regla de fuentes).
-    soil_key = (soil_source or "default").lower()
+    # 2. Componente Suelo
     soil_info = SOIL_SOURCES.get(soil_key, SOIL_SOURCES["default"])
     score_soil = soil_info["score"]
     soil_note = soil_info["note"]
     reasons.append(soil_info["reason"])
 
-    # 3. Componente Precipitación (peso 0.30)
+    # 3. Componente Precipitación
     rain_key = (rain_source_type or "manual").lower()
     rain_info = RAIN_SOURCES.get(rain_key, RAIN_SOURCES["manual"])
     score_rain = rain_info["score"]
     rain_note = rain_info["note"]
     reasons.append(rain_info["reason"])
 
-    # Ponderación global
-    final_score = round(0.40 * score_relief + 0.30 * score_soil + 0.30 * score_rain, 2)
+    # Ponderación global desde supuestos.py
+    w_rel = float(SUPUESTO_CONFIANZA_PESO_RELIEVE.valor)
+    w_suelo = float(SUPUESTO_CONFIANZA_PESO_SUELO.valor)
+    w_lluv = float(SUPUESTO_CONFIANZA_PESO_LLUVIA.valor)
+    final_score = round(w_rel * score_relief + w_suelo * score_soil + w_lluv * score_rain, 2)
 
     if upstream_catchment_truncated:
         penalty = float(SUPUESTO_CUENCA_TRUNCADA_PENALIZACION_CONFIANZA.valor)
         final_score = max(0.10, round(final_score - penalty, 2))
         reasons.append("Cuenca de aporte externa truncada al límite de 10 km (caudal y volumen entrante son un piso mínimo)")
 
-    level: Literal["alto", "medio", "bajo"]
-    if final_score >= 0.80 and score_relief >= 0.60 and not upstream_catchment_truncated:
+    level: Literal["alto", "medio", "bajo", "sin_evaluar"]
+    if (
+        final_score >= float(SUPUESTO_CONFIANZA_UMBRAL_ALTO.valor)
+        and score_relief >= float(SUPUESTO_CONFIANZA_SCORE_RELIEVE_MIN_ALTO.valor)
+        and not upstream_catchment_truncated
+    ):
         level = "alto"
-    elif final_score >= 0.55 and not (is_flat_plain and not is_high_res_dem):
+    elif final_score >= float(SUPUESTO_CONFIANZA_UMBRAL_MEDIO.valor) and not (is_flat_plain and not is_high_res_dem):
         level = "medio"
     else:
         level = "bajo"

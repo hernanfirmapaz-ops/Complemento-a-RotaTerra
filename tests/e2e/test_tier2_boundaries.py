@@ -666,20 +666,12 @@ def test_e2e_t2_f8_04_toolkit_before_hydrology_or_dem_404(api_client: TestClient
     assert api_client.post(f"/api/v1/fields/{f['id']}/hydrology/toolkit/run", json={}).status_code == 404
 
 
-def test_e2e_t2_f8_05_rotation_comparator_identical_sequences(field_with_sloped_dem: tuple[str, dict], api_client: TestClient):
+def test_e2e_t2_f8_05_rotation_comparator_not_exposed_in_api(field_with_sloped_dem: tuple[str, dict], api_client: TestClient):
     fid, _ = field_with_sloped_dem
     api_client.post(f"/api/v1/fields/{fid}/hydrology/static", json={}).raise_for_status()
-    seq = ["soja_maiz_sd_buena", "trigo_cereal_invierno_sd", "soja_maiz_sd_buena"]
-    tk = api_client.post(
-        f"/api/v1/fields/{fid}/hydrology/toolkit/run",
-        json={"sequence_a_crops": seq, "sequence_b_crops": seq},
-    ).json()
-    delta = tk["rotation_comparator_3yr"]["delta_b_vs_a"]
-    assert delta["runoff_change_3yr_mm"] == 0.0
-    assert delta["soil_loss_change_3yr_t_ha"] == 0.0
-    assert delta["soil_saved_by_b_tons"] == 0.0
-    assert delta["runoff_saved_by_b_mm"] == 0.0
-    assert delta["cover_gain_pct"] == 0.0
+    tk = api_client.post(f"/api/v1/fields/{fid}/hydrology/toolkit/run", json={}).json()
+    assert "rotation_comparator_3yr" not in tk
+    assert "seeding_calculator_inta" not in tk
 
 
 # ===========================================================================
@@ -835,8 +827,6 @@ def test_e2e_t2_f10_05_nested_schema_parity_2d_zonation_toolkit(field_with_slope
         "water_balance_monthly",
         "real_waterlogging_by_date",
         "contour_terraces",
-        "seeding_calculator_inta",
-        "rotation_comparator_3yr",
         "ndvi_vigor_monitor",
         "frost_risk_sowing",
     ):

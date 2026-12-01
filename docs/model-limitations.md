@@ -32,8 +32,10 @@ Este documento detalla el alcance científico, las hipótesis operativas, las fu
    - Por defecto se adopta la relación estándar $\lambda = 0.20$ (o $\lambda = 0.05$ según parametrización moderna).
 2. **Condición de Humedad Antecedente (AMC I, II, III):**
    - El CN de catálogo corresponde a humedad media (AMC II). Para suelos secos o saturados, se aplican las correcciones estándar de Sobhani (1975) / Hawkins et al. (1985).
-3. **Distribución espacial uniforme de la precipitación:**
+3. **Distribución espacial uniforme de la precipitación y alcance de caudal pico:**
    - En tormentas convectivas estivales pueden existir gradientes pluviométricos severos dentro de un mismo establecimiento. El modelo asume precipitación uniforme sobre la máscara del lote salvo que se cargue una grilla raster de radar meteorológico o red de pluviómetros distribuidos.
+   - La tabla base de Curva Número (`CN_II_LOOKUP`) está contrastada fila por fila con USDA-NRCS TR-55 (1986, Tablas 2-2b y 2-2c); las coberturas sin equivalente directo (ej. vicia/centeno) se declaran como **supuesto calibrable** y las coberturas desconocidas producen error explícito (sin respaldo silencioso).
+   - El caudal pico estático (`caudal_pico_m3_s`) se devuelve como `null` con estado `"descartado: requiere hidrograma (#75)"` porque el método NRCS-CN por sí solo estima lámina acumulada y no tiempo de concentración ni hidrograma.
 
 ---
 
@@ -53,7 +55,8 @@ Este documento detalla el alcance científico, las hipótesis operativas, las fu
 ### 4.1 Herramienta 1: Erosión Hídrica USLE / RUSLE y Cárcevas
 - **Modelo:** Wischmeier & Smith (1978), Renard et al. (1997).
 - **Factor topográfico LS 2D:** Desmet & Govers (1996) / Moore & Burch (1986). La longitud de pendiente está acotada a un valor conservador máximo de 180 m en ausencia de terrazas.
-- **Erosividad de tormenta ($EI_{30}$):** Si no se ingresa la intensidad máxima en 30 minutos ($I_{30}$), se emplea la correlación empírica pampeana conservadora $I_{30} \approx \min(75, 0.65 \cdot P)$ (Lombardi Neto et al. 1980; Bertoni & Lombardi Neto 1990).
+- **Erosividad de tormenta ($EI_{30}$):** Si no se ingresa la intensidad máxima en 30 minutos ($I_{30}$), se emplea el supuesto empírico declarado $I_{30} \approx \min(75, 0{,}65 \cdot P)$ (`SUPUESTO_I30_RATIO_PRECIPITACION` y `SUPUESTO_I30_TOPE_MAX_MM_H` en `geoprocessing/supuestos.py`; calibrable).
+- **Materia orgánica por defecto:** En ausencia de análisis de laboratorio o SoilGrids, `SUPUESTO_MATERIA_ORGANICA_PCT = 2,5 %` es un supuesto calibrable.
 - **Sediment Delivery Ratio (SDR):** Basado en relación empírica con escorrentía superficial (Williams & Berndt 1977, USDA SCS-TP-149). Proporciona estimaciones comparativas para toma de decisiones, no mediciones gravimétricas de sedimentos transportados.
 
 ### 4.2 Herramienta 2: Balance Hídrico Mensual y Evapotranspiración ($ET_0$)
@@ -68,15 +71,11 @@ Este documento detalla el alcance científico, las hipótesis operativas, las fu
 - **Criterio de diseño:** Intervalo vertical (VI) y espaciamiento horizontal (HI) según directrices de conservación de suelos INTA / USDA-NRCS ($VI \approx 0.30 \cdot (S/3 + 2)$).
 - **Hipótesis de cálculo:** Supone lomos de terraza correctamente compactados y mantenidos a cota uniforme, sin roturas ni desbordes localizados.
 
-### 4.5 Herramienta 5: Calculadora de Siembra y Fertilización (Funciones de Rotaterra)
-- **Delimitación de alcance:** La calculadora de dosis de semilla, densidad y fertilización N-P-S corresponde al dominio productivo y económico de **Rotaterra** (funciones de Rotaterra). Se encuentra excluida de la interfaz de usuario del Complemento a RotaTerra.
-- **Parámetros:** Tablas agronómicas de recomendación de densidades y coeficientes de logro según ambiente topográfico (loma, media loma, bajo) del INTA Manfredi / Pergamino.
-- **Ajuste requerido:** El poder germinativo (PG) y el peso de mil granos (PMG) deben ajustarse con el marbete del lote comercial de semilla a sembrar.
+### 4.5 Herramienta 5: Calculadora de Siembra y Fertilización (Funciones de Rotaterra — desconectada de la API)
+- **Delimitación de alcance:** La calculadora de dosis de semilla, densidad y fertilización N-P-S corresponde al dominio productivo y económico de **Rotaterra** (`AGENTS.md`). Se encuentra desconectada de las rutas de la API y excluida de la interfaz del Complemento a RotaTerra (`seeding_and_rotation.py` permanece solo como módulo de biblioteca).
 
-### 4.6 Herramienta 6: Comparador de Rotaciones Trienales (Funciones de Rotaterra)
-- **Delimitación de alcance:** La comparación económica y de márgenes de rotaciones de cultivos pertenece al sistema central **Rotaterra** (funciones de Rotaterra / alcance de Rotaterra). Queda fuera de la interfaz del Complemento a RotaTerra, el cual se restringe a procesos físicos de escurrimiento, suelo y erosión.
-- **Enfoque:** Evaluación multianual del impacto de secuencias de cultivos (coberturas invernales, gramíneas de verano, leguminosas) sobre el número de curva ponderado ($CN$) y la tasa de pérdida de suelo anualizada.
-- **Limitación:** Es una herramienta comparativa de escenarios de manejo; no modela dinámica microbiológica ni ciclado biogeoquímico de nutrientes a largo plazo.
+### 4.6 Herramienta 6: Comparador de Rotaciones Trienales (Funciones de Rotaterra — desconectada de la API)
+- **Delimitación de alcance:** La comparación de rotaciones de cultivos pertenece al sistema central **Rotaterra** (`AGENTS.md`). Se encuentra desconectada de la API y excluida de la interfaz del Complemento a RotaTerra.
 
 ### 4.7 Herramienta 7: Monitor de Vigor Satelital (NDVI Sentinel-2 STAC)
 - **Fuente:** Imágenes ópticas Sentinel-2 L2A procesadas en reflectancia de superficie (BOA).
