@@ -931,5 +931,28 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText(/Indicador de confianza:\s*Sin evaluar/i)).toBeInTheDocument()
       expect(screen.getByText('descartado: requiere hidrograma (#75)')).toBeInTheDocument()
     })
+
+    it('muestra aviso fijo de Sierra sin validar (D-005) en ResultStep', () => {
+      const avisoSierra = 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'
+      const runSierra = {
+        ...mockRun,
+        warnings: [avisoSierra],
+      }
+      render(
+        <ResultStep
+          stormMm={80}
+          run={runSierra}
+          runsList={[runSierra]}
+          toolkit={mockToolkit}
+          terrain={mockTerrain}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      expect(screen.getByText(new RegExp(avisoSierra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument()
+    })
   })
 })

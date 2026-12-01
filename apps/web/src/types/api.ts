@@ -263,6 +263,8 @@ export interface HydrologySummaryOut {
   upstream_catchment_total_ha?: number | null
   upstream_catchment_external_ha?: number | null
   upstream_catchment_warning?: string | null
+  aviso_zona?: string | null
+  depression_threshold_d003?: Record<string, unknown> | null
 }
 
 export interface ContoursOut {

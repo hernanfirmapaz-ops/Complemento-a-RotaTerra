@@ -97,7 +97,15 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
     resumen = (hidro or {}).get("summary", {})
     f_hid = _fecha((hidro or {}).get("processed_at"))
     sin_hidro = "Sin hidrología estática calculada para el lote."
+    sierra_aviso = (
+        "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)"
+        if (resumen.get("depression_threshold_d003") or {}).get("zona") == "sierra"
+        or "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)" in (hidro or {}).get("warnings", [])
+        else None
+    )
     nota_mde = f"Datum {terreno['quality'].get('vertical_datum')}" if terreno else sin_relieve
+    if sierra_aviso and resumen.get("mean_slope_in_field_pct") is not None:
+        nota_mde = f"{nota_mde} · {sierra_aviso}"
     out.append(_obs(lote, f_hid, "pendiente_media_pct", resumen.get("mean_slope_in_field_pct"), "%",
                     fuente_mde, res_mde, cal_mde,
                     nota_mde if resumen.get("mean_slope_in_field_pct") is not None else sin_hidro))
@@ -107,8 +115,8 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
         ("aporte_externo_ha", "external_inflow_ha", "ha"),
     ):
         valor = resumen.get(clave) if hidro else None
-        out.append(_obs(lote, f_hid, variable, valor, unidad, fuente_mde, res_mde, cal_mde,
-                        "" if valor is not None else sin_hidro))
+        nota_item = (sierra_aviso or "") if valor is not None else sin_hidro
+        out.append(_obs(lote, f_hid, variable, valor, unidad, fuente_mde, res_mde, cal_mde, nota_item))
 
     # --- Suelo (spec 004) ---
     tiene_suelo = bool(suelo and suelo.get("soil_group"))

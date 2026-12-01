@@ -82,6 +82,9 @@ LIMITACIONES_FASE1 = [
 ]
 
 
+SIERRA_UNVALIDATED_WARNING = "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)"
+
+
 def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> float | None:
     """Calcula el porcentaje de superficie anegable respecto al área total del lote (1 decimal).
 
@@ -207,6 +210,17 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         vertical_accuracy_m=vert_acc,
         terrain_zone=terrain_zone,
     )
+
+    if terrain_zone == "sierra":
+        d003_info["aviso"] = SIERRA_UNVALIDATED_WARNING
+        existing_codes = {w.get("code") for w in terreno.get("quality", {}).get("warnings", [])}
+        if "zona_sierra_sin_validar" not in existing_codes:
+            terreno.setdefault("quality", {}).setdefault("warnings", []).append({
+                "code": "zona_sierra_sin_validar",
+                "level": "advertencia",
+                "message": SIERRA_UNVALIDATED_WARNING,
+            })
+            store.save_terrain(field_id, terreno)
 
     from geoprocessing.dem.quality import check_depression_artifacts
 
@@ -458,6 +472,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "upstream_depressions_storage_m3": upstream_storage_m3,
         "upstream_depressions": upstream_depressions_list,
         "depression_threshold_d003": d003_info,
+        "aviso_zona": SIERRA_UNVALIDATED_WARNING if terrain_zone == "sierra" else None,
         "fuente_dem_desconocida": fuente_desconocida,
         "cuenca_vertiente": {
             "area_total_ha": catchment_res.total_area_ha,
@@ -494,6 +509,8 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         )
     if catchment_res.warning and catchment_res.warning not in avisos:
         avisos.append(catchment_res.warning)
+    if terrain_zone == "sierra" and SIERRA_UNVALIDATED_WARNING not in avisos:
+        avisos.append(SIERRA_UNVALIDATED_WARNING)
     if flowpath_info["alerta_ign"]:
         avisos.append(flowpath_info["alerta_ign"])
     elif flowpath_info["lote_en_via_de_escurrimiento"]:
