@@ -84,9 +84,9 @@ def classify_hydro_agronomic_zones(
     twi_fld = twi[in_field]
     spi_fld = spi[in_field]
 
-    z_p65 = float(np.percentile(z_fld, 65))
-    twi_p82 = float(np.percentile(twi_fld, 82))
-    spi_p85 = float(np.percentile(spi_fld, 85))
+    z_p65 = float(np.percentile(z_fld, float(supuestos.SUPUESTO_ZONACION_Z_PERCENTIL_LOMA.valor)))
+    twi_p82 = float(np.percentile(twi_fld, float(supuestos.SUPUESTO_ZONACION_TWI_PERCENTIL_BAJO.valor)))
+    spi_p85 = float(np.percentile(spi_fld, float(supuestos.SUPUESTO_ZONACION_SPI_PERCENTIL_CAUCE.valor)))
 
     # Reglas de asignación por celda válida:
     # Por defecto: Media loma (2); si cota >= P65 y TWI moderado -> Loma (1)
@@ -94,13 +94,17 @@ def classify_hydro_agronomic_zones(
     high_ground = valid & (z >= z_p65) & (twi < twi_p82)
     zone_grid[high_ground] = 1
 
-    # Vías de escurrimiento concentrado (3): SPI en el 15 % superior y pendiente > 0,6 %
-    concentrated_flow = valid & (spi >= max(0.5, spi_p85)) & (slope_pct >= 0.6)
+    # Vías de escurrimiento concentrado (3): SPI en el percentil superior y pendiente >= umbral
+    spi_min_cauce = float(supuestos.SUPUESTO_ZONACION_SPI_MIN_CAUCE.valor)
+    pend_min_cauce = float(supuestos.SUPUESTO_ZONACION_PENDIENTE_MIN_CAUCE_PCT.valor)
+    concentrated_flow = valid & (spi >= max(spi_min_cauce, spi_p85)) & (slope_pct >= pend_min_cauce)
     zone_grid[concentrated_flow] = 3
 
-    # Bajos receptores / anegables (4): depresión > 0.08 m, TWI en el 18 % superior con baja pendiente,
+    # Bajos receptores / anegables (4): depresión >= umbral (0.08 m), TWI elevado con baja pendiente,
     # o profundidad 2D simulada >= ponding_threshold_m
-    low_wet = valid & ((sink_depth_m >= 0.08) | ((twi >= twi_p82) & (slope_pct < 1.2)))
+    dep_min_m = float(supuestos.SUPUESTO_ZONACION_DEPRESION_MIN_M.valor)
+    pend_max_bajo = float(supuestos.SUPUESTO_ZONACION_PENDIENTE_MAX_BAJO_PCT.valor)
+    low_wet = valid & ((sink_depth_m >= dep_min_m) | ((twi >= twi_p82) & (slope_pct < pend_max_bajo)))
     if max_water_depth_m is not None:
         low_wet = low_wet | (valid & np.isfinite(max_water_depth_m) & (max_water_depth_m >= ponding_threshold_m))
     zone_grid[low_wet] = 4
@@ -132,25 +136,20 @@ def classify_hydro_agronomic_zones(
             "management_guideline": meta["management_guideline"],
         })
 
-    # Evaluación de transitabilidad de maquinaria (Fase 5, SDD §14 Fase 5)
-    base_wait_days = {"A": 1.0, "B": 2.0, "C": 3.5, "D": 5.5}.get(soil_group, 2.5)
-    wet_share = (pct_by_zone[3] + pct_by_zone[4]) / 100.0
-    est_wait_days_lows = round(base_wait_days * (1.35 + 1.1 * wet_share), 1)
-    est_wait_days_highs = round(max(0.5, base_wait_days * 0.65), 1)
+    # Evaluación de transitabilidad de maquinaria (sin días de piso; la ganadería queda fuera del Complemento)
+    umbral_alto_pct = float(supuestos.SUPUESTO_ZONACION_BAJO_AREA_RIESGO_ALTO_PCT.valor)
+    umbral_mod_pct = float(supuestos.SUPUESTO_ZONACION_BAJO_AREA_RIESGO_MOD_PCT.valor)
 
-    if pct_by_zone[4] >= 22.0 or soil_group in ("C", "D"):
+    if pct_by_zone[4] >= umbral_alto_pct or soil_group in ("C", "D"):
         traffic_risk = "alto"
         traffic_note = (
-            f"Riesgo alto de falta de piso en bajos ({pct_by_zone[4]:.1f} % del lote en Ambiente 4, "
-            f"suelo grupo {soil_group}). Espera estimada post-tormenta fuerte: ~{est_wait_days_lows} días en bajos "
-            f"vs. ~{est_wait_days_highs} días en lomas."
+            f"Riesgo alto de falta de piso para maquinaria en bajos ({pct_by_zone[4]:.1f} % del lote en Ambiente 4, "
+            f"suelo grupo {soil_group})."
         )
-    elif pct_by_zone[4] >= 10.0:
+    elif pct_by_zone[4] >= umbral_mod_pct:
         traffic_risk = "moderado"
         traffic_note = (
-            f"Transitabilidad condicionada en sectores bajos ({pct_by_zone[4]:.1f} % del lote). "
-            f"Planificar ingreso de pulverizadora/sembradora separando lomas (~{est_wait_days_highs} días) "
-            f"de bajos (~{est_wait_days_lows} días)."
+            f"Transitabilidad de maquinaria condicionada en sectores bajos ({pct_by_zone[4]:.1f} % del lote en Ambiente 4)."
         )
     else:
         traffic_risk = "bajo"
@@ -158,11 +157,12 @@ def classify_hydro_agronomic_zones(
             f"Buena transitabilidad general ({100.0 - pct_by_zone[4]:.1f} % del lote fuera de bajos receptores)."
         )
 
+    p_resumen = float(supuestos.SUPUESTO_ZONACION_TWI_SPI_PERCENTIL_RESUMEN.valor)
     rotaterra_criteria = [
         f"Zonificación por ambientes: {pct_by_zone[1]:.1f} % Loma bien drenada, {pct_by_zone[2]:.1f} % Media loma, "
         f"{pct_by_zone[3]:.1f} % Vías de escurrimiento concentrado y {pct_by_zone[4]:.1f} % Bajos receptores.",
         traffic_note,
-        "Integración con rotación trienal RotaTerra: en lotes con más de 10 % en Ambiente 3 (vías concentradas), "
+        f"Integración con rotación trienal RotaTerra: en lotes con más de {umbral_mod_pct:.0f} % en Ambiente 3 (vías concentradas), "
         "priorizar puente verde invernal (cultivo de cobertura gramínea + leguminosa) entre campañas estivales.",
         "Advertencia técnica SDD §14 Fase 5: esta clasificación es una variable topográfica-hidrológica dentro "
         "del análisis multicriterio; debe cruzarse con profundidad de napa, salinidad/sodicidad, textura e "
@@ -171,15 +171,13 @@ def classify_hydro_agronomic_zones(
 
     return zone_grid, {
         "twi_field_mean": round(float(twi_fld.mean()), 2),
-        "twi_field_p90": round(float(np.percentile(twi_fld, 90)), 2),
+        "twi_field_p90": round(float(np.percentile(twi_fld, p_resumen)), 2),
         "spi_field_mean": round(float(spi_fld.mean()), 3),
-        "spi_field_p90": round(float(np.percentile(spi_fld, 90)), 3),
+        "spi_field_p90": round(float(np.percentile(spi_fld, p_resumen)), 3),
         "zones": zones_summary,
         "trafficability": {
             "risk_level": traffic_risk,
             "soil_group_assumed": soil_group,
-            "estimated_wait_days_high_ground": est_wait_days_highs,
-            "estimated_wait_days_low_ground": est_wait_days_lows,
             "summary": traffic_note,
         },
         "rotaterra_criteria": rotaterra_criteria,

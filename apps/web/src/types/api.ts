@@ -295,8 +295,6 @@ export interface AgronomicZonationOut {
   trafficability: {
     risk_level: string
     soil_group_assumed: string
-    estimated_wait_days_high_ground: number
-    estimated_wait_days_low_ground: number
     summary: string
   }
   rotaterra_criteria: string[]
@@ -406,6 +404,8 @@ export interface SpatialRunoffSummaryOut {
   potential_depression_retention_m3: number
   net_outflow_potential_m3: number
   peak_discharge_m3_s?: number | null
+  caudal_pico_m3_s?: number | null
+  caudal_pico_estado?: string | null
   max_cell_cumulative_runoff_m3: number
   max_cell_runoff_load_mm: number
   mean_cell_runoff_load_mm: number
@@ -434,8 +434,8 @@ export interface Hydrodynamic2DSummaryOut {
 }
 
 export interface ConfidenceIndicator {
-  level: 'alto' | 'medio' | 'bajo'
-  score: number
+  level: 'alto' | 'medio' | 'bajo' | 'sin_evaluar'
+  score: number | null
   reasons: string[]
   relief_note: string
   soil_note: string
@@ -664,54 +664,6 @@ export interface AgronomicToolkitOut {
     soil_loss_saved_tons: number
     erosion_reduction_pct: number
     terraces_geojson: GeoJSON.FeatureCollection
-  }
-  seeding_calculator_inta: {
-    crop_label: string
-    sowing_window_inta: string
-    target_plants_ha: number
-    achievement_ratio_pct: number
-    seeds_to_sow_ha: number
-    seeds_per_linear_m: number
-    seed_density_kg_ha: number
-    total_seed_kg_for_field: number
-    commercial_bags_needed: number
-    bag_unit: string
-    target_yield_t_ha: number
-    nutrients_required_kg_ha: {
-      N: number
-      P_elemental: number
-      P2O5_equiv: number
-      S: number
-    }
-    commercial_fertilizer_guide_kg_ha: {
-      MAP_11_52_0_kg_ha: number
-      Urea_46_0_0_kg_ha: number
-      Yeso_agricola_17S_kg_ha: number
-    }
-  }
-  rotation_comparator_3yr: {
-    design_storm_mm: number
-    sequence_a: {
-      name: string
-      mean_cn_3yr: number
-      mean_cover_pct_3yr: number
-      cumulative_runoff_3yr_mm: number
-      cumulative_soil_loss_3yr_t_ha: number
-      cumulative_field_soil_loss_3yr_tons: number
-    }
-    sequence_b: {
-      name: string
-      mean_cn_3yr: number
-      mean_cover_pct_3yr: number
-      cumulative_runoff_3yr_mm: number
-      cumulative_soil_loss_3yr_t_ha: number
-      cumulative_field_soil_loss_3yr_tons: number
-    }
-    delta_b_vs_a: {
-      soil_saved_by_b_tons: number
-      runoff_saved_by_b_mm: number
-      cover_gain_pct: number
-    }
   }
   ndvi_vigor_monitor: {
     source: string

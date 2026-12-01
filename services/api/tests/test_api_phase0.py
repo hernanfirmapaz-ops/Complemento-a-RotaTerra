@@ -286,8 +286,8 @@ def test_health_and_full_phase0_flow(client: TestClient, tmp_path: Path):
     assert tk["erosion_usle"]["mean_soil_loss_t_ha"] > 0
     assert tk["contour_terraces"]["erosion_reduction_pct"] > 0
     assert len(tk["water_balance_monthly"]["months"]) == 12
-    assert tk["seeding_calculator_inta"]["seeds_to_sow_ha"] > 0
-    assert tk["rotation_comparator_3yr"]["delta_b_vs_a"]["soil_saved_by_b_tons"] > 0
+    assert "seeding_calculator_inta" not in tk
+    assert "rotation_comparator_3yr" not in tk
     assert tk["ndvi_vigor_monitor"]["status"] in ("available", "unavailable")
     if tk["ndvi_vigor_monitor"]["status"] == "available":
         assert tk["ndvi_vigor_monitor"]["mean_ndvi_in_field"] > 0
