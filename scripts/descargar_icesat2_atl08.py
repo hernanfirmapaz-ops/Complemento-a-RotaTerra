@@ -208,8 +208,9 @@ def search_granules_by_year(
 def _extract_segments_from_h5(
     h5_path: Path,
     bbox: list[float],
+    resolution: str = "auto",
 ) -> list[dict[str, Any]]:
-    """Extrae geosegmentos de 20 m (ATL08 v007) o segmentos de 100 m dentro del bbox."""
+    """Extrae geosegmentos de 20 m (ATL08 v007) y/o segmentos de 100 m dentro del bbox."""
     import h5py
     import numpy as np
 
@@ -237,12 +238,19 @@ def _extract_segments_from_h5(
             if terrain is None or "h_te_uncertainty" not in terrain:
                 continue
 
-            # Detectar si el gránulo trae geosegmentos de 20 m (ATL08 v007)
-            use_20m = (
+            has_20m = (
                 "h_te_best_fit_20m" in terrain
                 and ("latitude_20m" in ls or "latitude_20" in ls)
                 and ("longitude_20m" in ls or "longitude_20" in ls)
             )
+            if resolution == "20m":
+                if not has_20m:
+                    continue
+                use_20m = True
+            elif resolution == "100m":
+                use_20m = False
+            else:
+                use_20m = has_20m
             if use_20m:
                 lat_arr = np.asarray(ls["latitude_20m" if "latitude_20m" in ls else "latitude_20"])
                 lon_arr = np.asarray(ls["longitude_20m" if "longitude_20m" in ls else "longitude_20"])
@@ -359,6 +367,7 @@ def descargar_y_extraer_segmentos(
     version: str = "007",
     limit: int = 10,
     download_dir: Path | None = None,
+    out_20m_file: Path | None = None,
 ) -> dict[str, Any]:
     """Autentica con earthaccess (strategy='environment'), descarga gránulos ATL08 y extrae segmentos."""
     import earthaccess
@@ -392,12 +401,34 @@ def descargar_y_extraer_segmentos(
 
     downloaded_files = earthaccess.download(selected_granules, local_path=str(target_dir)) if selected_granules else []
     features: list[dict[str, Any]] = []
+    features_20m: list[dict[str, Any]] = []
+    primary_res = "100m" if out_20m_file is not None else "auto"
     for fpath in downloaded_files:
         p = Path(fpath)
         if p.exists() and p.suffix in (".h5", ".hdf5"):
-            features.extend(_extract_segments_from_h5(p, bbox))
+            features.extend(_extract_segments_from_h5(p, bbox, resolution=primary_res))
+            if out_20m_file is not None:
+                features_20m.extend(_extract_segments_from_h5(p, bbox, resolution="20m"))
 
     dates = sorted({f["properties"]["acquisition_date"] for f in features if f["properties"].get("acquisition_date")})
+
+    if out_20m_file is not None:
+        out_20m_file.parent.mkdir(parents=True, exist_ok=True)
+        fc_20m = {
+            "type": "FeatureCollection",
+            "metadata": {
+                "producto": f"ICESat-2 ATL08 20m (Version {version})",
+                "fuente": "NASA NSIDC DAAC",
+                "fecha_descarga": date.today().isoformat(),
+                "bbox_consulta": bbox,
+                "granulos_descargados": len(downloaded_files),
+                "total_segmentos": len(features_20m),
+            },
+            "features": features_20m,
+        }
+        with open(out_20m_file, "w", encoding="utf-8") as f20:
+            json.dump(fc_20m, f20, indent=2, ensure_ascii=False)
+        print(f"Segmentos 20 m extraídos ({len(features_20m)}) guardados en: {out_20m_file}")
 
     return {
         "type": "FeatureCollection",
@@ -434,6 +465,7 @@ def main() -> None:
     parser.add_argument("--version", type=str, default="007", help="Versión del producto ATL08 en NASA CMR (por defecto 007).")
     parser.add_argument("--download-segments", action="store_true", help="Descargar gránulos HDF5 vía earthaccess y extraer segmentos GeoJSON.")
     parser.add_argument("--out", type=str, default=None, help="Ruta de guardado para el archivo JSON de salida.")
+    parser.add_argument("--out-20m", type=str, default=None, help="Ruta opcional para guardar segmentos de 20 m (h_te_best_fit_20m).")
     args = parser.parse_args()
 
     bbox = _parse_bbox_arg(args.bbox)
@@ -442,11 +474,13 @@ def main() -> None:
 
     if args.download_segments:
         out_file = Path(args.out) if args.out else out_dir / f"atl08_v{args.version}_segmentos_{date.today().strftime('%Y%m%d')}.geojson"
+        out_20m_file = Path(args.out_20m) if args.out_20m else None
         print(f"Descargando hasta {args.limit} gránulos ATL08 v{args.version} para bbox {bbox} ...")
         res_geojson = descargar_y_extraer_segmentos(
             bbox=bbox,
             version=args.version,
             limit=args.limit,
+            out_20m_file=out_20m_file,
         )
         out_file.parent.mkdir(parents=True, exist_ok=True)
         with open(out_file, "w", encoding="utf-8") as f:
