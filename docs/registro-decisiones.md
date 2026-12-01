@@ -158,13 +158,13 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 
 ---
 
-## D-008 · Curva Número: TR-55 como base, con la evidencia argentina como límite
+## D-008 · Curva Número: TR-55 como base, cobertura en lugar de labranza, λ con rango
 
 | Campo | Contenido |
 |---|---|
 | Fecha | 2026-11-30 |
 | Estado | Vigente, revisable al calibrar con datos de San Luis |
-| Decisión | 1) La tabla `CN_II_LOOKUP` usa TR-55 (1986) Tablas 2-2b y 2-2c fila por fila (PR #148). 2) La diferencia de CN entre siembra directa y labranza convencional que surge de TR-55 **no se presenta como un efecto comprobado**: la salida la marca como "según TR-55; no verificado en Argentina". 3) Cada escurrimiento se informa con su **rango AMC I – AMC III**, además del valor central. 4) La calibración local (#41, #97, datos de INTA San Luis) tiene prioridad sobre cualquier ajuste de tabla. |
+| Decisión | 1) `CN_II_LOOKUP` usa TR-55 (1986) Tablas 2-2b y 2-2c fila por fila (PR #148) como **valor de referencia**. 2) El sistema de labranza (directa vs convencional) **no** cambia el CN por sí solo: la diferencia que trae TR-55 se informa como "según TR-55; no verificada" y el efecto se modela por **cobertura de residuos** (% de suelo cubierto). 3) Cada escurrimiento sale con **rango**: AMC I – AMC III y λ = 0,20 / λ = 0,05 (CN convertido con la ecuación de Hawkins et al. 2002). 4) La calibración local tiene prioridad: el camino más directo es el **simulador de lluvia de INTA San Luis** (CN por cobertura y humedad inicial). |
 
 **Evidencia argentina leída:**
 
@@ -178,12 +178,30 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 | Calibración arroyo Videla, *Agrociencia* 2012 | Cuenca de 166 km², Buenos Aires | Para lluvias mayores a 85 mm, N tiende a 57, independientemente de suelo, uso y humedad antecedente. |
 | Galván, INTA EEA San Luis, Información técnica 175 | Cuenca El Morro, San Luis; Haplustoles énticos | En Haplustoles el escurrimiento con cobertura natural es ~35 % del de suelo desnudo (5,4 vs 15,8 mm); la siembra directa por sí sola no evita la erosión hídrica. |
 
-**Lectura:**
+**Evidencia internacional leída:**
+
+| Estudio | Alcance | Resultado relevante |
+|---|---|---|
+| Sun et al. 2015, *Soil & Tillage Research* 153 — meta-análisis | Siembra directa vs labranza reducida y arado | Con lluvia natural, la directa no difiere significativamente del arado; la reducción solo es significativa con pendientes de 5–10 % (no con < 5 %) y solo con retención de residuos. |
+| Rajbanshi et al. 2023 (citado en el meta-análisis de *Sci. Total Environ.* 2022/23) | Global | La siembra directa reduce la erosión, pero no el escurrimiento. |
+| *Int. Soil Water Conserv. Res.* 2021, "Conservation management decreases surface runoff and soil erosion" — 432 comparaciones | Global | Las prácticas de conservación reducen el escurrimiento 67 % en promedio (IC 95 %: 21–92 %); los cultivos de cobertura dan la mayor reducción y la siembra directa la menor. |
+| Iowa, *Water Resources Management* 2009 — simulador de lluvia | CN medidos en lotes | El efecto de la labranza y del cultivo fue insignificante frente a la cobertura de residuos y la humedad del suelo; en otoño, con mucho residuo, los CN medidos fueron ~40 % menores que los de tabla. |
+| Hawkins et al. 2002; Woodward et al. 2003 — 307 cuencas de EE. UU. | Relación Ia/S (λ) | λ mediana 0,0476; más del 90 % de los valores por debajo de 0,20. Proponen CN basados en λ = 0,05 con conversión CN0,05 = 100 / (1,879·(100/CN0,20 − 1)^1,15 + 1). |
+| *J. Hydrol. Eng.* (ASCE) 2025 — 1.358 cuencas de EE. UU. | Conversión CN0,20 → CN0,05 | Confirma que λ ≈ 0,05 representa mejor el inicio del escurrimiento en muchas cuencas. |
+| EPA / USDA-ARS, cuencas semiáridas (Walnut Gulch) | Semiárido | El efecto de λ pesa más en cuencas semiáridas, donde el CN suele ser bajo. |
+| Queensland (Australia), *Soil Research* 1996 — Alfisol semiárido de India | Simulador de lluvia | Los CN derivados con simulador fueron similares a los calibrados con escurrimiento medido; el simulador sobre suelo seco fue el más útil. |
+
+**Lectura conjunta:**
+- Con pendientes < 5 % (la llanura de San Luis), la evidencia internacional y la argentina coinciden: **la labranza por sí sola no cambia el volumen**; lo que lo cambia es la **cobertura**.
+- En climas semiáridos con CN bajos, λ = 0,20 subestima el escurrimiento de lluvias chicas; λ = 0,05 es la alternativa con mayor respaldo. Como NRCS no adoptó oficialmente el cambio en TR-55, se informan las dos.
+- La relación CN–cobertura no tiene coeficientes publicados para San Luis: hasta calibrar, es **supuesto calibrable**.
+
+**Lectura de la evidencia argentina:**
 - En suelos finos de la Pampa Ondulada, TR-55 "Row crops SR+CR Good" grupo C (82) coincide con lo medido; en Haplustoles de Córdoba central, la tabla sobreestima. San Luis (Haplustoles, mayormente grupos A–B) se parece más al segundo caso.
 - Ningún estudio leído respalda que la siembra directa, por sí sola, escurra ~6 puntos de CN menos que la convencional.
 - La cobertura sí reduce el escurrimiento (El Morro). Eso apoya diferenciar por **cobertura**, no por **sistema de labranza**.
 
-**Cambiaría si:** hay datos medidos en San Luis (simulador de lluvia de INTA San Luis, microcuencas instrumentadas o la validación #41) que den CN locales.
+**Cambiaría si:** hay datos medidos en San Luis (simulador de lluvia de INTA San Luis, microcuencas instrumentadas o la validación #41) que den CN locales, o si NRCS adopta oficialmente λ = 0,05.
 
 ---
 
@@ -218,4 +236,12 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 - Luque, R. L. (2008). *Número de curva aplicado a una cuenca agrícola de la región central de Córdoba, Argentina*. Tesis, UNC–UNRC — https://rdu.unc.edu.ar/server/api/core/bitstreams/354394f4-c28a-407d-b054-9018bd89957b/content
 - Calibración del número N de la curva de escurrimiento en una cuenca agropecuaria de 166 km² de la provincia de Buenos Aires. *Agrociencia* (México), 2012 — https://www.scielo.org.mx/scielo.php?script=sci_arttext&pid=S1405-31952012000600001
 - Galván, M. J. Escurrimientos hídricos superficiales en la cuenca hidrográfica de El Morro, provincia de San Luis. INTA EEA San Luis, Información técnica 175 — repositorio.inta.gob.ar, handle 20.500.12123/13471
+- Sun, L. et al. (2015). No-tillage controls on runoff: A meta-analysis. *Soil & Tillage Research* 153: 1–6 — https://www.sciencedirect.com/science/article/abs/pii/S0167198715000884
+- Quantification of the effects of conservation practices on surface runoff and soil erosion in croplands and their trade-off: A meta-analysis. *Science of the Total Environment* — https://www.sciencedirect.com/science/article/abs/pii/S0048969722081189
+- Conservation management decreases surface runoff and soil erosion. *International Soil and Water Conservation Research* (2021) — https://www.sciencedirect.com/science/article/pii/S2095633921000757
+- Estimation of the Runoff Curve Number via Direct Rainfall Simulator Measurements in the State of Iowa, USA. *Water Resources Management* (2009) — https://link.springer.com/article/10.1007/s11269-008-9390-1
+- Hawkins, R. H., Jiang, R., Woodward, D. E., Hjelmfelt, A. T., Van Mullem, J. A., Quan, Q. D. (2002). Runoff curve number method: Examination of the initial abstraction ratio — https://ponce.sdsu.edu/hawkins_initial_abstraction.pdf
+- Curve Number Conversion Equations for Adjusting Initial Abstraction Ratios. *J. Hydrologic Engineering* (ASCE) — https://ascelibrary.org/doi/10.1061/JHYEFF.HEENG-6756
+- Initial Abstraction and Curve Numbers in Semiarid Watersheds (EPA/USDA-ARS) — https://cfpub.epa.gov/si/si_public_file_download.cfm?p_download_id=507972&Lab=NERL
+- Soil management and production of Alfisols in the semi-arid tropics. II. Deriving USDA curve numbers from rainfall simulator data. *Soil Research* (1996), doi:10.1071/SR9960103
 - He et al. (2024). DEM-based topographic change detection considering the spatial distribution of errors. *Geo-spatial Information Science*. https://doi.org/10.1080/10095020.2024.2324921
