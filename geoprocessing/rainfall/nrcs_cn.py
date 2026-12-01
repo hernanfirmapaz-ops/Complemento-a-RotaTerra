@@ -19,6 +19,7 @@ from typing import Literal
 
 import numpy as np
 
+from geoprocessing import supuestos
 from geoprocessing.agronomy.erosion_usle import (
     COVER_C_FACTOR,
     estimate_mean_soil_loss_usle,
@@ -27,39 +28,55 @@ from geoprocessing.agronomy.erosion_usle import (
 SoilGroup = Literal["A", "B", "C", "D"]
 AntecedentMoisture = Literal["dry", "medium", "wet"]
 
-# Tabla base de números de curva en condición antecedente media (CN_II) basada en NRCS TR-55 (uso agrícola)
+# Tabla base de números de curva en condición antecedente media (CN_II) contrastada con USDA NRCS TR-55 (1986) Tablas 2-2b y 2-2c
 CN_II_LOOKUP: dict[str, dict[str, any]] = {
     "soja_maiz_sd_buena": {
         "label": "Cultivo anual (Soja / Maíz) en Siembra Directa con rastrojo (>30% cobertura)",
-        "values": {"A": 74, "B": 80, "C": 86, "D": 89},
+        "values": {"A": 64, "B": 75, "C": 82, "D": 85},
+        "tr55_row": "Tabla 2-2b · Row crops — Straight row (SR) + crop residue cover (CR) — Good",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row + crop residue cover (SR+CR), Good" -> A=64, B=75, C=82, D=85.',
     },
     "soja_maiz_convencional": {
         "label": "Cultivo anual en hilera con baja cobertura / labranza convencional",
-        "values": {"A": 77, "B": 86, "C": 91, "D": 94},
+        "values": {"A": 72, "B": 81, "C": 88, "D": 91},
+        "tr55_row": "Tabla 2-2b · Row crops — Straight row (SR) — Poor",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row (SR), Poor" -> A=72, B=81, C=88, D=91.',
     },
     "trigo_cereal_invierno_sd": {
         "label": "Cereal de invierno / cultivo denso (Trigo / Cebada / Centeno) en Siembra Directa",
-        "values": {"A": 63, "B": 74, "C": 82, "D": 85},
+        "values": {"A": 60, "B": 72, "C": 80, "D": 84},
+        "tr55_row": "Tabla 2-2b · Small grain — Straight row (SR) + crop residue cover (CR) — Good",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Small grain, Straight row + crop residue cover (SR+CR), Good" -> A=60, B=72, C=80, D=84.',
     },
     "cultivo_cobertura_vicia_centeno": {
         "label": "Cultivo de servicio / cobertura densa activa (Vicia / Centeno / Avena)",
         "values": {"A": 58, "B": 71, "C": 79, "D": 83},
+        "tr55_row": None,
+        "fuente_referencia": "supuesto calibrable (sin fila equivalente directa en TR-55 Tabla 2-2b para mezcla vicia/centeno).",
     },
     "pastura_pradera_buena": {
         "label": "Pastura consociada / verdeos en buena condición hidrológica",
-        "values": {"A": 49, "B": 69, "C": 79, "D": 84},
+        "values": {"A": 39, "B": 61, "C": 74, "D": 80},
+        "tr55_row": "Tabla 2-2c · Pasture, grassland, or range—continuous forage for grazing — Good",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2c: "Pasture, grassland, or range—continuous forage for grazing, Good (>75% ground cover)" -> A=39, B=61, C=74, D=80.',
     },
     "pastura_sobrepastoreada": {
         "label": "Pastizal / campo natural con pastoreo intenso o compactación superficial",
         "values": {"A": 68, "B": 79, "C": 86, "D": 89},
+        "tr55_row": "Tabla 2-2c · Pasture, grassland, or range—continuous forage for grazing — Poor",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2c: "Pasture, grassland, or range—continuous forage for grazing, Poor (<50% ground cover)" -> A=68, B=79, C=86, D=89.',
     },
     "barbecho_con_rastrojo": {
         "label": "Barbecho químico con cobertura de rastrojo conservada",
         "values": {"A": 74, "B": 83, "C": 88, "D": 90},
+        "tr55_row": "Tabla 2-2b · Fallow — Crop residue cover (CR) — Good",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Fallow, Crop residue cover (CR), Good" -> A=74, B=83, C=88, D=90.',
     },
     "barbecho_suelo_desnudo": {
         "label": "Barbecho descubierto / suelo desnudo sin residuos",
         "values": {"A": 77, "B": 86, "C": 91, "D": 94},
+        "tr55_row": "Tabla 2-2b · Fallow — Bare soil",
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Fallow, Bare soil" -> A=77, B=86, C=91, D=94.',
     },
 }
 
@@ -91,23 +108,34 @@ def lookup_cn_ii(
     cover_percent: float | None = None,
     compaction_high: bool = False,
 ) -> tuple[float, list[str]]:
-    """Obtiene el CN_II base de la tabla NRCS TR-55 y aplica ajustes documentados por cobertura/compactación."""
-    entry = CN_II_LOOKUP.get(cover_code, CN_II_LOOKUP["soja_maiz_sd_buena"])
+    """Obtiene el CN_II base de la tabla NRCS TR-55 y aplica ajustes desde supuestos.py (sin fallback silencioso)."""
+    if cover_code not in CN_II_LOOKUP:
+        raise ValueError(f"cobertura_desconocida: '{cover_code}' no figura en CN_II_LOOKUP.")
+    entry = CN_II_LOOKUP[cover_code]
+    if soil_group not in entry["values"]:
+        raise ValueError(f"Grupo hidrológico de suelo desconocido: '{soil_group}'.")
     cn_ii = float(entry["values"][soil_group])
     notes: list[str] = [
         f"CN_II base = {cn_ii:.0f} para grupo hidrológico {soil_group} y cobertura '{entry['label']}'."
     ]
     if cover_percent is not None:
-        # Ajuste suave (-2 a +3 puntos) cuando el porcentaje de cobertura medido se aparta del estándar
-        if cover_percent >= 70:
-            cn_ii = max(35.0, cn_ii - 2.0)
-            notes.append(f"Ajuste -2 puntos en CN_II por alta cobertura superficial ({cover_percent:.0f} %).")
-        elif cover_percent < 20:
-            cn_ii = min(96.0, cn_ii + 2.0)
-            notes.append(f"Ajuste +2 puntos en CN_II por baja cobertura superficial ({cover_percent:.0f} %).")
+        umbral_alta = float(supuestos.SUPUESTO_CN_COBERTURA_ALTA_UMBRAL_PCT.valor)
+        umbral_baja = float(supuestos.SUPUESTO_CN_COBERTURA_BAJA_UMBRAL_PCT.valor)
+        aj_alta = float(supuestos.SUPUESTO_CN_AJUSTE_COBERTURA_ALTA.valor)
+        aj_baja = float(supuestos.SUPUESTO_CN_AJUSTE_COBERTURA_BAJA.valor)
+        cn_min = float(supuestos.SUPUESTO_CN_MIN_AJUSTADO.valor)
+        cn_max_cob = float(supuestos.SUPUESTO_CN_MAX_AJUSTADO_COBERTURA.valor)
+        if cover_percent >= umbral_alta:
+            cn_ii = max(cn_min, cn_ii + aj_alta)
+            notes.append(f"Ajuste {aj_alta:+.0f} puntos en CN_II por alta cobertura superficial ({cover_percent:.0f} %).")
+        elif cover_percent < umbral_baja:
+            cn_ii = min(cn_max_cob, cn_ii + aj_baja)
+            notes.append(f"Ajuste {aj_baja:+.0f} puntos en CN_II por baja cobertura superficial ({cover_percent:.0f} %).")
     if compaction_high:
-        cn_ii = min(97.0, cn_ii + 3.0)
-        notes.append("Ajuste +3 puntos en CN_II por compactación/huellas declaradas.")
+        aj_comp = float(supuestos.SUPUESTO_CN_AJUSTE_COMPACTACION.valor)
+        cn_max_comp = float(supuestos.SUPUESTO_CN_MAX_AJUSTADO_COMPACTACION.valor)
+        cn_ii = min(cn_max_comp, cn_ii + aj_comp)
+        notes.append(f"Ajuste {aj_comp:+.0f} puntos en CN_II por compactación/huellas declaradas.")
     return round(cn_ii, 2), notes
 
 
@@ -210,11 +238,7 @@ def distribute_event_runoff_mfd(
     load_in_field = runoff_load_mm[in_field_valid]
     vol_in_field = cumulative_runoff_m3[in_field_valid]
 
-    # Caudal pico estimado por Método Racional / SCS (SDD §6.4 / Spec 003)
-    field_area_ha = field_area_m2 / 10_000.0
-    est_intensity_mm_h = min(75.0, max(15.0, 0.65 * q_mm)) if q_mm > 0 else 0.0
-    peak_q_m3_s = round((cn_result.runoff_coefficient * est_intensity_mm_h * field_area_ha) / 360.0, 3) if q_mm > 0 else 0.0
-
+    # Caudal pico descartado en modelo estático de lámina (requiere hidrograma y tiempo de concentración, #75)
     spatial_summary = {
         "runoff_generated_q_mm": round(q_mm, 2),
         "field_runoff_generated_m3": round(generated_in_field_m3, 1),
@@ -222,7 +246,9 @@ def distribute_event_runoff_mfd(
         "total_runoff_supply_m3": round(total_supply_to_field_m3, 1),
         "potential_depression_retention_m3": round(retained_in_depressions_m3, 1),
         "net_outflow_potential_m3": round(net_export_potential_m3, 1),
-        "peak_discharge_m3_s": peak_q_m3_s,
+        "peak_discharge_m3_s": None,
+        "caudal_pico_m3_s": None,
+        "caudal_pico_estado": "descartado: requiere hidrograma (#75)",
         "max_cell_cumulative_runoff_m3": round(float(vol_in_field.max()), 1) if vol_in_field.size else 0.0,
         "max_cell_runoff_load_mm": round(float(load_in_field.max()), 1) if load_in_field.size else 0.0,
         "mean_cell_runoff_load_mm": round(float(load_in_field.mean()), 1) if load_in_field.size else 0.0,

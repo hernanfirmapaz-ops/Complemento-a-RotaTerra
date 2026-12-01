@@ -263,11 +263,11 @@ def test_e2e_t3_15_f9_x_f8_degraded_nasa_and_cloudy_s2_toolkit(
     r = api_client.post(f"/api/v1/fields/{fid}/hydrology/toolkit/run", json={})
     assert r.status_code == 200
     tk = r.json()
-    # Physical & INTA tools still work cleanly
+    # Physical tools still work cleanly
     assert tk["erosion_usle"]["mean_soil_loss_t_ha"] >= 0.0
     assert tk["contour_terraces"]["soil_loss_after_t_ha"] <= tk["contour_terraces"]["soil_loss_before_t_ha"]
-    assert tk["seeding_calculator_inta"]["seeds_to_sow_ha"] > 0
-    assert tk["rotation_comparator_3yr"]["delta_b_vs_a"]["cover_gain_pct"] > 0
+    assert "seeding_calculator_inta" not in tk
+    assert "rotation_comparator_3yr" not in tk
     # Satellite tools degrade cleanly without fake data
     assert tk["ndvi_vigor_monitor"]["is_satellite_observed"] is False
     assert tk["ndvi_vigor_monitor"].get("scene_id") != "synthetic-ecohydro-proxy"

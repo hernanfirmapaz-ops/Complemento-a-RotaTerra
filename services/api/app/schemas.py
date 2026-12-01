@@ -431,6 +431,8 @@ class SpatialRunoffSummaryOut(BaseModel):
     potential_depression_retention_m3: float
     net_outflow_potential_m3: float
     peak_discharge_m3_s: float | None = None
+    caudal_pico_m3_s: float | None = None
+    caudal_pico_estado: str | None = None
     max_cell_cumulative_runoff_m3: float
     max_cell_runoff_load_mm: float
     mean_cell_runoff_load_mm: float
@@ -438,8 +440,8 @@ class SpatialRunoffSummaryOut(BaseModel):
 
 
 class ConfidenceIndicatorOut(BaseModel):
-    level: Literal["alto", "medio", "bajo"]
-    score: float
+    level: Literal["alto", "medio", "bajo", "sin_evaluar"]
+    score: float | None = None
     reasons: list[str]
     relief_note: str
     soil_note: str
@@ -645,8 +647,6 @@ class AgronomicToolkitOut(BaseModel):
     water_balance_monthly: dict
     real_waterlogging_by_date: dict
     contour_terraces: dict
-    seeding_calculator_inta: dict
-    rotation_comparator_3yr: dict
     ndvi_vigor_monitor: dict
     frost_risk_sowing: dict
     warnings: list[str]

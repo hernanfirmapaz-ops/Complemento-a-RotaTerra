@@ -114,7 +114,8 @@ SUPUESTO_MATERIA_ORGANICA_PCT = Supuesto(
     valor=2.5,
     unidad="%",
     motivo="Contenido medio representativo de materia orgánica en horizonte superficial (0-30 cm) para suelos agrícolas pampeanos cuando no se dispone de análisis de laboratorio o SoilGrids soc.",
-    fuente_referencia="Valor típico regional agronómico pampeano (Wischmeier & Smith 1978); editable por el usuario.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
 )
 
 SUPUESTO_I30_TOPE_MAX_MM_H = Supuesto(
@@ -353,8 +354,8 @@ SUPUESTO_DEM_DATUM_COMUN_VERTICAL = Supuesto(
     clave="dem_datum_comun_vertical",
     valor="EGM2008",
     unidad="código",
-    motivo="Datum vertical geoidal de referencia común para contrastar modelos de elevación satelitales (Copernicus GLO-30 nativo en EGM2008; GEM-15 nativo en EGM96). El sesgo sistemático de GEM-15 (+3,1 m) se trata como sesgo empírico de producto y no como offset de datum.",
-    fuente_referencia="Spec 014 §3.1-§3.2 / Auditoría de relieve (Paso 4)",
+    motivo="Datum vertical geoidal de referencia común para contrastar modelos de elevación satelitales (Copernicus GLO-30 nativo en EGM2008; GEM-15 y NASADEM nativos en EGM96, convertidos explícitamente vía grillas de data/geoid/ en D-004). En GEM-15 el sesgo absoluto es regionalmente variable (−4,8 a +1,9 m según ficha Earth Engine; mediana +3,52 m en San Luis según D-001).",
+    fuente_referencia="docs/registro-decisiones.md D-001 y D-004; Spec 014 §3.1-§3.2",
     editable=False,
 )
 
@@ -362,8 +363,8 @@ SUPUESTO_DEM_DATUM_DIFERENCIA_DESPRECIABLE = Supuesto(
     clave="dem_datum_diferencia_despreciable",
     valor=True,
     unidad="booleano",
-    motivo="Supuesto metodológico declarado: diferencia de datum no calculada analíticamente; se adopta el supuesto de discrepancia despreciable entre EGM96 y EGM2008 frente al sesgo sistemático empírico del producto (+3,1 m en GEM-15) y al error del sensor (~1,15 m NMAD en Copernicus). Las cotas IGN están en el Sistema de Alturas Nacional (IGN).",
-    fuente_referencia="Decisión metodológica declarada (Paso 4, Refs #73 / Spec 014); calibrable.",
+    motivo="Supuesto acotado exclusivamente al contraste local con mojones IGN en el Sistema de Alturas Nacional (IGN), donde la diferencia residual se absorbe en la mediana de residuos (D-003 contradicción abierta). Para validación satelital ICESat-2 vs DEMs (D-004) NO se omite el geoide: se convierten explícitamente EGM2008 y EGM96.",
+    fuente_referencia="docs/registro-decisiones.md D-003 y D-004; Spec 014",
     editable=True,
 )
 
@@ -557,15 +558,6 @@ SUPUESTO_BREACH_MAX_DIST_CELLS = Supuesto(
     valor=50,
     unidad="celdas",
     motivo="Distancia máxima en celdas (1500 m a 30 m de resolución) para abrir brechas topográficas a lo largo de un camino de menor costo (algoritmo de Lindsay 2016).",
-    fuente_referencia="supuesto, calibrable",
-    editable=True,
-)
-
-SUPUESTO_USLE_MAX_SLOPE_LENGTH_M = Supuesto(
-    clave="usle_max_slope_length_m",
-    valor=180.0,
-    unidad="m",
-    motivo="Longitud máxima de ladera efectiva para el cálculo del factor LS de USLE/RUSLE en ausencia de terrazas, antes de que el escurrimiento concentrado forme flujo en cárcava.",
     fuente_referencia="supuesto, calibrable",
     editable=True,
 )
@@ -890,6 +882,243 @@ SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL = Supuesto(
     unidad="años",
     motivo="Cantidad mínima de años calendario completos (con ≤ 10 % de días faltantes) exigida para ajustar la distribución de Gumbel de máximos diarios anuales por estación REM.",
     fuente_referencia="Decisión de diseño Issue #121 Punto 2 (29/11/2026); criterio mínimo de serie histórica, calibrable.",
+    editable=True,
+)
+
+# --- Ajustes de Curva Número (nrcs_cn.py) (Auditoría panel 30/11) ---
+SUPUESTO_CN_COBERTURA_ALTA_UMBRAL_PCT = Supuesto(
+    clave="cn_cobertura_alta_umbral_pct",
+    valor=70.0,
+    unidad="%",
+    motivo="Porcentaje mínimo de cobertura superficial para aplicar reducción de CN_II por alta cobertura.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_AJUSTE_COBERTURA_ALTA = Supuesto(
+    clave="cn_ajuste_cobertura_alta",
+    valor=-2.0,
+    unidad="puntos CN",
+    motivo="Ajuste aditivo a CN_II cuando la cobertura superficial supera el umbral alto.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_COBERTURA_BAJA_UMBRAL_PCT = Supuesto(
+    clave="cn_cobertura_baja_umbral_pct",
+    valor=20.0,
+    unidad="%",
+    motivo="Porcentaje por debajo del cual se incrementa CN_II por baja cobertura superficial.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_AJUSTE_COBERTURA_BAJA = Supuesto(
+    clave="cn_ajuste_cobertura_baja",
+    valor=2.0,
+    unidad="puntos CN",
+    motivo="Incremento aditivo a CN_II cuando la cobertura superficial está por debajo del umbral bajo.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_AJUSTE_COMPACTACION = Supuesto(
+    clave="cn_ajuste_compactacion",
+    valor=3.0,
+    unidad="puntos CN",
+    motivo="Incremento aditivo a CN_II ante compactación superficial o huellas declaradas.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_MIN_AJUSTADO = Supuesto(
+    clave="cn_min_ajustado",
+    valor=35.0,
+    unidad="CN",
+    motivo="Cota inferior de CN_II tras ajuste por alta cobertura.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_MAX_AJUSTADO_COBERTURA = Supuesto(
+    clave="cn_max_ajustado_cobertura",
+    valor=96.0,
+    unidad="CN",
+    motivo="Cota superior de CN_II tras ajuste por baja cobertura.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_MAX_AJUSTADO_COMPACTACION = Supuesto(
+    clave="cn_max_ajustado_compactacion",
+    valor=97.0,
+    unidad="CN",
+    motivo="Cota superior de CN_II tras ajuste por compactación superficial.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+# --- Zonificación hidro-agronómica (zonation.py) (Auditoría panel 30/11) ---
+SUPUESTO_ZONACION_Z_PERCENTIL_LOMA = Supuesto(
+    clave="zonacion_z_percentil_loma",
+    valor=65.0,
+    unidad="percentil",
+    motivo="Percentil mínimo de cota dentro del lote para clasificar sectores altos como Loma bien drenada.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_TWI_PERCENTIL_BAJO = Supuesto(
+    clave="zonacion_twi_percentil_bajo",
+    valor=82.0,
+    unidad="percentil",
+    motivo="Percentil de TWI a partir del cual (con baja pendiente) se clasifica una celda como Bajo receptor.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_SPI_PERCENTIL_CAUCE = Supuesto(
+    clave="zonacion_spi_percentil_cauce",
+    valor=85.0,
+    unidad="percentil",
+    motivo="Percentil superior de SPI para delimitar vías de escurrimiento concentrado.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_SPI_MIN_CAUCE = Supuesto(
+    clave="zonacion_spi_min_cauce",
+    valor=0.5,
+    unidad="adimensional",
+    motivo="Piso mínimo de SPI para clasificar una celda como vía de escurrimiento concentrado.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_PENDIENTE_MIN_CAUCE_PCT = Supuesto(
+    clave="zonacion_pendiente_min_cauce_pct",
+    valor=0.6,
+    unidad="%",
+    motivo="Pendiente mínima requerida para clasificar una celda con SPI alto como vía de escurrimiento concentrado.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_DEPRESION_MIN_M = Supuesto(
+    clave="zonacion_depresion_min_m",
+    valor=0.08,
+    unidad="m",
+    motivo="Profundidad mínima de depresión topográfica para clasificar la celda como Bajo receptor.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_PENDIENTE_MAX_BAJO_PCT = Supuesto(
+    clave="zonacion_pendiente_max_bajo_pct",
+    valor=1.2,
+    unidad="%",
+    motivo="Pendiente máxima para clasificar sectores de TWI elevado como Bajo receptor.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_TWI_SPI_PERCENTIL_RESUMEN = Supuesto(
+    clave="zonacion_twi_spi_percentil_resumen",
+    valor=90.0,
+    unidad="percentil",
+    motivo="Percentil de resumen estadístico reportado para TWI y SPI en la zonificación.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_BAJO_AREA_RIESGO_ALTO_PCT = Supuesto(
+    clave="zonacion_bajo_area_riesgo_alto_pct",
+    valor=22.0,
+    unidad="%",
+    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como alto.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONACION_BAJO_AREA_RIESGO_MOD_PCT = Supuesto(
+    clave="zonacion_bajo_area_riesgo_mod_pct",
+    valor=10.0,
+    unidad="%",
+    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como moderado.",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+# --- Indicador de confianza hidrológica (confidence.py) (Auditoría panel 30/11) ---
+SUPUESTO_CONFIANZA_PESO_RELIEVE = Supuesto(
+    clave="confianza_peso_relieve",
+    valor=0.40,
+    unidad="peso",
+    motivo="Ponderación del componente relieve en el índice de confianza hidrológica.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_PESO_SUELO = Supuesto(
+    clave="confianza_peso_suelo",
+    valor=0.30,
+    unidad="peso",
+    motivo="Ponderación del componente suelo en el índice de confianza hidrológica.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_PESO_LLUVIA = Supuesto(
+    clave="confianza_peso_lluvia",
+    valor=0.30,
+    unidad="peso",
+    motivo="Ponderación del componente lluvia en el índice de confianza hidrológica.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_UMBRAL_ALTO = Supuesto(
+    clave="confianza_umbral_alto",
+    valor=0.80,
+    unidad="score",
+    motivo="Score mínimo para clasificar la confianza hidrológica como 'alto'.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_UMBRAL_MEDIO = Supuesto(
+    clave="confianza_umbral_medio",
+    valor=0.55,
+    unidad="score",
+    motivo="Score mínimo para clasificar la confianza hidrológica como 'medio'.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_SCORE_RELIEVE_MIN_ALTO = Supuesto(
+    clave="confianza_score_relieve_min_alto",
+    valor=0.60,
+    unidad="score",
+    motivo="Score mínimo del componente relieve requerido para alcanzar nivel 'alto'.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_PENDIENTE_LLANA_PCT = Supuesto(
+    clave="confianza_pendiente_llana_pct",
+    valor=0.3,
+    unidad="%",
+    motivo="Umbral de pendiente media por debajo del cual la llanura plana penaliza un DEM de baja resolución.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_DEM_ALTA_RES_M = Supuesto(
+    clave="confianza_dem_alta_res_m",
+    valor=2.5,
+    unidad="m",
+    motivo="Resolución espacial máxima (en metros) para considerar un DEM como de alta precisión local.",
+    fuente_referencia="SDD-003 §3.1; supuesto calibrable",
     editable=True,
 )
 

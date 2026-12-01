@@ -139,7 +139,7 @@ def test_breach_and_slope_length_supuestos():
 
     assert SUPUESTO_USLE_MAX_SLOPE_LENGTH_M.valor == 180.0
     assert SUPUESTO_USLE_MAX_SLOPE_LENGTH_M.unidad == "m"
-    assert SUPUESTO_USLE_MAX_SLOPE_LENGTH_M.fuente_referencia == "supuesto, calibrable"
+    assert "Wischmeier & Smith (1978, USDA AH-537)" in SUPUESTO_USLE_MAX_SLOPE_LENGTH_M.fuente_referencia
 
 
 def test_nasadem_source_info_citation():

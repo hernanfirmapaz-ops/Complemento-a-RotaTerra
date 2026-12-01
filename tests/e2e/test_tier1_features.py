@@ -436,7 +436,9 @@ def test_e2e_t1_f4_05_agronomic_zonation_and_trafficability(field_with_sloped_de
     }
     assert sum(z["percentage_of_field"] for z in az["zones"]) == pytest.approx(100.0, abs=0.5)
     traf = az["trafficability"]
-    assert traf["estimated_wait_days_low_ground"] >= traf["estimated_wait_days_high_ground"]
+    assert traf["risk_level"] in ("bajo", "moderado", "alto")
+    assert "estimated_wait_days_low_ground" not in traf
+    assert "estimated_wait_days_high_ground" not in traf
     assert len(az["rotaterra_criteria"]) >= 1
 
 
@@ -758,12 +760,13 @@ def test_e2e_t1_f8_01_toolkit_all_8_tools_and_get(field_with_sloped_dem: tuple[s
         "water_balance_monthly",
         "real_waterlogging_by_date",
         "contour_terraces",
-        "seeding_calculator_inta",
-        "rotation_comparator_3yr",
         "ndvi_vigor_monitor",
         "frost_risk_sowing",
     }
     assert expected_tools.issubset(tk.keys())
+    # Alcance de Rotaterra desconectado de la API (AGENTS.md)
+    assert "seeding_calculator_inta" not in tk
+    assert "rotation_comparator_3yr" not in tk
     r_get = api_client.get(f"/api/v1/fields/{fid}/hydrology/toolkit")
     assert r_get.status_code == 200
     assert r_get.json() == tk
@@ -783,34 +786,16 @@ def test_e2e_t1_f8_02_usle_and_terraces_reduction(field_with_sloped_dem: tuple[s
     assert ter["terraces_geojson"]["type"] == "FeatureCollection"
 
 
-@pytest.mark.parametrize("crop_code", ["maiz_temprano", "soja_primera", "trigo"])
-def test_e2e_t1_f8_03_seeding_inta_crops(
+def test_e2e_t1_f8_03_seeding_and_rotation_disconnected_from_api(
     field_with_sloped_dem: tuple[str, dict],
     api_client: TestClient,
-    crop_code: str,
 ):
-    fid, field = field_with_sloped_dem
-    api_client.post(f"/api/v1/fields/{fid}/hydrology/static", json={}).raise_for_status()
-    tk = api_client.post(
-        f"/api/v1/fields/{fid}/hydrology/toolkit/run",
-        json={"crop_code": crop_code, "environment_zone": "loma"},
-    ).json()
-    sc = tk["seeding_calculator_inta"]
-    assert sc["seeds_to_sow_ha"] >= sc["target_plants_ha"]
-    assert sc["total_seed_kg_for_field"] == pytest.approx(sc["seed_density_kg_ha"] * field["area_ha"], rel=0.05)
-    assert all(v >= 0.0 for v in sc["nutrients_required_kg_ha"].values())
-    assert all(v >= 0.0 for v in sc["commercial_fertilizer_guide_kg_ha"].values())
-
-
-def test_e2e_t1_f8_04_rotation_comparator_3yr(field_with_sloped_dem: tuple[str, dict], api_client: TestClient):
+    """seeding_and_rotation.py queda desconectado de la API (alcance de Rotaterra según AGENTS.md)."""
     fid, _ = field_with_sloped_dem
     api_client.post(f"/api/v1/fields/{fid}/hydrology/static", json={}).raise_for_status()
     tk = api_client.post(f"/api/v1/fields/{fid}/hydrology/toolkit/run", json={}).json()
-    rot = tk["rotation_comparator_3yr"]
-    assert rot["sequence_b"]["mean_cover_pct_3yr"] > rot["sequence_a"]["mean_cover_pct_3yr"]
-    assert rot["sequence_b"]["mean_cn_3yr"] < rot["sequence_a"]["mean_cn_3yr"]
-    assert rot["delta_b_vs_a"]["soil_saved_by_b_tons"] >= 0.0
-    assert rot["delta_b_vs_a"]["runoff_saved_by_b_mm"] >= 0.0
+    assert "seeding_calculator_inta" not in tk
+    assert "rotation_comparator_3yr" not in tk
 
 
 def test_e2e_t1_f8_05_preserves_hydrology_processed_at(field_with_sloped_dem: tuple[str, dict], api_client: TestClient):

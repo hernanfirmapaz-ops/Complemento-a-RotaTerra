@@ -134,7 +134,7 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
         eventos = {e.get("id"): e for e in store.list_rainfall_events(field_id)}
         ev_corrida = eventos.get(corrida.get("rainfall_event_id"), {})
         tipo_lluvia = str(ev_corrida.get("source_type") or "")
-        nota_run = f"Corrida '{corrida.get('name', '')}' · confianza {nivel or 'sin dato'}"
+        nota_run = f"Corrida '{corrida.get('name', '')}' · confianza {nivel or 'sin evaluar'}"
         cal_lluvia = "buena" if tipo_lluvia.lower() in ("gauge", "pluviometro", "local_pluviometer", "rem_san_luis") else "dudosa"
         fuente_lluvia = corrida.get("rainfall_event_name") or FUENTE_MODELO
         nota_lluvia = nota_run
@@ -151,9 +151,13 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
             ("escurrimiento_mm", cn.get("runoff_q_mm"), "mm"),
             ("coeficiente_escurrimiento_pct", None if coef is None else coef * 100.0, "%"),
             ("volumen_escurrido_m3", esp.get("field_runoff_generated_m3"), "m³"),
-            ("caudal_pico_m3_s", esp.get("peak_discharge_m3_s"), "m³/s"),
         ):
             out.append(_obs(lote, f_run, variable, valor, unidad, FUENTE_MODELO, res_mde, cal_run, nota_run))
+        pico_val = esp.get("caudal_pico_m3_s") if "caudal_pico_m3_s" in esp else esp.get("peak_discharge_m3_s")
+        pico_estado = esp.get("caudal_pico_estado") or "descartado: requiere hidrograma (#75)"
+        out.append(_obs(lote, f_run, "caudal_pico_m3_s", pico_val, "m³/s", FUENTE_MODELO, res_mde,
+                        "descartada" if pico_val is None else cal_run,
+                        pico_estado if pico_val is None else nota_run))
         h2d = corrida.get("hydrodynamic_2d_summary") or {}
         encharcada = h2d.get("ponded_area_in_field_ha")
         out.append(_obs(lote, f_run, "area_encharcada_ha", encharcada, "ha", FUENTE_MODELO, res_mde, cal_run,
