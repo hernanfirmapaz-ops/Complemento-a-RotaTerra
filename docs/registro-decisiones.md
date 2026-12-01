@@ -158,6 +158,35 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 
 ---
 
+## D-008 · Curva Número: TR-55 como base, con la evidencia argentina como límite
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-11-30 |
+| Estado | Vigente, revisable al calibrar con datos de San Luis |
+| Decisión | 1) La tabla `CN_II_LOOKUP` usa TR-55 (1986) Tablas 2-2b y 2-2c fila por fila (PR #148). 2) La diferencia de CN entre siembra directa y labranza convencional que surge de TR-55 **no se presenta como un efecto comprobado**: la salida la marca como "según TR-55; no verificado en Argentina". 3) Cada escurrimiento se informa con su **rango AMC I – AMC III**, además del valor central. 4) La calibración local (#41, #97, datos de INTA San Luis) tiene prioridad sobre cualquier ajuste de tabla. |
+
+**Evidencia argentina leída:**
+
+| Estudio | Sitio y suelo | Resultado |
+|---|---|---|
+| Chagas et al. 2008, *Ciencia del Suelo* | Microcuenca de 300 ha, Arroyo del Tala (Pampa Ondulada), serie Ramallo (Argiudol vértico); labranza convencional 1994–1998, siembra directa 1999–2004 | CN mediana **82 en ambos sistemas**; en AMC I, 56 (convencional) y 68 (directa). La siembra directa no redujo el volumen escurrido; su beneficio fue frenar el escurrimiento y su capacidad erosiva. |
+| Chagas et al. 2006, *Ciencia del Suelo* 24(2) | Misma serie Ramallo, 1995–2002 | La siembra directa dio **CN mayores** que la convencional. |
+| *Ciencia del Suelo* 40(1), 2022 | Microcuenca bajo siembra directa continua, serie Arroyo Dulce | CN mediana 71, con extremos 63 (suelo seco) y 87 (suelo húmedo). |
+| *Ciencia del Suelo* 32(1), 2014 | Pampa Serrana vs Pampa Ondulada | CN cercanos a 62 y a 82: el suelo pesa más que la labranza. |
+| Luque 2008, tesis UNC–UNRC | Cuenca Grande (870 ha) y microcuenca (9,3 ha), Santa María, Córdoba; Haplustoles énticos y típicos; ~95 % en siembra directa | Las tablas originales del SCS **sobreestiman** el escurrimiento; el CN ajustado baja cuando aumenta la lluvia. |
+| Calibración arroyo Videla, *Agrociencia* 2012 | Cuenca de 166 km², Buenos Aires | Para lluvias mayores a 85 mm, N tiende a 57, independientemente de suelo, uso y humedad antecedente. |
+| Galván, INTA EEA San Luis, Información técnica 175 | Cuenca El Morro, San Luis; Haplustoles énticos | En Haplustoles el escurrimiento con cobertura natural es ~35 % del de suelo desnudo (5,4 vs 15,8 mm); la siembra directa por sí sola no evita la erosión hídrica. |
+
+**Lectura:**
+- En suelos finos de la Pampa Ondulada, TR-55 "Row crops SR+CR Good" grupo C (82) coincide con lo medido; en Haplustoles de Córdoba central, la tabla sobreestima. San Luis (Haplustoles, mayormente grupos A–B) se parece más al segundo caso.
+- Ningún estudio leído respalda que la siembra directa, por sí sola, escurra ~6 puntos de CN menos que la convencional.
+- La cobertura sí reduce el escurrimiento (El Morro). Eso apoya diferenciar por **cobertura**, no por **sistema de labranza**.
+
+**Cambiaría si:** hay datos medidos en San Luis (simulador de lluvia de INTA San Luis, microcuencas instrumentadas o la validación #41) que den CN locales.
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |
@@ -182,4 +211,11 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 - GitHub Docs, *No se puede habilitar CodeQL en un repositorio privado* (Free/Pro: solo repos públicos) — https://docs.github.com/es/code-security/reference/code-scanning/troubleshoot-analysis-errors/private-repository-enablement
 - Argentina.gob.ar, girasol en San Luis (~100 mil ha en 2023-2024) — https://www.argentina.gob.ar/node/483726
 - Argentina.gob.ar, *San Luis – Cadena de valor* (maíz principal cultivo; maní, girasol, soja) — https://argentina.gob.ar/sites/default/files/san_luis_-_cadena_de_valor.pdf
+- Chagas, C. I. et al. (2008). Número de curva de escurrimiento para una microcuenca de Pampa Ondulada bajo labranza convencional y siembra directa. *Ciencia del Suelo* 26(1) — https://www.scielo.org.ar/scielo.php?script=sci_arttext&pid=S1850-20672008000100007
+- Análisis de los escurrimientos de una microcuenca de Pampa Ondulada bajo diferentes sistemas de labranza. *Ciencia del Suelo* 24(2), 2006 — https://www.scielo.org.ar/scielo.php?script=sci_arttext&pid=S1850-20672006000200009
+- Números de curva de escurrimiento, *Ciencia del Suelo* 40(1): 1-10, 2022 — https://ri.conicet.gov.ar/handle/11336/160802
+- Respuesta hidrológica de cuencas de diferentes tamaños en la Pampa Serrana y la Pampa Ondulada. *Ciencia del Suelo* 32(1), 2014 — https://www.scielo.org.ar/scielo.php?pid=S1850-20672014000100012&script=sci_arttext
+- Luque, R. L. (2008). *Número de curva aplicado a una cuenca agrícola de la región central de Córdoba, Argentina*. Tesis, UNC–UNRC — https://rdu.unc.edu.ar/server/api/core/bitstreams/354394f4-c28a-407d-b054-9018bd89957b/content
+- Calibración del número N de la curva de escurrimiento en una cuenca agropecuaria de 166 km² de la provincia de Buenos Aires. *Agrociencia* (México), 2012 — https://www.scielo.org.mx/scielo.php?script=sci_arttext&pid=S1405-31952012000600001
+- Galván, M. J. Escurrimientos hídricos superficiales en la cuenca hidrográfica de El Morro, provincia de San Luis. INTA EEA San Luis, Información técnica 175 — repositorio.inta.gob.ar, handle 20.500.12123/13471
 - He et al. (2024). DEM-based topographic change detection considering the spatial distribution of errors. *Geo-spatial Information Science*. https://doi.org/10.1080/10095020.2024.2324921
