@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from tests.e2e.fixtures import (
     REPO_ROOT,
+    import_test_preset_field,
     write_san_luis_parcela_205_dem,
 )
 from tests.e2e.test_tier1_features import _upload_dem
@@ -74,7 +75,7 @@ def test_api_runoff_run_without_2d_has_no_ponded_summary(api_client: TestClient,
 
     El frontend debe mostrar 'Sin dato' y no inventar hectáreas multiplicando por 0.18.
     """
-    f = api_client.post("/api/v1/fields/sample?preset=llanura").json()["fields"][0]
+    f = import_test_preset_field(api_client, "llanura")
     fid = f["id"]
 
     _upload_dem(

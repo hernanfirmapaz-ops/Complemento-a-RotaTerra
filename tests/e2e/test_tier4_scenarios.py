@@ -12,6 +12,7 @@ from tests.e2e.conftest import MockNetworkController
 from tests.e2e.fixtures import (
     SAMPLE_DIR,
     WGS84_ESRI_WKT,
+    import_test_preset_field,
     make_shapefile_zip_bytes,
     write_san_luis_parcela_205_dem,
     write_san_luis_piedemonte_492_dem,
@@ -21,7 +22,7 @@ from tests.e2e.test_tier1_features import _upload_dem
 
 def test_e2e_t4_s1_piedemonte_serrano_storm_hazard_and_terraces(api_client: TestClient, tmp_path: Path):
     """S1: Piedemonte 492 (EPSG:32719) -> storm CSV -> runoff -> timeline -> 2D SWE -> 8-tool toolkit -> exports."""
-    f = api_client.post("/api/v1/fields/sample?preset=serrano").json()["fields"][0]
+    f = import_test_preset_field(api_client, "serrano")
     fid = f["id"]
     assert f["utm_epsg"] == 32719
     assert 218.0 <= f["area_ha"] <= 232.0
@@ -68,7 +69,7 @@ def test_e2e_t4_s1_piedemonte_serrano_storm_hazard_and_terraces(api_client: Test
 
 def test_e2e_t4_s2_llanura_parcela_205_management_and_rotation_cu04(api_client: TestClient, tmp_path: Path):
     """S2: Parcela 205 (EPSG:32720) -> preserve depressions -> Run A vs Run B compare -> activate Run B -> toolkit rotation."""
-    f = api_client.post("/api/v1/fields/sample?preset=llanura").json()["fields"][0]
+    f = import_test_preset_field(api_client, "llanura")
     fid = f["id"]
     assert f["utm_epsg"] == 32720
 
@@ -103,7 +104,7 @@ def test_e2e_t4_s2_llanura_parcela_205_management_and_rotation_cu04(api_client: 
 
 def test_e2e_t4_s3_field_calibration_loop_structures_and_observations_cu06(api_client: TestClient, tmp_path: Path):
     """S3: Parcela 205 -> register 5 obs -> 2D SWE -> inspect point -> delete erroneous obs -> verify export."""
-    f = api_client.post("/api/v1/fields/sample?preset=llanura").json()["fields"][0]
+    f = import_test_preset_field(api_client, "llanura")
     fid = f["id"]
     lon, lat = f["centroid"]
 
@@ -200,7 +201,7 @@ def test_e2e_t4_s5_offline_satellite_outage_and_cloud_resilience_r4(
     mock_external_network: MockNetworkController,
 ):
     """S5: Full Phases 0-4 on Parcela 205 + toolkit under NASA 503 + S2 100% cloud (R4 strict no-fabrication)."""
-    f = api_client.post("/api/v1/fields/sample?preset=llanura").json()["fields"][0]
+    f = import_test_preset_field(api_client, "llanura")
     fid = f["id"]
     _upload_dem(api_client, fid, write_san_luis_parcela_205_dem(tmp_path / "p205_r4.tif", pixel_m=30.0))
     api_client.post(f"/api/v1/fields/{fid}/hydrology/static", json={}).raise_for_status()
@@ -226,7 +227,7 @@ def test_e2e_t4_s5_offline_satellite_outage_and_cloud_resilience_r4(
 
 def test_e2e_t4_s6_convective_hyetograph_vs_uniform_manual_rain_audit(api_client: TestClient, tmp_path: Path):
     """S6: Piedemonte 492 -> CSV 80 mm vs Manual 80 mm -> identical event Q_mm, contrasting timeline & 2D warnings."""
-    f = api_client.post("/api/v1/fields/sample?preset=serrano").json()["fields"][0]
+    f = import_test_preset_field(api_client, "serrano")
     fid = f["id"]
     _upload_dem(api_client, fid, write_san_luis_piedemonte_492_dem(tmp_path / "pied_s6.tif", pixel_m=30.0))
     api_client.post(f"/api/v1/fields/{fid}/hydrology/static", json={}).raise_for_status()
