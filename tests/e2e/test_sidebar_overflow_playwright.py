@@ -58,8 +58,14 @@ MEASURE_JS = """(selector) => {
 @pytest.fixture(scope="module")
 def lote_con_relieve() -> str:
     """Lote de prueba con DEM de fixture ya procesado (idempotente, sin red)."""
+    lote_path = Path(__file__).resolve().parents[1] / "fixtures" / "lotes" / "san_luis_piedemonte_492.geojson"
     with httpx.Client(base_url=BASE_URL, timeout=120) as api:
-        resp = api.post("/api/v1/fields/sample", params={"preset": "serrano"})
+        with open(lote_path, "rb") as fh:
+            resp = api.post(
+                "/api/v1/fields/import",
+                files={"file": (lote_path.name, fh, "application/geo+json")},
+                data={"default_name": "Lote Piedemonte El Trapiche #492 (San Luis)"},
+            )
         resp.raise_for_status()
         campo = resp.json()["fields"][0]
         if not campo.get("has_terrain"):
