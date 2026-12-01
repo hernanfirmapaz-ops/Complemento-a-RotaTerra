@@ -383,6 +383,19 @@ export interface RunoffRunIn {
   soil_source?: string | null
 }
 
+export interface RunoffRangeOut {
+  q_min_mm: number
+  q_max_mm: number
+  amc_i_lambda_020_q_mm: number
+  amc_i_lambda_005_q_mm: number
+  amc_ii_lambda_020_q_mm: number
+  amc_ii_lambda_005_q_mm: number
+  amc_iii_lambda_020_q_mm: number
+  amc_iii_lambda_005_q_mm: number
+  cn_ii_lambda_005: number
+  nota: string
+}
+
 export interface CnResultOut {
   precipitation_mm: number
   cn_ii_base: number
@@ -396,6 +409,7 @@ export interface CnResultOut {
   runoff_q_mm: number
   runoff_coefficient: number
   mass_balance_error_mm: number
+  runoff_range?: RunoffRangeOut | null
 }
 
 export interface SpatialRunoffSummaryOut {

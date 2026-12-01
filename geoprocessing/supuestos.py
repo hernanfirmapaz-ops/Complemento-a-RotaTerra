@@ -867,6 +867,33 @@ SUPUESTO_CN_LAMBDA_RATIO = Supuesto(
     editable=True,
 )
 
+SUPUESTO_CN_LAMBDA_REDUCIDA = Supuesto(
+    clave="cn_lambda_reducida",
+    valor=0.05,
+    unidad="adimensional",
+    motivo="Relación de abstracción inicial reducida (Ia = 0,05 S) para banda de incertidumbre D-008.",
+    fuente_referencia="Hawkins et al. (2002), ec. 9; docs/registro-decisiones.md D-008.",
+    editable=True,
+)
+
+SUPUESTO_HAWKINS_COEF_A = Supuesto(
+    clave="hawkins_coef_a",
+    valor=1.879,
+    unidad="adimensional",
+    motivo="Coeficiente de conversión de CN_0,20 a CN_0,05 en Hawkins et al. (2002), ec. 9.",
+    fuente_referencia="Hawkins et al. (2002), ec. 9; docs/registro-decisiones.md D-008.",
+    editable=True,
+)
+
+SUPUESTO_HAWKINS_EXP_B = Supuesto(
+    clave="hawkins_exp_b",
+    valor=1.15,
+    unidad="adimensional",
+    motivo="Exponente de conversión de CN_0,20 a CN_0,05 en Hawkins et al. (2002), ec. 9.",
+    fuente_referencia="Hawkins et al. (2002), ec. 9; docs/registro-decisiones.md D-008.",
+    editable=True,
+)
+
 SUPUESTO_REM_MAX_DIAS_FALTANTES_ANUAL_PCT = Supuesto(
     clave="rem_max_dias_faltantes_anual_pct",
     valor=10.0,

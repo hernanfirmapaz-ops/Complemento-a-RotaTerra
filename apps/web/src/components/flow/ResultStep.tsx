@@ -469,6 +469,14 @@ export function ResultStep({
               <span>Lámina de escorrentía directa Q:</span>
               <strong>{run?.cn_result?.runoff_q_mm !== undefined && run?.cn_result?.runoff_q_mm !== null ? `${run.cn_result.runoff_q_mm.toFixed(1)} mm` : 'Sin dato'}</strong>
             </div>
+            {run?.cn_result?.runoff_range && (
+              <div className="tech-row">
+                <span>Rango de escurrimiento (AMC I–III, λ 0,20 / 0,05):</span>
+                <strong>
+                  {`${run.cn_result.runoff_range.q_min_mm.toFixed(1)} – ${run.cn_result.runoff_range.q_max_mm.toFixed(1)} mm`}
+                </strong>
+              </div>
+            )}
             <div className="tech-row">
               <span>Caudal pico estimado:</span>
               <strong>

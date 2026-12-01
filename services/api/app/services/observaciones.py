@@ -154,12 +154,20 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
         out.append(_obs(lote, f_run, "lluvia_evento_mm", cn.get("precipitation_mm"), "mm",
                         fuente_lluvia, 0, cal_lluvia, nota_lluvia))
         coef = cn.get("runoff_coefficient")
+        rango = cn.get("runoff_range") or {}
+        q_min = rango.get("q_min_mm")
+        q_max = rango.get("q_max_mm")
+        nota_q = nota_run
+        if q_min is not None and q_max is not None:
+            nota_q = f"{nota_run} · Rango AMC I–III, λ 0,20 / 0,05: {q_min:.2f}–{q_max:.2f} mm"
+        out.append(_obs(lote, f_run, "escurrimiento_mm", cn.get("runoff_q_mm"), "mm", FUENTE_MODELO, res_mde, cal_run, nota_q))
         for variable, valor, unidad in (
-            ("escurrimiento_mm", cn.get("runoff_q_mm"), "mm"),
+            ("escurrimiento_rango_min_mm", q_min, "mm"),
+            ("escurrimiento_rango_max_mm", q_max, "mm"),
             ("coeficiente_escurrimiento_pct", None if coef is None else coef * 100.0, "%"),
             ("volumen_escurrido_m3", esp.get("field_runoff_generated_m3"), "m³"),
         ):
-            out.append(_obs(lote, f_run, variable, valor, unidad, FUENTE_MODELO, res_mde, cal_run, nota_run))
+            out.append(_obs(lote, f_run, variable, valor, unidad, FUENTE_MODELO, res_mde, cal_run if valor is not None else "descartada", nota_q if "rango" in variable else nota_run))
         pico_val = esp.get("caudal_pico_m3_s") if "caudal_pico_m3_s" in esp else esp.get("peak_discharge_m3_s")
         pico_estado = esp.get("caudal_pico_estado") or "descartado: requiere hidrograma (#75)"
         out.append(_obs(lote, f_run, "caudal_pico_m3_s", pico_val, "m³/s", FUENTE_MODELO, res_mde,
@@ -172,6 +180,7 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
                         "La corrida no tiene simulación 2D: el área encharcada no se estima."))
     else:
         for variable, unidad in (("lluvia_evento_mm", "mm"), ("escurrimiento_mm", "mm"),
+                                 ("escurrimiento_rango_min_mm", "mm"), ("escurrimiento_rango_max_mm", "mm"),
                                  ("coeficiente_escurrimiento_pct", "%"), ("volumen_escurrido_m3", "m³"),
                                  ("caudal_pico_m3_s", "m³/s"), ("area_encharcada_ha", "ha")):
             out.append(_obs(lote, _fecha(None), variable, None, unidad, FUENTE_MODELO, 0, "descartada", sin_corrida))

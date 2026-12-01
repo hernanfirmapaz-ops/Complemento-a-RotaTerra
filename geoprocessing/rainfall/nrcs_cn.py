@@ -34,13 +34,13 @@ CN_II_LOOKUP: dict[str, dict[str, any]] = {
         "label": "Cultivo anual (Soja / Maíz) en Siembra Directa con rastrojo (>30% cobertura)",
         "values": {"A": 64, "B": 75, "C": 82, "D": 85},
         "tr55_row": "Tabla 2-2b · Row crops — Straight row (SR) + crop residue cover (CR) — Good",
-        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row + crop residue cover (SR+CR), Good" -> A=64, B=75, C=82, D=85.',
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row + crop residue cover (SR+CR), Good" -> A=64, B=75, C=82, D=85. Diferencia según TR-55; no verificada (D-008).',
     },
     "soja_maiz_convencional": {
         "label": "Cultivo anual en hilera con baja cobertura / labranza convencional",
         "values": {"A": 72, "B": 81, "C": 88, "D": 91},
         "tr55_row": "Tabla 2-2b · Row crops — Straight row (SR) — Poor",
-        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row (SR), Poor" -> A=72, B=81, C=88, D=91.',
+        "fuente_referencia": 'USDA-NRCS TR-55 (1986), Table 2-2b: "Row crops, Straight row (SR), Poor" -> A=72, B=81, C=88, D=91. Diferencia según TR-55; no verificada (D-008).',
     },
     "trigo_cereal_invierno_sd": {
         "label": "Cereal de invierno / cultivo denso (Trigo / Cebada / Centeno) en Siembra Directa",
@@ -97,6 +97,7 @@ class CnEventResult:
     runoff_q_mm: float
     runoff_coefficient: float
     mass_balance_error_mm: float
+    runoff_range: dict | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -118,6 +119,8 @@ def lookup_cn_ii(
     notes: list[str] = [
         f"CN_II base = {cn_ii:.0f} para grupo hidrológico {soil_group} y cobertura '{entry['label']}'."
     ]
+    if cover_code in ("soja_maiz_sd_buena", "soja_maiz_convencional"):
+        notes.append("Diferencia según TR-55; no verificada (D-008)")
     if cover_percent is not None:
         umbral_alta = float(supuestos.SUPUESTO_CN_COBERTURA_ALTA_UMBRAL_PCT.valor)
         umbral_baja = float(supuestos.SUPUESTO_CN_COBERTURA_BAJA_UMBRAL_PCT.valor)
@@ -150,6 +153,52 @@ def adjust_cn_for_amc(cn_ii: float, amc: AntecedentMoisture) -> float:
     else:
         cn = cn_ii
     return round(float(np.clip(cn, 30.0, 99.5)), 2)
+
+
+def compute_cn_lambda_005(cn_020: float) -> float:
+    """Convierte CN_0,20 a CN_0,05 según Hawkins et al. (2002), ec. 9 (D-008)."""
+    a = float(supuestos.SUPUESTO_HAWKINS_COEF_A.valor)
+    b = float(supuestos.SUPUESTO_HAWKINS_EXP_B.valor)
+    cn_005 = 100.0 / (a * ((100.0 / float(cn_020) - 1.0) ** b) + 1.0)
+    return round(float(np.clip(cn_005, 30.0, 99.5)), 2)
+
+
+def _runoff_q_for_cn_and_lambda(precipitation_mm: float, cn_eff: float, lambda_ratio: float) -> float:
+    s_mm = (25400.0 / float(cn_eff)) - 254.0
+    ia_mm = float(lambda_ratio) * s_mm
+    p = float(precipitation_mm)
+    if p <= ia_mm:
+        return 0.0
+    return ((p - ia_mm) ** 2) / (p + (1.0 - float(lambda_ratio)) * s_mm)
+
+
+def compute_runoff_range_d008(precipitation_mm: float, cn_ii_base: float) -> dict:
+    """Calcula el rango de escorrentía directa Q (mm) entre AMC I–III y λ = 0,20 / λ = 0,05 (D-008)."""
+    lam_020 = float(supuestos.SUPUESTO_CN_LAMBDA_RATIO.valor)
+    lam_005 = float(supuestos.SUPUESTO_CN_LAMBDA_REDUCIDA.valor)
+
+    por_amc: dict[str, tuple[float, float]] = {}
+    for amc in ("dry", "medium", "wet"):
+        cn_020 = adjust_cn_for_amc(cn_ii_base, amc)
+        cn_005 = compute_cn_lambda_005(cn_020)
+        q_020 = round(_runoff_q_for_cn_and_lambda(precipitation_mm, cn_020, lam_020), 2)
+        q_005 = round(_runoff_q_for_cn_and_lambda(precipitation_mm, cn_005, lam_005), 2)
+        por_amc[amc] = (q_020, q_005)
+
+    cn_ii_005 = compute_cn_lambda_005(adjust_cn_for_amc(cn_ii_base, "medium"))
+    todas_q = [q for par in por_amc.values() for q in par]
+    return {
+        "q_min_mm": round(min(todas_q), 2),
+        "q_max_mm": round(max(todas_q), 2),
+        "amc_i_lambda_020_q_mm": por_amc["dry"][0],
+        "amc_i_lambda_005_q_mm": por_amc["dry"][1],
+        "amc_ii_lambda_020_q_mm": por_amc["medium"][0],
+        "amc_ii_lambda_005_q_mm": por_amc["medium"][1],
+        "amc_iii_lambda_020_q_mm": por_amc["wet"][0],
+        "amc_iii_lambda_005_q_mm": por_amc["wet"][1],
+        "cn_ii_lambda_005": cn_ii_005,
+        "nota": "Rango D-008: AMC I–III y λ = 0,20 / 0,05 (Hawkins et al. 2002, ec. 9).",
+    }
 
 
 def compute_nrcs_cn(
@@ -195,6 +244,7 @@ def compute_nrcs_cn(
         runoff_q_mm=round(q_mm, 2),
         runoff_coefficient=round(coeff, 4),
         mass_balance_error_mm=round(balance_err, 8),
+        runoff_range=compute_runoff_range_d008(p, cn_ii_base),
     )
 
 
