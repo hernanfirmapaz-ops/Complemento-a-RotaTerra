@@ -56,6 +56,11 @@ def test_hawkins_2002_cn_005_y_escorrentia_calculada_a_mano():
     assert rango_20["amc_ii_lambda_005_q_mm"] > rango_20["amc_ii_lambda_020_q_mm"]
 
 
+def test_hawkins_2002_cn_005_sin_clip_artificial():
+    # Para CN_0,20 = 30: 100 / (1.879 * (100/30 - 1)^1.15 + 1) = 16.74 (< 30, sin recorte artificial)
+    assert compute_cn_lambda_005(30.0) == pytest.approx(16.74, abs=0.01)
+
+
 def test_observaciones_expone_rango_escurrimiento_d008(tmp_path, monkeypatch):
     monkeypatch.setattr(store, "DATA_DIR", tmp_path)
     fid = "a1b2c3d4"
