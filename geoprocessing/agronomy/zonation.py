@@ -71,6 +71,7 @@ def classify_hydro_agronomic_zones(
     max_water_depth_m: np.ndarray | None = None,
     ponding_threshold_m: float = supuestos.UMBRAL_ENCHARCAMIENTO_MOTOR_M.valor,
     soil_group: str = "B",
+    depression_threshold_m: float | None = None,
 ) -> tuple[np.ndarray, dict]:
     """Clasifica cada celda del lote en los 4 ambientes hidro-agronómicos y genera el resumen Fase 5."""
     valid = np.isfinite(z) & np.isfinite(twi) & np.isfinite(spi)
@@ -100,13 +101,14 @@ def classify_hydro_agronomic_zones(
     concentrated_flow = valid & (spi >= max(spi_min_cauce, spi_p85)) & (slope_pct >= pend_min_cauce)
     zone_grid[concentrated_flow] = 3
 
-    # Bajos receptores / anegables (4): depresión >= umbral (0.08 m), TWI elevado con baja pendiente,
-    # o profundidad 2D simulada >= ponding_threshold_m
-    dep_min_m = float(supuestos.SUPUESTO_ZONACION_DEPRESION_MIN_M.valor)
-    pend_max_bajo = float(supuestos.SUPUESTO_ZONACION_PENDIENTE_MAX_BAJO_PCT.valor)
-    low_wet = valid & ((sink_depth_m >= dep_min_m) | ((twi >= twi_p82) & (slope_pct < pend_max_bajo)))
-    if max_water_depth_m is not None:
-        low_wet = low_wet | (valid & np.isfinite(max_water_depth_m) & (max_water_depth_m >= ponding_threshold_m))
+    # Bajos receptores / anegables (4): definición unificada (#47) en supuestos.py:
+    # depresión >= umbral D-003/D-005 o lámina 2D >= umbral de encharcamiento.
+    low_wet = valid & supuestos.is_bajo_cell_mask(
+        sink_depth_m=sink_depth_m,
+        depression_threshold_m=depression_threshold_m,
+        max_water_depth_m=max_water_depth_m,
+        ponding_threshold_m=ponding_threshold_m,
+    )
     zone_grid[low_wet] = 4
 
     cell_area_ha = (float(pixel_size_m) ** 2) / 10_000.0
