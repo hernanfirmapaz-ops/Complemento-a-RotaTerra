@@ -4,6 +4,7 @@ import type {
   AgronomicToolkitOut,
   SoilGroup,
 } from '../types/api'
+import { REM_ATTRIBUTION } from '../constants/attributions'
 
 interface Props {
   hasTerrain: boolean
@@ -270,8 +271,7 @@ export function AgronomicToolkitPanel({
               {(toolkit.water_balance_monthly.et0_temperature_source ||
                 toolkit.water_balance_monthly.source.includes('REM')) && (
                 <div className="muted" style={{ fontSize: '0.78rem', marginTop: 6 }}>
-                  {toolkit.water_balance_monthly.et0_temperature_source?.attribution ||
-                    'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+                  {toolkit.water_balance_monthly.et0_temperature_source?.attribution || REM_ATTRIBUTION}
                 </div>
               )}
             </div>

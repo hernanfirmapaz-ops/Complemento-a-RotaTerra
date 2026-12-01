@@ -18,6 +18,8 @@ import io
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
+from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
+
 EXTREME_INTENSITY_MM_H = 120.0  # umbral de revisión de intensidad horaria equivalente (no se elimina)
 TOTAL_MISMATCH_TOLERANCE_MM = 0.5
 
@@ -77,15 +79,15 @@ SOURCE_PRESETS: dict[str, dict[str, str]] = {
         "uncertainty_note": "Escenario exploratorio definido por el usuario para análisis de sensibilidad.",
     },
     "REM_SAN_LUIS": {
-        "source": "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta",
+        "source": REM_ATTRIBUTION,
         "source_product": "REM San Luis (medición diaria oficial)",
         "spatial_resolution": "Estación meteorológica puntual (< 30 km)",
         "temporal_resolution": "Diaria",
         "uncertainty_note": (
-            "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta. "
+            f"{REM_ATTRIBUTION}. "
             "Medición diaria de estación oficial dentro del radio de cobertura."
         ),
-        "attribution": "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta",
+        "attribution": REM_ATTRIBUTION,
     },
 }
 

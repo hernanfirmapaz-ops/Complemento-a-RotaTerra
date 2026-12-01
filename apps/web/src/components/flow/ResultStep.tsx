@@ -8,6 +8,7 @@ import { Button } from '../ui/Button'
 import { SourceNote } from '../ui/SourceNote'
 import { Icon } from '../ui/Icon'
 import { formatAmcLabel } from '../../utils/formatters'
+import { REM_ATTRIBUTION } from '../../constants/attributions'
 
 interface ResultStepProps {
   stormMm: number
@@ -506,10 +507,7 @@ export function ResultStep({
               (toolkit?.water_balance_monthly?.source ?? '').includes('REM')) && (
               <SourceNote
                 source="REM San Luis"
-                details={
-                  run?.rem_attribution ||
-                  'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'
-                }
+                details={run?.rem_attribution || REM_ATTRIBUTION}
               />
             )}
             <SourceNote
@@ -527,8 +525,7 @@ export function ResultStep({
         toolkit?.water_balance_monthly?.et0_temperature_source ||
         (toolkit?.water_balance_monthly?.source ?? '').includes('REM')) && (
         <div style={{ fontSize: '0.75rem', color: '#475569', marginTop: '0.4rem' }}>
-          {run?.rem_attribution ||
-            'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+          {run?.rem_attribution || REM_ATTRIBUTION}
         </div>
       )}
 

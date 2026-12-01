@@ -10,6 +10,7 @@ import {
 } from './WaterSurfaceMesh'
 import { RainSimulationSystem } from './RainSimulation'
 import { formatAmcLabel } from '../utils/formatters'
+import { REM_ATTRIBUTION } from '../constants/attributions'
 
 /** Constantes visuales para renderizado temporal de cauces MFD (Spec 013 - visuales únicamente) */
 export const VISUAL_STREAM_MIN_ACCUM_HA = 3.0
@@ -1440,7 +1441,7 @@ export function TerrainDiorama3D({
             <div style={{ fontSize: '11px', color: 'var(--ink-2)', marginTop: '3px' }}>
               {dailyRainContext.rem_attribution ||
                 dailyRainContext.selected_day.attribution ||
-                'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+                REM_ATTRIBUTION}
             </div>
           ) : (
             <div style={{ fontSize: '11px', color: 'var(--ink-2)', marginTop: '3px' }}>

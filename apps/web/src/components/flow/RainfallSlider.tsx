@@ -1,6 +1,7 @@
 import React, { useId, useMemo, useState } from 'react'
 import type { RainfallLadderOut } from '../../types/api'
 import { formatDecimal, formatHa } from '../../utils/formatters'
+import { REM_ATTRIBUTION } from '../../constants/attributions'
 
 export interface RainfallSliderProps {
   value: number
@@ -70,9 +71,7 @@ export function RainfallSlider({
     for (const k of keys) {
       const mmVal = m[k]
       if (typeof mmVal === 'number' && mmVal >= 5 && mmVal <= 150) {
-        const remAttr =
-          returnPeriods.attribution ||
-          'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'
+        const remAttr = returnPeriods.attribution || REM_ATTRIBUTION
         list.push({
           key: k,
           label: k,
@@ -234,8 +233,7 @@ export function RainfallSlider({
         )}
         {ticks.length > 0 && (
           <div style={{ marginTop: '0.25rem', fontSize: '0.72rem', color: '#475569', textAlign: 'right' }}>
-            {returnPeriods?.attribution ||
-              'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+            {returnPeriods?.attribution || REM_ATTRIBUTION}
           </div>
         )}
       </div>
