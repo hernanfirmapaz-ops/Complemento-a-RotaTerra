@@ -222,6 +222,26 @@ export function ResultStep({
         </div>
       )}
 
+      {/* Aviso fijo de zona Sierra sin validar (D-005) */}
+      {(terrain?.quality?.warnings?.some((w) => w.code === 'zona_sierra_sin_validar' || w.message.includes('Zona sin validar')) ||
+        run?.warnings?.some((w) => w.includes('Zona sin validar'))) && (
+        <div
+          className="alert alert-advertencia sierra-sin-validar-banner"
+          style={{
+            margin: '10px 0 14px 0',
+            padding: '10px 14px',
+            borderRadius: '8px',
+            background: 'rgba(217, 119, 6, 0.12)',
+            border: '1px solid var(--amber, #d97706)',
+            color: 'var(--ink, #1f2937)',
+            fontSize: '13px',
+            lineHeight: 1.4,
+          }}
+        >
+          <strong>⚠️ Aviso:</strong> Zona sin validar (D-005: N=1.080, NMAD 2,09 m)
+        </div>
+      )}
+
       {/* 3 Métricas destacadas */}
       <div className="result-metrics-grid">
         <Metric

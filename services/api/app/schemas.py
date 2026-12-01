@@ -281,6 +281,8 @@ class HydrologySummaryOut(BaseModel):
     upstream_catchment_total_ha: float | None = None
     upstream_catchment_external_ha: float | None = None
     upstream_catchment_warning: str | None = None
+    aviso_zona: str | None = None
+    depression_threshold_d003: dict | None = None
 
 
 class HydrologyOut(BaseModel):
