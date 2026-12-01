@@ -4,6 +4,7 @@ import { Segmented } from '../ui/Segmented'
 import { Details } from '../ui/Details'
 import { SourceNote } from '../ui/SourceNote'
 import { RainfallSlider } from './RainfallSlider'
+import { REM_ATTRIBUTION } from '../../constants/attributions'
 
 interface RainStepProps {
   stormMm: number
@@ -119,8 +120,7 @@ export function RainStep({
                   dailyRainContext.nearest_rem_station ||
                   dailyRainContext.rem_attribution) && (
                   <span className="rain-smn-ref" style={{ display: 'block', marginTop: '0.2rem' }}>
-                    {dailyRainContext.rem_attribution ||
-                      'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+                    {dailyRainContext.rem_attribution || REM_ATTRIBUTION}
                   </span>
                 )}
               </div>
@@ -213,7 +213,7 @@ export function RainStep({
           dailyRainContext?.rem_attribution) && (
           <SourceNote
             source="REM San Luis"
-            details="Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
+            details={REM_ATTRIBUTION}
           />
         )}
       </div>

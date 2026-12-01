@@ -9,6 +9,7 @@ import type {
   ScenarioComparisonOut,
   SoilGroup,
 } from '../types/api'
+import { REM_ATTRIBUTION } from '../constants/attributions'
 
 interface Props {
   hasTerrain: boolean
@@ -253,10 +254,7 @@ export function RainfallRunoffPanel({
             {(activeEvent.source_type === 'REM_SAN_LUIS' ||
               Boolean(activeEvent.source_metadata?.attribution)) && (
               <div className="muted" style={{ fontSize: '0.8rem', marginTop: 4 }}>
-                {String(
-                  activeEvent.source_metadata?.attribution ||
-                    'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta',
-                )}
+                {String(activeEvent.source_metadata?.attribution || REM_ATTRIBUTION)}
               </div>
             )}
             {activeEvent.warnings.map((w, i) => (

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from datetime import date, datetime
 
+from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
 from services.api.app.services import store
 
 FUENTE_MODELO = "Complemento RotaTerra"  # resultados calculados por este módulo
@@ -147,9 +148,7 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
         fuente_lluvia = corrida.get("rainfall_event_name") or FUENTE_MODELO
         nota_lluvia = nota_run
         if tipo_lluvia == "REM_SAN_LUIS" or corrida.get("rem_attribution"):
-            rem_attr = corrida.get("rem_attribution") or ev_corrida.get("source_metadata", {}).get("attribution") or (
-                "Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
-            )
+            rem_attr = corrida.get("rem_attribution") or ev_corrida.get("source_metadata", {}).get("attribution") or REM_ATTRIBUTION
             fuente_lluvia = "REM San Luis (ULP)"
             nota_lluvia = f"{nota_run} · {rem_attr}"
         out.append(_obs(lote, f_run, "lluvia_evento_mm", cn.get("precipitation_mm"), "mm",
