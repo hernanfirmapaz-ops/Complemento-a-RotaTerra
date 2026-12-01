@@ -22,7 +22,7 @@ Hoy la API de FastAPI expone todos los endpoints sin autenticación ni aislamien
    - Todo lote (`field.json` / tabla `fields`) registra `owner_id`.
    - Toda operación de lectura o escritura (`/fields/{id}/...`, `/terrain/...`, `/hydrology/...`, `/scenarios/...`, `/observaciones`) verifica `field.owner_id == current_user.id` (o rol `admin`).
    - Si otro usuario intenta acceder o modificar un lote ajeno, la API responde `403 Forbidden` (o `404` según política de no enumeración) sin filtrar datos del lote.
-   - Los lotes de muestra públicos (`/fields/sample`) quedan aislados por sesión/usuario que los crea.
+   - La aplicación no expone lotes de ejemplo ni de muestra (`/fields/sample` eliminado); cada usuario trabaja únicamente con sus propios lotes cargados.
 3. **Límite de pedidos (*rate limiting*):**
    - Límite configurable por usuario e IP mediante variables de entorno (valores iniciales declarados como **supuesto calibrable** hasta medir tráfico real):
      - Lecturas livianas: ej. `60 req/min` (*supuesto calibrable*).
