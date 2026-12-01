@@ -410,6 +410,19 @@ class RunoffRunIn(BaseModel):
         return v
 
 
+class RunoffRangeOut(BaseModel):
+    q_min_mm: float
+    q_max_mm: float
+    amc_i_lambda_020_q_mm: float
+    amc_i_lambda_005_q_mm: float
+    amc_ii_lambda_020_q_mm: float
+    amc_ii_lambda_005_q_mm: float
+    amc_iii_lambda_020_q_mm: float
+    amc_iii_lambda_005_q_mm: float
+    cn_ii_lambda_005: float
+    nota: str
+
+
 class CnResultOut(BaseModel):
     precipitation_mm: float
     cn_ii_base: float
@@ -423,6 +436,7 @@ class CnResultOut(BaseModel):
     runoff_q_mm: float
     runoff_coefficient: float
     mass_balance_error_mm: float
+    runoff_range: RunoffRangeOut | None = None
 
 
 class SpatialRunoffSummaryOut(BaseModel):
