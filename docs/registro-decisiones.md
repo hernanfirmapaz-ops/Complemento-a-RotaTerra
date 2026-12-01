@@ -131,6 +131,33 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 
 ---
 
+## D-007 · Decisiones derivadas de la auditoría del panel (30/11/2026)
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-11-30 |
+| Estado | Vigente |
+| Origen | Veredicto consolidado del panel de 100 expertos (solo lectura, base `7d1a492`); hallazgos críticos verificados en el código por Claude. |
+
+| # | Tema | Decisión | Motivo |
+|---|---|---|---|
+| 1 | Visibilidad del repo | **Sigue público** hasta publicar la app. Nunca datos del productor en el repo. | En planes Free/Pro el escaneo de código (CodeQL) solo funciona en repos públicos (docs de GitHub). Los datos de terceros publicados tienen permiso (D-006) o licencia abierta. |
+| 2 | Licencia | Hasta decidir el modelo de negocio: **todos los derechos reservados**, explícito en `LICENSE`. Se suma `ATRIBUCIONES.md` con la atribución exigida por cada fuente, tomada textual de su licencia. | Evita que un repo público se interprete como libre; cumple las atribuciones de Copernicus, GEM-15 (CC-BY 4.0), ICESat-2 y REM. |
+| 3 | Datos REM | Permiso de la ULP (D-006). | — |
+| 4 | Orden de trabajo | **Validación y cubetas antes que el visor 3D**: #47 → #41 → #33. | Hoy no se puede decir cuánto acierta el mapa; el visor muestra mejor un resultado que todavía no está validado. |
+| 5 | Spec 006: cultivos | **Maíz, soja, girasol y maní**, en sus etapas críticas. Sorgo después. Si un cultivo no tiene dato publicado de merma por anegamiento, queda "sin dato", nunca estimado. | Son los cultivos de mayor peso en San Luis: el maíz es el principal, el girasol llegó a ~100 mil ha en 2023-24 y el maní figura en la cadena de valor provincial. |
+| 6 | Suelos (#48) | **Conector GeoINTA propio del Complemento, sin esperar a N4-4-1.2**, limitado a San Luis y diseñado para que N4-4-1.2 lo reutilice. | El suelo es la entrada que más mueve el escurrimiento; la cartografía INTA de San Luis está en GeoINTA. |
+| 7 | Acceso a la app | **Cerrada**: login simple, cada lote con dueño, límite de pedidos. Apertura al público, decisión posterior. | Hoy la API no tiene control de acceso; es bloqueante para publicar (#28). |
+| 8 | Sierra | Se calcula, pero con aviso fijo **"zona sin validar"**. | N = 1.080 segmentos y NMAD 2,09 m (D-005); umbral de depresión 4,86 m. |
+| 9 | #73 | **Se cierra.** Copernicus es la fuente por defecto (D-001), GEM-15 no se fusiona y la pendiente del lote ya sale por plano ajustado. La comparación de 3 lotes queda reemplazada por la validación ICESat-2 (D-004/D-005). | — |
+| 10 | Ganadería | **Fuera del Complemento.** Se retiran los "días de piso" sin fuente. | Alcance de AGENTS.md: agua, relieve, suelo y erosión. |
+| 11 | Economía | **Fuera del Complemento** (decisión del 21/11). El Complemento entrega a Rotaterra `ha_anegadas_T2…T50`, días de agua y rangos; Rotaterra valoriza. | AGENTS.md y spec 006. |
+| 12 | Datos de campo | Hernán aporta lo que tenga, por orden de valor: 1) 10 puntos GPS con foto tras la próxima lluvia > 30 mm; 2) mapas de rinde; 3) profundidad de napa (pozos o freatímetros); 4) ubicación de cauces nuevos conocidos; 5) pluviómetro propio. Todo privado, fuera del repo, con consentimiento del dueño del campo. | Es lo único que permite la matriz de aciertos (#41, #54) y calibrar "ríos nuevos". |
+
+**Cambiaría si:** Hernán decide el modelo de negocio (licencia), la app se abre al público (acceso), o aparecen datos de merma para otros cultivos.
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |
@@ -152,4 +179,7 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 - NASA Earthdata, ATL08 (segmentos de 100 m) — https://www.earthdata.nasa.gov/data/catalog/nsidc-cprd-atl08-005-1
 - Purdue, *Comprehensive Evaluation of the ICESat-2 ATL08 Terrain Product*, IEEE TGRS 2021 (incertidumbre ~0,2 m llano / ~2 m montaña) — https://engineering.purdue.edu/~jshan/publications/2021/TGRS%20final%20paper%20print%20-%20Comprehensive_Evaluation_of_the_ICESat-2_ATL08_Terrain_Product.pdf
 - Lindsay, J. B. & Creed, I. F. (2006). Distinguishing actual and artefact depressions in digital elevation data. *Computers & Geosciences* 32(8): 1192–1204.
+- GitHub Docs, *No se puede habilitar CodeQL en un repositorio privado* (Free/Pro: solo repos públicos) — https://docs.github.com/es/code-security/reference/code-scanning/troubleshoot-analysis-errors/private-repository-enablement
+- Argentina.gob.ar, girasol en San Luis (~100 mil ha en 2023-2024) — https://www.argentina.gob.ar/node/483726
+- Argentina.gob.ar, *San Luis – Cadena de valor* (maíz principal cultivo; maní, girasol, soja) — https://argentina.gob.ar/sites/default/files/san_luis_-_cadena_de_valor.pdf
 - He et al. (2024). DEM-based topographic change detection considering the spatial distribution of errors. *Geo-spatial Information Science*. https://doi.org/10.1080/10095020.2024.2324921
