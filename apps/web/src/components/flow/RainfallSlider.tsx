@@ -70,11 +70,14 @@ export function RainfallSlider({
     for (const k of keys) {
       const mmVal = m[k]
       if (typeof mmVal === 'number' && mmVal >= 5 && mmVal <= 150) {
+        const remAttr =
+          returnPeriods.attribution ||
+          'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'
         list.push({
           key: k,
           label: k,
           mm: mmVal,
-          tooltip: `Evento con recurrencia promedio de ${yearLabels[k]} años (${formatDecimal(mmVal, 1)} mm en un día). Fuente: ${returnPeriods.station_name || (returnPeriods as any).name || 'REM San Luis'} (${returnPeriods.method || (returnPeriods as any).source || 'Gumbel'}).`,
+          tooltip: `Evento con recurrencia promedio de ${yearLabels[k]} años (${formatDecimal(mmVal, 1)} mm en un día). Fuente: ${returnPeriods.station_name || (returnPeriods as any).name || 'REM San Luis'} (${returnPeriods.method || (returnPeriods as any).source || 'Gumbel'}). ${remAttr}`,
         })
       }
     }
@@ -227,6 +230,12 @@ export function RainfallSlider({
         ) : (
           <div style={{ marginTop: '0.2rem', fontSize: '0.72rem', color: '#94a3b8', fontStyle: 'italic', textAlign: 'right' }}>
             Recurrencias históricas: sin datos observados para esta estación (solo Villa Mercedes cuenta con serie empírica ajustada).
+          </div>
+        )}
+        {ticks.length > 0 && (
+          <div style={{ marginTop: '0.25rem', fontSize: '0.72rem', color: '#475569', textAlign: 'right' }}>
+            {returnPeriods?.attribution ||
+              'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
           </div>
         )}
       </div>

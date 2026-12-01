@@ -267,6 +267,13 @@ export function AgronomicToolkitPanel({
                   </tbody>
                 </table>
               </div>
+              {(toolkit.water_balance_monthly.et0_temperature_source ||
+                toolkit.water_balance_monthly.source.includes('REM')) && (
+                <div className="muted" style={{ fontSize: '0.78rem', marginTop: 6 }}>
+                  {toolkit.water_balance_monthly.et0_temperature_source?.attribution ||
+                    'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+                </div>
+              )}
             </div>
           )}
 

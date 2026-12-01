@@ -25,7 +25,7 @@ Estado: **Integrada** = conectada y en uso · **Planificada** = aprobada, falta 
 | Suelos | SoilGrids 2.0 (ISRIC) | 250 m | CC BY 4.0 | API REST `rest.isric.org` | Integrada (spec 004; falta verificación en vivo) |
 | Suelos | HYSOGs250m (NASA ORNL DAAC) | 250 m | Libre con cita | Earthdata | Planificada (spec 004) |
 | Lluvia | Pluviómetro del productor | Puntual | Del productor | CSV / Carga manual | Integrada |
-| Lluvia | Red de Estaciones de San Luis (REM) | Puntual (~60 est.) | Pública provincial (ULP/San Luis) | API / CSV `clima.edu.ar` | Integrada (#23 / PR #100) |
+| Lluvia | Red de Estaciones de San Luis (REM) | Puntual (~59 est.) | Pública provincial (ULP/San Luis; permiso D-006) | API / CSV `clima.sanluis.gob.ar` | Integrada (D-006 / #23 / #121) |
 | Lluvia | Estaciones INTA (SIGA) | Puntual | INTA | Portal SIGA / series `.xls` | A verificar |
 | Lluvia | SMN · datos abiertos | Puntual | SMN | Portal de datos abiertos | A verificar (lluvia diaria por estación) |
 | Lluvia | CHIRPS v3 (v2 discontinúa 12/2026) | 0,05° (~5,3 km), diaria | Dominio público (UCSB CHC) | HTTP / FTP `data.chc.ucsb.edu` | Planificada (#21) |
@@ -195,13 +195,14 @@ Estado: **Integrada** = conectada y en uso · **Planificada** = aprobada, falta 
 - **Verificación territorial:** Cobertura regular confirmada sobre Villa Mercedes y el departamento General Pedernera (San Luis). Aporta el mapa de agua útil del perfil para condicionar la infiltración previa (#22).
 
 ### 6.5 Red de Estaciones Meteorológicas de San Luis (REM)
-- **Proveedor:** Universidad de La Punta (ULP) / Ministerio de Ciencia y Tecnología de San Luis.
-- **Cobertura:** Más de 60 estaciones telemétricas automáticas en el territorio provincial.
-- **Resolución temporal:** Registros horarios y acumulados diarios.
-- **Licencia:** Datos públicos abiertos de la provincia de San Luis.
-- **Acceso:** Endpoint web directo (`http://clima.edu.ar/ObtenerCsv.aspx?tipo=Mensual&estacion=ID...`, Windows-1252).
-- **Fecha de consulta:** 2026-11-23.
-- **Estado:** Integrada plenamente en el conector `geoprocessing/climate/rem_sanluis.py` (#23 / PR #100). Prioridad para el cálculo de humedad antecedente (AMC) en lotes ubicados a menos de 40 km de una estación provincial activa.
+- **Proveedor:** Universidad de La Punta (ULP) / Gobierno de San Luis.
+- **Atribución obligatoria (D-006):** `Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta`
+- **Cobertura:** 59 estaciones telemétricas automáticas en el territorio provincial (`data/rem_sanluis/rem_estaciones.json`).
+- **Resolución temporal:** Registros horarios y acumulados diarios (precipitación, Tmax, Tmin).
+- **Licencia y uso:** Permiso otorgado por la Universidad de La Punta (ver `docs/registro-decisiones.md` D-006).
+- **Acceso:** Portal REM (`http://clima.sanluis.gob.ar/ObtenerCsv.aspx?...`, Windows-1252) y series publicadas en `data/rem_sanluis/`.
+- **Fecha de actualización:** 2026-11-30.
+- **Estado:** Integrada en `geoprocessing/rainfall/rem_sanluis.py` (#23, #120, #121, D-006). Prioridad dentro de los 30 km (`SUPUESTO_REM_DISTANCIA_MAX_KM`) para lluvia del evento, humedad antecedente de 5 días (AMC), Tmax/Tmin para ET0 Hargreaves (FAO-56 ec. 52) y recurrencias Gumbel observadas.
 
 ### 6.6 NISAR SME2 (NASA-ISRO SAR Mission - Soil Moisture)
 - **Proveedor:** Misión conjunta NASA / ISRO.

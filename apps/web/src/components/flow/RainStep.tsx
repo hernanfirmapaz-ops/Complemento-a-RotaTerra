@@ -115,6 +115,14 @@ export function RainStep({
                     Referencia geográfica: Estación SMN {dailyRainContext.nearest_smn_station.name} ({dailyRainContext.nearest_smn_station.distance_km} km)
                   </span>
                 )}
+                {(dailyRainContext.rem_event_rainfall ||
+                  dailyRainContext.nearest_rem_station ||
+                  dailyRainContext.rem_attribution) && (
+                  <span className="rain-smn-ref" style={{ display: 'block', marginTop: '0.2rem' }}>
+                    {dailyRainContext.rem_attribution ||
+                      'Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta'}
+                  </span>
+                )}
               </div>
             )}
 
@@ -199,6 +207,15 @@ export function RainStep({
           source="Curva Número (USDA-NRCS) y flujo MFD"
           details="Escenario hipotético de precipitación acumulada, no un evento medido"
         />
+        {(ladderData?.return_periods_station ||
+          dailyRainContext?.rem_event_rainfall ||
+          dailyRainContext?.nearest_rem_station ||
+          dailyRainContext?.rem_attribution) && (
+          <SourceNote
+            source="REM San Luis"
+            details="Datos: Red de Estaciones Meteorológicas (REM) de San Luis — Universidad de La Punta"
+          />
+        )}
       </div>
     </div>
   )
