@@ -36,8 +36,11 @@ def test_depression_thresholds_defaults_from_supuestos(monkeypatch):
     assert supuestos.SUPUESTO_DEPRESION_ACCURACY_NMAD_M.valor == 1.15
     assert "contradicción abierta" in supuestos.SUPUESTO_DEPRESION_ACCURACY_NMAD_M.fuente_referencia
 
-    # D-003: σ_NMAD y k_confianza
-    fuente_esperada = "docs/registro-decisiones.md D-003; validación ICESat-2 ATL08 v7 vs Copernicus GLO-30 2019–2025, issue #20"
+    # D-003 / D-005: σ_NMAD y k_confianza
+    fuente_esperada = (
+        "docs/registro-decisiones.md D-003 y D-005; validación ICESat-2 ATL08 v7 vs Copernicus GLO-30 "
+        "2019–2025 (corrida 46534757239), issue #20"
+    )
     for s in (
         supuestos.SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M,
         supuestos.SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M,
@@ -47,25 +50,25 @@ def test_depression_thresholds_defaults_from_supuestos(monkeypatch):
         assert s.editable is True
         assert s.fuente_referencia == fuente_esperada
 
-    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor == 0.35
-    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M.valor == 0.58
-    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor == 2.03
-    assert "orientativo, N=573" in supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.motivo
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor == 0.38
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M.valor == 0.68
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor == 2.09
+    assert "orientativo, N=1.080" in supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.motivo
     assert supuestos.SUPUESTO_DEPRESION_K_CONFIANZA.valor == 1.645
 
     # Los tres umbrales derivados (k * sqrt(2) * sigma)
     r_llanura = supuestos.get_depression_threshold_for_zone("llanura_medanosa")
     r_piedemonte = supuestos.get_depression_threshold_for_zone("piedemonte")
     r_sierra = supuestos.get_depression_threshold_for_zone("sierra")
-    assert r_llanura["umbral_profundidad_m"] == 0.81
-    assert r_piedemonte["umbral_profundidad_m"] == 1.35
-    assert r_sierra["umbral_profundidad_m"] == 4.72
-    assert r_sierra["nota"] == "orientativo, N=573"
+    assert r_llanura["umbral_profundidad_m"] == 0.88
+    assert r_piedemonte["umbral_profundidad_m"] == 1.58
+    assert r_sierra["umbral_profundidad_m"] == 4.86
+    assert r_sierra["nota"] == "orientativo, N=1.080"
 
     # Respaldo conservador cuando no se puede determinar la zona
     r_indet = supuestos.get_depression_threshold_for_zone(None)
     assert r_indet["zona_indeterminada"] is True
-    assert r_indet["umbral_profundidad_m"] == 4.72
+    assert r_indet["umbral_profundidad_m"] == 4.86
     assert "conservador" in str(r_indet["nota"]).lower()
 
     # Edición del sigma actualiza el umbral calculado y condition_dem
@@ -175,7 +178,7 @@ def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
     nx, ny = 24, 24
     pixel = 30.0
     xx, _ = np.meshgrid(np.arange(nx) * pixel, np.arange(ny) * pixel)
-    # Pendiente suave < 1.5 % -> llanura_medanosa (Copernicus sería 0.81 m)
+    # Pendiente suave < 1.5 % -> llanura_medanosa (Copernicus sería 0.88 m)
     z = (100.0 - 0.005 * xx).astype("float32")
     dem = _make_dem(z, pixel=pixel)
     mascara = np.ones((ny, nx), dtype=bool)
@@ -189,11 +192,11 @@ def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
     assert info1["fuente_umbral"] == "vertical_nmad_local_m"
     assert desc1 is False
 
-    # 2. Fuente desconocida sin LE90 -> no asume Copernicus (0.81), usa conservador 4.72 y marca fuente_dem_desconocida
+    # 2. Fuente desconocida sin LE90 -> no asume Copernicus (0.88), usa conservador 4.86 y marca fuente_dem_desconocida
     _, info2, umb2, desc2 = _compute_depression_threshold_for_source(dem, mascara, {}, {})
     assert desc2 is True
     assert info2["fuente_dem_desconocida"] is True
-    assert umb2 == 4.72
+    assert umb2 == 4.86
     assert info2["fuente_umbral"] == "conservador_fuente_desconocida"
 
     # 3. Fuente desconocida con LE90 = 1.645 -> sigma = 1.0 -> umbral = 2.33 y marca fuente_dem_desconocida
