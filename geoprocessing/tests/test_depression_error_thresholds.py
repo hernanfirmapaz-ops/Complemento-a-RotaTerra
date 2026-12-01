@@ -207,3 +207,106 @@ def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
     assert info3["fuente_dem_desconocida"] is True
     assert umb3 == 2.33
     assert info3["fuente_umbral"] == "le90_fuente_desconocida"
+
+
+def test_sierra_aviso_fijo_en_api_y_observacion(tmp_path, monkeypatch):
+    """Cuando la zona es sierra, API y Observacion incluyen 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'."""
+    import json
+
+    from fastapi.testclient import TestClient
+
+    from geoprocessing.dem.terrain import Dem
+    from services.api.app.main import app
+    from services.api.app.services import observaciones as obs_svc
+    from services.api.app.services import store
+
+    aviso_esperado = "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)"
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path)
+
+    # Crear DEM con pendiente > 6 % (10 % hacia el este) para clasificar como 'sierra'
+    nx, ny = 30, 30
+    pixel = 30.0
+    xx, _ = np.meshgrid(np.arange(nx) * pixel, np.arange(ny) * pixel)
+    z = (1200.0 - 0.10 * xx).astype("float32")
+    transform = from_origin(260_000.0, 6_340_000.0, pixel, pixel)
+    dem_obj = Dem(z=z, transform=transform, crs="EPSG:32720")
+
+    import rasterio
+
+    field_id = "1122334455667788"
+    fdir = store.field_dir(field_id)
+    fdir.mkdir(parents=True, exist_ok=True)
+    dem_path = fdir / "dem_utm.tif"
+    with rasterio.open(
+        dem_path,
+        "w",
+        driver="GTiff",
+        height=ny,
+        width=nx,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32720",
+        transform=transform,
+    ) as dst:
+        dst.write(dem_obj.z, 1)
+
+    # Polígono dentro del ráster en WGS84 (obtenido reproyectando bounds internos)
+    from pyproj import Transformer
+
+    tr = Transformer.from_crs("EPSG:32720", "EPSG:4326", always_xy=True)
+    minx, miny = tr.transform(260_150.0, 6_339_250.0)
+    maxx, maxy = tr.transform(260_750.0, 6_339_850.0)
+    cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
+
+    store.save_field(
+        {
+            "id": field_id,
+            "name": "Lote Sierra Prueba",
+            "area_ha": 36.0,
+            "utm_epsg": 32720,
+            "centroid": [cx, cy],
+            "bbox": [minx, miny, maxx, maxy],
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]],
+            },
+            "created_at": store.now_iso(),
+        }
+    )
+    store.save_terrain(
+        field_id,
+        {
+            "field_id": field_id,
+            "processed_at": store.now_iso(),
+            "source": {
+                "source_id": "copernicus_glo30",
+                "source_name": "Copernicus GLO-30",
+                "surface_type": "DSM",
+                "nominal_resolution_m": 30.0,
+                "vertical_datum": "EGM2008",
+                "vertical_accuracy_m": 4.0,
+            },
+            "quality": {
+                "pixel_size_m": 30.0,
+                "vertical_datum": "EGM2008",
+                "warnings": [],
+            },
+        },
+    )
+
+    client = TestClient(app)
+    r = client.post(f"/api/v1/fields/{field_id}/hydrology/static", json={})
+    assert r.status_code == 200, r.text
+    hydro = r.json()
+    assert hydro["summary"]["depression_threshold_d003"]["zona"] == "sierra"
+    assert hydro["summary"]["aviso_zona"] == aviso_esperado
+    assert aviso_esperado in hydro["warnings"]
+
+    # También en Observacion
+    obs_list = obs_svc.observaciones_del_lote(field_id)
+    pend_obs = next(o for o in obs_list if o["variable"] == "pendiente_media_pct")
+    assert aviso_esperado in pend_obs["nota"]
+
+    # También propagado a terrain.json
+    terr_saved = json.loads((fdir / "terrain.json").read_text(encoding="utf-8"))
+    assert any(aviso_esperado in w["message"] for w in terr_saved["quality"]["warnings"])

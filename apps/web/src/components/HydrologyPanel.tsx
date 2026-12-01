@@ -152,6 +152,12 @@ export function HydrologyPanel({
 
       {hydrology && (
         <div className="hydro-summary">
+          {(hydrology.summary.aviso_zona ||
+            hydrology.warnings?.some((w) => w.includes('Zona sin validar'))) && (
+            <div className="alert alert-advertencia" style={{ marginBottom: 8 }}>
+              {hydrology.summary.aviso_zona || 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'}
+            </div>
+          )}
           <dl className="kv-grid">
             <div>
               <dt>Acum. máx. MFD lote</dt>
