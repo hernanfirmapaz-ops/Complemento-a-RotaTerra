@@ -7,10 +7,10 @@ from typing import Any
 
 import numpy as np
 
+from geoprocessing.crs import utm_epsg
 from geoprocessing.dem.icesat2 import classify_terrain_zone
 from geoprocessing.dem.quality import field_mask
 from geoprocessing.dem.terrain import Dem, slope_aspect
-from geoprocessing.fields import parse_field_file
 from geoprocessing.hydrology.conditioning import condition_dem
 from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
 from geoprocessing.supuestos import (
@@ -88,6 +88,23 @@ def compute_jrc_confusion_matrix(
     }
 
 
+def _load_validation_polygon(geojson_path: Path) -> tuple[str, dict, int, tuple[float, float], tuple[float, float, float, float]]:
+    """Carga un polígono GeoJSON de lote o ventana regional sin límite de hectáreas."""
+    import json
+
+    from shapely.geometry import shape
+
+    data = json.loads(geojson_path.read_text(encoding="utf-8"))
+    feat = data["features"][0] if "features" in data else data
+    geom = feat["geometry"]
+    props = feat.get("properties") or {}
+    name = str(props.get("name") or props.get("nombre") or geojson_path.stem)
+    g = shape(geom)
+    c = g.centroid
+    epsg = utm_epsg(c.x, c.y)
+    return name, geom, epsg, (float(c.x), float(c.y)), tuple(float(v) for v in g.bounds)
+
+
 def evaluate_jrc_on_lot(
     geojson_path: Path,
     dem_tif_path: Path,
@@ -96,15 +113,14 @@ def evaluate_jrc_on_lot(
     conditioning_mode: str = "preserve",
 ) -> dict[str, Any]:
     """Evalúa la matriz de aciertos de los bajos contra JRC sobre un lote de prueba."""
-    lote = parse_field_file(geojson_path.read_bytes(), filename=geojson_path.name)[0]
+    lote_name, geom, epsg, (lon_c, lat_c), _ = _load_validation_polygon(geojson_path)
     dem = Dem.open(dem_tif_path)
-    mascara = field_mask(lote.geometry, lote.utm_epsg, dem.transform, dem.z.shape)
+    mascara = field_mask(geom, epsg, dem.transform, dem.z.shape)
 
     pct, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
     in_f = mascara & np.isfinite(pct) & np.isfinite(dem.z)
     mean_slope = float(pct[in_f].mean()) if in_f.any() else None
     mean_elev = float(dem.z[in_f].mean()) if in_f.any() else None
-    lon_c, lat_c = lote.centroid
     zona = classify_terrain_zone(slope_pct=mean_slope, elevation_m=mean_elev, lat=lat_c, lon=lon_c)
     umbral_m = float(get_depression_threshold_for_zone(zona)["umbral_profundidad_m"])
 
@@ -122,7 +138,7 @@ def evaluate_jrc_on_lot(
     grid = jrc_grid if jrc_grid is not None else fetch_jrc_occurrence_grid(dem)
     if grid is None:
         return {
-            "lote": lote.name,
+            "lote": lote_name,
             "zona": zona or "indeterminada",
             "umbral_d005_m": umbral_m,
             "modo": conditioning_mode,
@@ -137,12 +153,58 @@ def evaluate_jrc_on_lot(
         jrc_min_occurrence_pct=jrc_min_occurrence_pct,
     )
     return {
-        "lote": lote.name,
+        "lote": lote_name,
         "zona": zona or "indeterminada",
         "umbral_d005_m": umbral_m,
         "modo": conditioning_mode,
         **metrics,
     }
+
+
+def evaluate_jrc_on_window(
+    geojson_path: Path,
+    work_dir: Path | None = None,
+    jrc_min_occurrence_pct: float | None = None,
+    conditioning_mode: str = "preserve",
+) -> dict[str, Any]:
+    """Descarga Copernicus GLO-30 para una ventana de validación y la evalúa contra JRC."""
+    import tempfile
+
+    from geoprocessing.dem.prepare import prepare_dem
+    from geoprocessing.dem.sources import fetch_copernicus
+    from geoprocessing.supuestos import get_depression_threshold_for_zone
+
+    lote_name, geom, epsg, _, bounds_wgs84 = _load_validation_polygon(geojson_path)
+    minx, miny, maxx, maxy = bounds_wgs84
+    bbox = (minx - 0.01, miny - 0.01, maxx + 0.01, maxy + 0.01)
+
+    def _run_in(tmp_dir: Path) -> dict[str, Any]:
+        raw_cop = tmp_dir / "copernicus_window.tif"
+        utm_cop = tmp_dir / "copernicus_utm.tif"
+        try:
+            fetch_copernicus(bbox, raw_cop)
+            prep = prepare_dem(raw_cop, geom, epsg, 500.0, utm_cop)
+        except Exception:
+            umbral_llanura = float(get_depression_threshold_for_zone("llanura_medanosa")["umbral_profundidad_m"])
+            return {
+                "lote": lote_name,
+                "zona": "llanura_medanosa",
+                "umbral_d005_m": umbral_llanura,
+                "modo": conditioning_mode,
+                "status": "sin_conexion_jrc",
+            }
+        return evaluate_jrc_on_lot(
+            geojson_path=geojson_path,
+            dem_tif_path=prep.path,
+            jrc_min_occurrence_pct=jrc_min_occurrence_pct,
+            conditioning_mode=conditioning_mode,
+        )
+
+    if work_dir is not None:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        return _run_in(work_dir)
+    with tempfile.TemporaryDirectory() as td:
+        return _run_in(Path(td))
 
 
 def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:

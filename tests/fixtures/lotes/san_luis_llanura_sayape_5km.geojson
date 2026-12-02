@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ventana 5x5 km Llanura Medanosa — Laguna Sayapé (San Luis)",
+        "zona": "llanura_medanosa",
+        "fuente_referencia": "SEGEMAR Boletín 348, Hoja 3366-IV Villa Mercedes, p. 74 (Laguna Sayapé, área pública de validación JRC #41)"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-65.56911, -33.91852],
+            [-65.51499, -33.91852],
+            [-65.51499, -33.87360],
+            [-65.56911, -33.87360],
+            [-65.56911, -33.91852]
+          ]
+        ]
+      }
+    }
+  ]
+}
