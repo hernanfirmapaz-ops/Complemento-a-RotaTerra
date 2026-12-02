@@ -21,6 +21,10 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from geoprocessing.dem.fusion import (  # noqa: E402
+    apply_bias_correction_raster,
+    build_fusion_cop_gem15_raster,
+)
 from geoprocessing.dem.icesat2 import (  # noqa: E402
     ATL08Segment,
     classify_terrain_zone,
@@ -41,6 +45,7 @@ from geoprocessing.supuestos import (  # noqa: E402
     SUPUESTO_ATL08_MAX_CANOPY_SUELO_DESNUDO_M,
     SUPUESTO_ATL08_MAX_SEGMENTOS_VALIDACION,
     SUPUESTO_ATL08_SEMILLA_MUESTREO,
+    SUPUESTO_FUSION_PASO_BAJO_RADIO_M,
     SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M,
 )
 
@@ -398,6 +403,7 @@ def build_markdown_report(
     results_by_source: dict[str, dict[str, Any]],
     sampling_info: dict[str, Any] | None = None,
     temporal_info: dict[str, Any] | None = None,
+    experiment_results: dict[str, Any] | None = None,
 ) -> str:
     """Construye el informe resultado_icesat2.md en Markdown."""
     fuera_geoidal_max = max(
@@ -529,6 +535,81 @@ def build_markdown_report(
                 )
         lines.append("")
 
+    if experiment_results:
+        lines.extend([
+            "---",
+            "",
+            "## Experimento de relieve (Refs #20): Variantes A, B y C (100 m y 20 m)",
+            "",
+            f"- **Radio paso bajo (supuesto calibrable):** {experiment_results.get('lowpass_radius_m', SUPUESTO_FUSION_PASO_BAJO_RADIO_M.valor):.0f} m",
+            f"- **Sesgo regional GEM-15 vs ICESat-2 (EGM2008):** {_fmt(experiment_results.get('gem15_bias_egm2008_m'))} m",
+            f"- **Capa de cobertura para árboles/construcciones:** {experiment_results.get('cover_layer_note', 'ninguna (solo parte de detalle)')}",
+            "",
+        ])
+        variantes = (
+            ("A_copernicus_glo30", "A · Copernicus GLO-30"),
+            ("B_gem15_sesgo_corregido", "B · GEM-15 (sesgo corregido)"),
+            ("C_fusion_cop_gem15", "C · Fusión (Copernicus paso bajo + detalle GEM-15)"),
+        )
+        for res_key, res_label in (("100m", "Segmentos 100 m (`h_te_best_fit`)"), ("20m", "Segmentos 20 m (`h_te_best_fit_20m`)")):
+            res_dict = experiment_results.get("by_resolution", {}).get(res_key)
+            if not res_dict:
+                continue
+            lines.extend([
+                f"### {res_label}",
+                "",
+                "| Variante | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
+                "| :--- | :---: | :---: | :---: | :---: | :---: |",
+            ])
+            for v_key, v_label in variantes:
+                st = res_dict.get(v_key, {})
+                if st.get("status") == "ok":
+                    lines.append(
+                        f"| {v_label} | {st.get('n_segmentos', 0)} | {_fmt(st.get('sesgo_mediana_m'))} | "
+                        f"{_fmt(st.get('nmad_m'))} | {_fmt(st.get('error_relieve_rmse_m'))} | {_fmt(st.get('le90_m'))} |"
+                    )
+                else:
+                    lines.append(f"| {v_label} | 0 | — | — | — | — |")
+
+            lines.extend([
+                "",
+                "#### Por zona geomorfológica",
+                "",
+                "| Variante | Zona | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
+                "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+            ])
+            for v_key, v_label in variantes:
+                st = res_dict.get(v_key, {})
+                if st.get("status") != "ok":
+                    continue
+                for z_key, z_label in (("llanura_medanosa", "Llanura medanosa"), ("piedemonte", "Piedemonte"), ("sierra", "Sierra")):
+                    zst = st.get("estratificacion_zona", {}).get(z_key)
+                    if zst and zst.get("count", 0) > 0:
+                        lines.append(
+                            f"| {v_label} | {z_label} | {zst['count']} | {_fmt(zst['mediana'])} | "
+                            f"{_fmt(zst['nmad'])} | {_fmt(zst['rmse'])} | {_fmt(zst['le90'])} |"
+                        )
+
+            lines.extend([
+                "",
+                "#### Por cobertura",
+                "",
+                "| Variante | Cobertura | N | Sesgo mediana (m) | NMAD (m) | RMSE (m) | LE90 (m) |",
+                "| :--- | :--- | :---: | :---: | :---: | :---: | :---: |",
+            ])
+            for v_key, v_label in variantes:
+                st = res_dict.get(v_key, {})
+                if st.get("status") != "ok":
+                    continue
+                for c_key, c_label in (("suelo_desnudo", "Suelo desnudo"), ("sin_dosel", "Sin dosel (NaN)"), ("vegetacion", "Con vegetación")):
+                    cst = st.get("estratificacion_cobertura", {}).get(c_key)
+                    if cst and cst.get("count", 0) > 0:
+                        lines.append(
+                            f"| {v_label} | {c_label} | {cst['count']} | {_fmt(cst['mediana'])} | "
+                            f"{_fmt(cst['nmad'])} | {_fmt(cst['rmse'])} | {_fmt(cst['le90'])} |"
+                        )
+            lines.append("")
+
     return "\n".join(lines)
 
 
@@ -559,12 +640,18 @@ def validate_dem_by_blocks(
     source_dem: str = "copernicus_glo30",
     chunk_size: int = 5000,
     block_size_km: float = 10.0,
+    target_geoid: str | None = None,
 ) -> dict[str, Any]:
     """Valida un DEM regional procesando los segmentos por gránulo/bloque sin cargar todo junto."""
     import numpy as np
 
     src_clean = source_dem.lower()
-    target_geoid = "EGM96" if ("gem" in src_clean or "nasadem" in src_clean) else "EGM2008"
+    if target_geoid is None:
+        target_geoid = (
+            "EGM96"
+            if (("gem" in src_clean or "nasadem" in src_clean) and "corregido" not in src_clean and "fusion" not in src_clean)
+            else "EGM2008"
+        )
     lomas_max_m = float(SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M.valor)
 
     if not segments:
@@ -687,17 +774,12 @@ def validate_dem_by_blocks(
     }
 
 
-def run_validation(
+def _load_and_sample_segments(
     segments_geojson: Path,
-    out_dir: Path,
-    copernicus_tif: Path | None = None,
-    gem15_tif: Path | None = None,
-    nasadem_tif: Path | None = None,
-    max_segmentos: int | None = None,
-    seed: int | None = None,
-    chunk_size: int = 5000,
-) -> dict[str, Any]:
-    """Ejecuta el pipeline completo de filtrado, validación multi-DEM por bloques y generación de informe."""
+    max_segmentos: int | None,
+    seed: int | None,
+    chunk_size: int,
+) -> tuple[list[ATL08Segment], dict[str, int], dict[str, Any]]:
     raw_data = json.loads(segments_geojson.read_text(encoding="utf-8"))
     raw_items = raw_data.get("features", raw_data) if isinstance(raw_data, dict) else raw_data
 
@@ -726,6 +808,127 @@ def run_validation(
     )
     if eval_segments is not valid_segments:
         del valid_segments
+    return eval_segments, stats_filtro, sampling_info
+
+
+def _filter_common_footprint(
+    segments: list[ATL08Segment],
+    rasters: list[Path],
+    chunk_size: int = 5000,
+) -> list[ATL08Segment]:
+    """Conserva únicamente los segmentos donde todos los rásteres tienen valor finito."""
+    import numpy as np
+
+    if not segments or not rasters:
+        return []
+    kept: list[ATL08Segment] = []
+    for chunk in _iter_granule_chunks(segments, chunk_size=chunk_size):
+        lons = np.array([s.longitude for s in chunk], dtype=float)
+        lats = np.array([s.latitude for s in chunk], dtype=float)
+        mask = np.ones(len(chunk), dtype=bool)
+        for rp in rasters:
+            vals = sample_dem_bilinear_many(rp, lons, lats)
+            mask &= np.isfinite(vals)
+        for idx in np.where(mask)[0]:
+            kept.append(chunk[int(idx)])
+    return kept
+
+
+def run_relief_experiment(
+    cop_path: Path,
+    gem_path: Path,
+    segments_100m: list[ATL08Segment],
+    segments_20m: list[ATL08Segment] | None,
+    cache_dir: Path,
+    cover_mask_tif: Path | None = None,
+    lowpass_radius_m: float | None = None,
+    chunk_size: int = 5000,
+) -> dict[str, Any]:
+    """Ejecuta el experimento de relieve (Refs #20): A (Copernicus), B (GEM-15 corregido) y C (Fusión)."""
+    common_100m = _filter_common_footprint(segments_100m, [cop_path, gem_path], chunk_size=chunk_size)
+    if not common_100m:
+        return {}
+
+    gem_egm2008 = validate_dem_by_blocks(
+        dem_path=gem_path,
+        segments=common_100m,
+        source_dem="gem15_egm2008",
+        chunk_size=chunk_size,
+        target_geoid="EGM2008",
+    )
+    bias_m = float(gem_egm2008.get("sesgo_mediana_m") or 0.0)
+    gem_corr_path = apply_bias_correction_raster(
+        gem_tif=gem_path,
+        bias_median_m=bias_m,
+        out_tif=cache_dir / "gem15_sesgo_corregido.tif",
+    )
+    radius_m = float(
+        lowpass_radius_m if lowpass_radius_m is not None else SUPUESTO_FUSION_PASO_BAJO_RADIO_M.valor
+    )
+    fusion_path = build_fusion_cop_gem15_raster(
+        cop_tif=cop_path,
+        gem_corr_tif=gem_corr_path,
+        out_tif=cache_dir / "fusion_cop_gem15.tif",
+        lowpass_radius_m=radius_m,
+        cover_mask_tif=cover_mask_tif,
+    )
+
+    by_res: dict[str, dict[str, Any]] = {}
+    res_inputs: list[tuple[str, list[ATL08Segment]]] = [("100m", common_100m)]
+    if segments_20m:
+        common_20m = _filter_common_footprint(segments_20m, [cop_path, gem_path], chunk_size=chunk_size)
+        if common_20m:
+            res_inputs.append(("20m", common_20m))
+
+    for res_key, segs in res_inputs:
+        by_res[res_key] = {
+            "A_copernicus_glo30": validate_dem_by_blocks(
+                dem_path=cop_path, segments=segs, source_dem="copernicus_glo30", chunk_size=chunk_size, target_geoid="EGM2008"
+            ),
+            "B_gem15_sesgo_corregido": validate_dem_by_blocks(
+                dem_path=gem_corr_path, segments=segs, source_dem="gem15_sesgo_corregido", chunk_size=chunk_size, target_geoid="EGM2008"
+            ),
+            "C_fusion_cop_gem15": validate_dem_by_blocks(
+                dem_path=fusion_path, segments=segs, source_dem="fusion_cop_gem15", chunk_size=chunk_size, target_geoid="EGM2008"
+            ),
+        }
+
+    return {
+        "lowpass_radius_m": radius_m,
+        "gem15_bias_egm2008_m": bias_m,
+        "cover_layer_note": str(cover_mask_tif) if cover_mask_tif else "ninguna (solo parte de detalle)",
+        "by_resolution": by_res,
+    }
+
+
+def run_validation(
+    segments_geojson: Path,
+    out_dir: Path,
+    copernicus_tif: Path | None = None,
+    gem15_tif: Path | None = None,
+    nasadem_tif: Path | None = None,
+    segments_20m_geojson: Path | None = None,
+    cover_mask_tif: Path | None = None,
+    max_segmentos: int | None = None,
+    seed: int | None = None,
+    chunk_size: int = 5000,
+) -> dict[str, Any]:
+    """Ejecuta el pipeline completo de filtrado, validación multi-DEM por bloques y generación de informe."""
+    eff_chunk = max(1, int(chunk_size))
+    eval_segments, stats_filtro, sampling_info = _load_and_sample_segments(
+        segments_geojson=segments_geojson,
+        max_segmentos=max_segmentos,
+        seed=seed,
+        chunk_size=eff_chunk,
+    )
+    eval_segments_20m: list[ATL08Segment] | None = None
+    if segments_20m_geojson is not None and segments_20m_geojson.exists():
+        eval_segments_20m, _, _ = _load_and_sample_segments(
+            segments_geojson=segments_20m_geojson,
+            max_segmentos=max_segmentos,
+            seed=seed,
+            chunk_size=eff_chunk,
+        )
     geojson_out, csv_out = _export_filtered_segments(eval_segments, out_dir)
 
     cache_dir = out_dir / "dem_cache"
@@ -802,11 +1005,24 @@ def run_validation(
         "segmentos_por_anio_estacion": by_year_season,
     }
 
+    experiment_results: dict[str, Any] = {}
+    if cop_path and cop_path.exists() and gem_path and gem_path.exists() and eval_segments:
+        experiment_results = run_relief_experiment(
+            cop_path=cop_path,
+            gem_path=gem_path,
+            segments_100m=eval_segments,
+            segments_20m=eval_segments_20m,
+            cache_dir=cache_dir,
+            cover_mask_tif=cover_mask_tif,
+            chunk_size=eff_chunk,
+        )
+
     report_md = build_markdown_report(
         stats_filtro,
         results_by_source,
         sampling_info=sampling_info,
         temporal_info=temporal_info,
+        experiment_results=experiment_results or None,
     )
     report_path = out_dir / "resultado_icesat2.md"
     report_path.write_text(report_md, encoding="utf-8")
@@ -815,6 +1031,7 @@ def run_validation(
         "stats_filtro": stats_filtro,
         "sampling_info": sampling_info,
         "results_by_source": results_by_source,
+        "experiment_results": experiment_results,
         "geojson_out": str(geojson_out),
         "csv_out": str(csv_out),
         "report_path": str(report_path),
@@ -824,6 +1041,8 @@ def run_validation(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Valida Copernicus GLO-30, GEM-15 y NASADEM con ICESat-2 ATL08.")
     parser.add_argument("--segments", type=str, required=True, help="Ruta al GeoJSON de segmentos ATL08 descargados.")
+    parser.add_argument("--segments-20m", type=str, default=None, help="GeoJSON opcional con geosegmentos de 20 m (h_te_best_fit_20m).")
+    parser.add_argument("--cover-mask-tif", type=str, default=None, help="GeoTIFF binario opcional de árboles/construcciones con fuente para variante C.")
     parser.add_argument("--out-dir", type=str, default="dist-icesat2", help="Directorio de salida para artefactos e informe.")
     parser.add_argument("--copernicus-tif", type=str, default=None, help="GeoTIFF local opcional de Copernicus GLO-30.")
     parser.add_argument("--gem15-tif", type=str, default=None, help="GeoTIFF local opcional de Google GEM-15 DTM.")
@@ -848,6 +1067,8 @@ def main() -> None:
         copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
         gem15_tif=Path(args.gem15_tif) if args.gem15_tif else None,
         nasadem_tif=Path(args.nasadem_tif) if args.nasadem_tif else None,
+        segments_20m_geojson=Path(args.segments_20m) if args.segments_20m else None,
+        cover_mask_tif=Path(args.cover_mask_tif) if args.cover_mask_tif else None,
         max_segmentos=args.max_segmentos,
         seed=args.seed,
     )
