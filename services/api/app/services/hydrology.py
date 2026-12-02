@@ -23,7 +23,7 @@ from geoprocessing.dem.terrain import (
     slope_aspect,
     slope_for_hydrology,
 )
-from geoprocessing.hydrology.conditioning import condition_dem, is_whitebox_available
+from geoprocessing.hydrology.conditioning import condition_dem, is_whitebox_available, priority_flood_fill
 from geoprocessing.hydrology.confidence import compute_confidence_indicator
 from geoprocessing.hydrology.flow import (
     CODE_TO_LABEL,
@@ -264,7 +264,16 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
             MAX_FILL_AREA_M2=str(params.max_fill_area_m2),
         )
 
-    d8_code, d8_az, d8_cells, d8_area_m2 = d8_direction_and_accumulation(z_cond, dem.pixel)
+    # #47 / Spec 030: en modo 'preserve', la grilla rellena se usa SOLO para dirección de flujo (D8/MFD)
+    # en las celdas con depresión real/detectada (dep_id_grid > 0), mientras la grilla original (z_cond)
+    # se conserva intacta para el almacenamiento (sin alterar planos horizontales con eps).
+    if modo_efectivo == "preserve" and np.any(dep_id_grid > 0):
+        z_filled_flow = priority_flood_fill(z_cond, eps=1e-4)
+        z_flow = np.where(dep_id_grid > 0, z_filled_flow, z_cond).astype("float32")
+    else:
+        z_flow = z_cond
+
+    d8_code, d8_az, d8_cells, d8_area_m2 = d8_direction_and_accumulation(z_flow, dem.pixel)
 
     # Delimitación de cuenca de aporte aguas arriba y dominio activo (Spec 032 §2 / Issue #114)
     from geoprocessing.hydrology.catchment import (
@@ -312,7 +321,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     )
 
     mfd_cells, mfd_area_m2, mfd_balance = mfd_accumulation(
-        z_cond, dem.pixel, exponent_p=params.mfd_exponent
+        z_flow, dem.pixel, exponent_p=params.mfd_exponent
     )
 
     threshold_ha = (
@@ -345,6 +354,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         spi=spi_grid,
         mascara_lote=mascara,
         pixel_size_m=dem.pixel,
+        depression_threshold_m=float(d003_info["umbral_profundidad_m"]),
     )
 
     # Persistir grillas hidrológicas comprimidas para consulta rápida en malla 3D e inspector de punto
@@ -367,6 +377,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
 
     deps_in_field = [d for d in depressions if d.in_field]
     real_deps_in_field = [d for d in deps_in_field if d.is_real]
+    remaining_real_deps_in_field = [d for d in real_deps_in_field if not d.filled_in_run]
     deps_filled = [d for d in depressions if d.filled_in_run]
     mfd_in_field = mfd_area_m2[mascara & np.isfinite(mfd_area_m2)]
     d8_in_field = d8_area_m2[mascara & np.isfinite(d8_area_m2)]
@@ -446,11 +457,11 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "real_depressions_in_field_count": len(real_deps_in_field),
         "depressions_filled_count": len(deps_filled),
         "conditioning_mode_applied": modo_efectivo,
-        "total_depression_area_in_field_ha": round(sum(d.area_ha for d in real_deps_in_field), 4),
-        "total_depression_volume_in_field_m3": round(sum(d.volume_m3 for d in real_deps_in_field), 1),
+        "total_depression_area_in_field_ha": round(sum(d.area_ha for d in remaining_real_deps_in_field), 4),
+        "total_depression_volume_in_field_m3": round(sum(d.volume_m3 for d in remaining_real_deps_in_field), 1),
         "max_depression_depth_in_field_m": (
-            round(float(max((d.max_depth_m for d in real_deps_in_field), default=0.0)), 3)
-            if real_deps_in_field
+            round(float(max((d.max_depth_m for d in remaining_real_deps_in_field), default=0.0)), 3)
+            if remaining_real_deps_in_field
             else 0.0
         ),
         "max_mfd_area_in_field_ha": round(float(mfd_in_field.max()) / 10_000.0, 3) if mfd_in_field.size else 0.0,
@@ -1169,6 +1180,9 @@ def execute_hydrodynamic_2d_on_run(
         max_water_depth_m=sim2d["max_water_depth_m"],
         ponding_threshold_m=params.ponding_threshold_m,
         soil_group=target["field_conditions"].get("soil_group", "B"),
+        depression_threshold_m=float((hydro.get("d003_umbral_profundidad") or {}).get("umbral_profundidad_m"))
+        if (hydro.get("d003_umbral_profundidad") or {}).get("umbral_profundidad_m") is not None
+        else None,
     )
 
     # Guardar water_depth_m y velocity_m_s en el archivo .npz de la corrida
