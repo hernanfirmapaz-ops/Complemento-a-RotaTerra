@@ -1,0 +1,169 @@
+"""Matriz de aciertos de bajos contra JRC Global Surface Water (Refs #41, Spec 030 §6)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from geoprocessing.dem.icesat2 import classify_terrain_zone
+from geoprocessing.dem.quality import field_mask
+from geoprocessing.dem.terrain import Dem, slope_aspect
+from geoprocessing.fields import parse_field_file
+from geoprocessing.hydrology.conditioning import condition_dem
+from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
+from geoprocessing.supuestos import (
+    SUPUESTO_JRC_MIN_OCURRENCIA_PCT,
+    get_depression_threshold_for_zone,
+)
+
+JRC_LIMITATION_NOTE = (
+    "JRC (Landsat 30 m, mensual) detecta agua que persiste; el encharcamiento de pocos días "
+    "tras una lluvia casi nunca queda registrado. La matriz evalúa lagunas y bajos con agua "
+    "frecuente, no anegamientos cortos."
+)
+
+
+def compute_jrc_confusion_matrix(
+    predicted_bajos: np.ndarray,
+    jrc_occurrence_grid: np.ndarray,
+    mascara_lote: np.ndarray,
+    pixel_size_m: float = 30.0,
+    jrc_min_occurrence_pct: float | None = None,
+) -> dict[str, Any]:
+    """Calcula aciertos (TP), falsas alarmas (FP), omisiones (FN) e IoU dentro del lote."""
+    eff_min_occ = (
+        float(jrc_min_occurrence_pct)
+        if jrc_min_occurrence_pct is not None
+        else float(SUPUESTO_JRC_MIN_OCURRENCIA_PCT.valor)
+    )
+    valid = mascara_lote & np.isfinite(jrc_occurrence_grid)
+    total_valid = int(np.count_nonzero(valid))
+    if total_valid == 0:
+        return {
+            "status": "sin_celdas_validas_jrc",
+            "celdas_evaluadas": 0,
+            "aciertos": 0,
+            "falsas_alarmas": 0,
+            "omisiones": 0,
+            "verdaderos_negativos": 0,
+            "aciertos_ha": 0.0,
+            "falsas_alarmas_ha": 0.0,
+            "omisiones_ha": 0.0,
+            "iou": 0.0,
+            "precision": None,
+            "recall": None,
+            "jrc_min_occurrence_pct": eff_min_occ,
+        }
+
+    pred = np.asarray(predicted_bajos, dtype=bool) & valid
+    obs = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
+
+    tp = int(np.count_nonzero(pred & obs))
+    fp = int(np.count_nonzero(pred & (~obs)))
+    fn = int(np.count_nonzero((~pred) & obs))
+    tn = int(np.count_nonzero((~pred) & (~obs)))
+
+    cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
+    union = tp + fp + fn
+    iou = round(tp / union, 4) if union > 0 else 0.0
+    precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
+    recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
+
+    return {
+        "status": "ok",
+        "celdas_evaluadas": total_valid,
+        "aciertos": tp,
+        "falsas_alarmas": fp,
+        "omisiones": fn,
+        "verdaderos_negativos": tn,
+        "aciertos_ha": round(tp * cell_ha, 3),
+        "falsas_alarmas_ha": round(fp * cell_ha, 3),
+        "omisiones_ha": round(fn * cell_ha, 3),
+        "iou": iou,
+        "precision": precision,
+        "recall": recall,
+        "jrc_min_occurrence_pct": eff_min_occ,
+    }
+
+
+def evaluate_jrc_on_lot(
+    geojson_path: Path,
+    dem_tif_path: Path,
+    jrc_grid: np.ndarray | None = None,
+    jrc_min_occurrence_pct: float | None = None,
+    conditioning_mode: str = "preserve",
+) -> dict[str, Any]:
+    """Evalúa la matriz de aciertos de los bajos contra JRC sobre un lote de prueba."""
+    lote = parse_field_file(geojson_path.read_bytes(), filename=geojson_path.name)[0]
+    dem = Dem.open(dem_tif_path)
+    mascara = field_mask(lote.geometry, lote.utm_epsg, dem.transform, dem.z.shape)
+
+    pct, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
+    in_f = mascara & np.isfinite(pct) & np.isfinite(dem.z)
+    mean_slope = float(pct[in_f].mean()) if in_f.any() else None
+    mean_elev = float(dem.z[in_f].mean()) if in_f.any() else None
+    lon_c, lat_c = lote.centroid
+    zona = classify_terrain_zone(slope_pct=mean_slope, elevation_m=mean_elev, lat=lat_c, lon=lon_c)
+    umbral_m = float(get_depression_threshold_for_zone(zona)["umbral_profundidad_m"])
+
+    z_cond, sink_depth_m, _, _ = condition_dem(
+        dem=dem,
+        mascara_lote=mascara,
+        mode=conditioning_mode,
+        terrain_zone=zona,
+    )
+    if conditioning_mode == "fill_all":
+        predicted_bajos = np.zeros_like(sink_depth_m, dtype=bool)
+    else:
+        predicted_bajos = np.isfinite(sink_depth_m) & (sink_depth_m >= umbral_m)
+
+    grid = jrc_grid if jrc_grid is not None else fetch_jrc_occurrence_grid(dem)
+    if grid is None:
+        return {
+            "lote": lote.name,
+            "zona": zona or "indeterminada",
+            "umbral_d005_m": umbral_m,
+            "modo": conditioning_mode,
+            "status": "sin_conexion_jrc",
+        }
+
+    metrics = compute_jrc_confusion_matrix(
+        predicted_bajos=predicted_bajos,
+        jrc_occurrence_grid=grid,
+        mascara_lote=mascara,
+        pixel_size_m=dem.pixel,
+        jrc_min_occurrence_pct=jrc_min_occurrence_pct,
+    )
+    return {
+        "lote": lote.name,
+        "zona": zona or "indeterminada",
+        "umbral_d005_m": umbral_m,
+        "modo": conditioning_mode,
+        **metrics,
+    }
+
+
+def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:
+    """Formatea una tabla Markdown con aciertos, falsas alarmas y omisiones contra JRC."""
+    lines = [
+        "| Lote | Zona | Umbral D-005 (m) | Modo | Estado | Celdas | Aciertos (ha) | Falsas alarmas (ha) | Omisiones (ha) | IoU | Precisión | Recall |",
+        "| :--- | :--- | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+    ]
+    for r in results:
+        if r.get("status") != "ok":
+            lines.append(
+                f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | {r['status']} | 0 | — | — | — | — | — | — |"
+            )
+            continue
+        prec = f"{r['precision']:.3f}" if r.get("precision") is not None else "—"
+        rec = f"{r['recall']:.3f}" if r.get("recall") is not None else "—"
+        lines.append(
+            f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | ok | "
+            f"{r['celdas_evaluadas']} | {r['aciertos']} ({r['aciertos_ha']:.2f} ha) | "
+            f"{r['falsas_alarmas']} ({r['falsas_alarmas_ha']:.2f} ha) | "
+            f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |"
+        )
+    lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
+    return "\n".join(lines)
