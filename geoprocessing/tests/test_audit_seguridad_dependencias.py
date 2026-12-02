@@ -190,14 +190,13 @@ def test_relieve_subido_invalido_limpia_y_rechaza_422(tmp_path, monkeypatch):
     from starlette.testclient import TestClient
 
     from services.api.app.main import app
+    from tests.e2e.fixtures import import_test_preset_field
 
     monkeypatch.setenv("ROTATERRA_DATA_DIR", str(tmp_path / "runs"))
     client = TestClient(app)
 
     # 1. Crear lote de prueba
-    r_field = client.post("/api/v1/fields/sample?preset=llanura")
-    assert r_field.status_code == 201
-    field_id = r_field.json()["fields"][0]["id"]
+    field_id = import_test_preset_field(client, "llanura")["id"]
 
     # 2. Subir archivo con contenido no-TIFF (ej. texto)
     r_err = client.post(
@@ -215,15 +214,14 @@ def test_relieve_subido_excede_limite_rechaza_413(tmp_path, monkeypatch):
 
     from services.api.app.api.routes import terrain as terrain_route
     from services.api.app.main import app
+    from tests.e2e.fixtures import import_test_preset_field
 
     monkeypatch.setenv("ROTATERRA_DATA_DIR", str(tmp_path / "runs"))
     # Fijamos temporalmente el límite en 10 KB para la prueba unitaria
     monkeypatch.setattr(terrain_route, "MAX_DEM_BYTES", 10 * 1024)
     client = TestClient(app)
 
-    r_field = client.post("/api/v1/fields/sample?preset=llanura")
-    assert r_field.status_code == 201
-    field_id = r_field.json()["fields"][0]["id"]
+    field_id = import_test_preset_field(client, "llanura")["id"]
 
     # Enviamos 20 KB con cabecera TIFF simulada
     big_data = b"II*\x00" + b"\x00" * (20 * 1024)

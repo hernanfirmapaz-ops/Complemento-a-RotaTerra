@@ -22,6 +22,7 @@ from tests.e2e.fixtures import (
     REPO_ROOT,
     SAMPLE_DIR,
     UTM20S_ESRI_WKT,
+    import_test_preset_field,
     make_early_peak_csv_bytes,
     make_kml_bytes,
     make_kmz_bytes,
@@ -163,15 +164,12 @@ def test_e2e_t1_f1_05_sample_presets_idempotent(
     expected_min_ha: float,
     expected_max_ha: float,
 ):
-    r1 = api_client.post(f"/api/v1/fields/sample?preset={preset}")
-    assert r1.status_code == 201, r1.text
-    f1 = r1.json()["fields"][0]
+    r_removed = api_client.post(f"/api/v1/fields/sample?preset={preset}")
+    assert r_removed.status_code in (404, 405), r_removed.text
+
+    f1 = import_test_preset_field(api_client, preset)
     assert f1["utm_epsg"] == expected_epsg
     assert expected_min_ha <= f1["area_ha"] <= expected_max_ha
-
-    r2 = api_client.post(f"/api/v1/fields/sample?preset={preset}")
-    assert r2.status_code == 201
-    assert r2.json()["fields"][0]["id"] == f1["id"]
 
 
 # ===========================================================================
@@ -209,8 +207,7 @@ def test_e2e_t1_f2_01_upload_10m_dem_metadata(api_client: TestClient, tmp_path: 
 
 
 def test_e2e_t1_f2_02_copernicus_glo30_mocked(api_client: TestClient):
-    r_samp = api_client.post("/api/v1/fields/sample?preset=llanura")
-    fid = r_samp.json()["fields"][0]["id"]
+    fid = import_test_preset_field(api_client, "llanura")["id"]
     r = api_client.post(
         f"/api/v1/fields/{fid}/terrain/process",
         data={"source_id": "copernicus_glo30", "buffer_m": "300"},

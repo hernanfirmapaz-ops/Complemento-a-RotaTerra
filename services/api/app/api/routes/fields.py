@@ -1,14 +1,13 @@
-"""Rutas de lotes (`/api/v1/fields`): importación GeoJSON, listado, consulta y lote de prueba real."""
+"""Rutas de lotes (`/api/v1/fields`): importación GeoJSON, listado y consulta."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from geoprocessing.fields import FieldValidationError, parse_field_file
-from services.api.app.core.config import MAX_GEOJSON_BYTES, SAMPLE_DIR
+from services.api.app.core.config import MAX_GEOJSON_BYTES
 from services.api.app.schemas import FieldImportOut, FieldOut
 from services.api.app.services import store
 
@@ -54,52 +53,6 @@ async def importar_lotes(
         raise HTTPException(status_code=422, detail="El archivo está vacío.")
     nombre = (default_name or Path(file.filename or "Lote").stem).strip() or "Lote"
     creados = _guardar_lotes(contenido, nombre, file.filename)
-    return {"fields": creados}
-
-
-@router.post("/sample", response_model=FieldImportOut, status_code=201)
-def cargar_lote_de_prueba(preset: str = "llanura"):
-    """Importa un lote de prueba documentado en `tests/fixtures/lotes/` (`llanura` o `serrano`)."""
-    if preset == "serrano":
-        ruta = SAMPLE_DIR / "san_luis_piedemonte_492.geojson"
-        default_title = "Lote Piedemonte El Trapiche #492 (San Luis)"
-        s_data = {
-            "soil_group": "C",
-            "texture_class": "franco arenoso",
-            "sand_pct": 52.0,
-            "silt_pct": 30.0,
-            "clay_pct": 18.0,
-            "soil_source": "sample_reference",
-            "source_label": "Perfil de referencia lote El Trapiche #492",
-            "quality": "confiable",
-        }
-    else:
-        ruta = SAMPLE_DIR / "san_luis_parcela_205.geojson"
-        default_title = "Parcela Rural 205 (San Luis)"
-        s_data = {
-            "soil_group": "B",
-            "texture_class": "franco",
-            "sand_pct": 58.0,
-            "silt_pct": 26.0,
-            "clay_pct": 16.0,
-            "soil_source": "sample_reference",
-            "source_label": "Perfil de referencia Parcela Rural 205",
-            "quality": "confiable",
-        }
-    if not ruta.exists():
-        raise HTTPException(status_code=404, detail="No se encontró el archivo de lote de prueba en tests/fixtures/lotes.")
-    for existente in store.list_fields():
-        if existente.get("source_file") == ruta.name:
-            fid = existente["id"]
-            ruta_s = store.field_dir(fid) / "soil.json"
-            if not ruta_s.exists():
-                ruta_s.write_text(json.dumps(s_data, ensure_ascii=False, indent=2), encoding="utf-8")
-            return {"fields": [existente]}
-    creados = _guardar_lotes(ruta.read_bytes(), default_title, ruta.name)
-    for campo in creados:
-        fid = campo["id"]
-        ruta_s = store.field_dir(fid) / "soil.json"
-        ruta_s.write_text(json.dumps(s_data, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"fields": creados}
 
 

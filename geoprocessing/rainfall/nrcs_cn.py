@@ -157,10 +157,13 @@ def adjust_cn_for_amc(cn_ii: float, amc: AntecedentMoisture) -> float:
 
 def compute_cn_lambda_005(cn_020: float) -> float:
     """Convierte CN_0,20 a CN_0,05 según Hawkins et al. (2002), ec. 9 (D-008)."""
+    cn_val = float(cn_020)
+    if not (0.0 < cn_val < 100.0):
+        raise ValueError(f"CN_0,20 debe estar en (0, 100) (recibido: {cn_020}).")
     a = float(supuestos.SUPUESTO_HAWKINS_COEF_A.valor)
     b = float(supuestos.SUPUESTO_HAWKINS_EXP_B.valor)
-    cn_005 = 100.0 / (a * ((100.0 / float(cn_020) - 1.0) ** b) + 1.0)
-    return round(float(np.clip(cn_005, 30.0, 99.5)), 2)
+    cn_005 = 100.0 / (a * ((100.0 / cn_val - 1.0) ** b) + 1.0)
+    return round(cn_005, 2)
 
 
 def _runoff_q_for_cn_and_lambda(precipitation_mm: float, cn_eff: float, lambda_ratio: float) -> float:
