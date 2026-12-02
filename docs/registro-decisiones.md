@@ -205,6 +205,37 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 
 ---
 
+## D-009 · Relieve por zona: Copernicus en llanura y piedemonte, fusión con GEM-15 en sierra
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-12-01 |
+| Estado | Aprobado, pendiente de implementación |
+| Criterio de Hernán | "Mantener lo que nos dé mejor definición": se elige la variante con menor error medido contra ICESat-2, no la de mayor resolución nominal. |
+| Evidencia | Experimento A/B/C (PR #164), workflow `icesat2-validacion.yml`, corrida 46772783521, resultados en issue #20. Segmentos ATL08 v7 de 100 m y de 20 m (`h_te_best_fit_20m`). |
+
+**NMAD (m) por zona, segmentos de 100 m / 20 m:**
+
+| Zona | A · Copernicus | B · GEM-15 corregido | C · Fusión (Copernicus paso bajo + detalle GEM-15) | Gana |
+|---|---|---|---|---|
+| Llanura medanosa (N ≈ 174.000) | **0,37 / 0,38** | 1,62 / 1,62 | 0,48 / 0,49 | A |
+| Piedemonte (N ≈ 11.600) | 0,69 / 0,67 | 1,79 / 1,75 | 0,68 / 0,71 | Empate → A (más simple) |
+| Sierra (N ≈ 1.050, orientativo) | 2,19 / 2,10 | 3,42 / 3,22 | **1,54 / 1,63** | C |
+
+En sierra C también mejora RMSE (2,67 vs 3,11 m) y LE90 (4,04 vs 4,86 m) con segmentos de 100 m. B es la peor en todas las zonas.
+
+**Decisión:**
+1. Llanura medanosa y piedemonte: **Copernicus GLO-30** (D-001 sigue vigente).
+2. Sierra: **variante C** (Copernicus suavizado con radio de 150 m + detalle de GEM-15 corregido por sesgo), con el aviso de "zona sin validar".
+3. El sigma de sierra de D-005 se recalcula con la variante C: **NMAD 1,54 m** (100 m, N = 1.050, orientativo), umbral de depresión = 1,645 × √2 × 1,54 = **3,58 m**.
+4. GEM-15 solo (B) no se usa.
+
+**Lectura:** en terreno llano el "detalle" de GEM-15 agrega más ruido que información; en la sierra, donde el relieve cambia mucho en poca distancia, su resolución de 15 m sí aporta.
+
+**Cambiaría si:** una validación con más segmentos en la sierra, datos de campo o LiDAR, o si se calibra el radio de paso bajo (hoy 150 m, supuesto calibrable) y la variante C supera a A en llanura.
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |
