@@ -315,3 +315,57 @@ def upload_info(meta: dict, res_m: float | None) -> DemSourceInfo:
         acquisition_end=meta.get("acquisition_date") or None,
         acquisition_method=meta.get("acquisition_method") or None,
     )
+
+
+def _gem15_tile_url(lat: float, lon: float) -> str:
+    """URL pública COG de Google GEM-15 DTM para la celda de 1°x1°."""
+    lat_f = math.floor(lat)
+    lon_f = math.floor(lon)
+    lat_10 = math.floor(lat / 10.0) * 10
+    lon_10 = math.floor(lon / 10.0) * 10
+    p_lat = f"m{abs(lat_10)}" if lat_10 < 0 else f"p{lat_10}"
+    p_lon = f"m{abs(lon_10)}" if lon_10 < 0 else f"p{lon_10}"
+    ew = "w" if lon_f < 0 else "e"
+    ns = "s" if lat_f < 0 else "n"
+    tile_folder = f"{ew}m{abs(lon_f):02d}{ns}m{abs(lat_f):02d}"
+    return f"https://storage.googleapis.com/climate-and-sustainability/gem-15/{p_lat}_{p_lon}/{tile_folder}/dtm/zall/mosaic.tif"
+
+
+def fetch_gem15(bbox: tuple[float, float, float, float], destino: Path) -> Path | None:
+    """Descarga el recorte de Google GEM-15 DTM para el bbox dado; devuelve None si falla o no hay red."""
+    import os
+
+    if os.environ.get("GDAL_HTTP_ENABLED", "").upper() == "NO":
+        return None
+    try:
+        import rasterio
+        from rasterio.windows import from_bounds
+
+        min_lon, min_lat, max_lon, max_lat = bbox
+        c_lon = 0.5 * (min_lon + max_lon)
+        c_lat = 0.5 * (min_lat + max_lat)
+        url = _gem15_tile_url(c_lat, c_lon)
+        with rasterio.Env(**_GDAL_ENV):
+            with rasterio.open(f"/vsicurl/{url}") as src:
+                win = from_bounds(min_lon, min_lat, max_lon, max_lat, src.transform)
+                win = win.round_offsets().round_lengths()
+                if win.width <= 0 or win.height <= 0:
+                    return None
+                data = src.read(1, window=win).astype(np.float32)
+                transform = src.window_transform(win)
+                profile = src.profile.copy()
+                profile.update(
+                    driver="GTiff",
+                    height=data.shape[0],
+                    width=data.shape[1],
+                    count=1,
+                    dtype="float32",
+                    transform=transform,
+                    compress="DEFLATE",
+                )
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                with rasterio.open(destino, "w", **profile) as dst:
+                    dst.write(data, 1)
+        return destino
+    except Exception:
+        return None

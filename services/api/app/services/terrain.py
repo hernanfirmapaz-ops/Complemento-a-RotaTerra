@@ -173,8 +173,84 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
     if info is None:
         info = sources.upload_info(upload_meta or {}, round(max(preparado.source_pixel_size_m), 2))
 
+    # D-009 · Relieve por zona: llanura y piedemonte (o indeterminada) -> Copernicus GLO-30;
+    # sierra -> variante C (Copernicus paso bajo 150 m + detalle GEM-15 corregido por sesgo).
+    from geoprocessing.dem.fusion import apply_bias_correction_raster, build_fusion_cop_gem15_raster
+    from geoprocessing.dem.icesat2 import classify_terrain_zone
+    from geoprocessing.dem.terrain import slope_aspect
+    from geoprocessing.supuestos import (
+        SUPUESTO_FUSION_PASO_BAJO_RADIO_M,
+        SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M,
+    )
+
+    pct_z, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
+    in_fld_z = mascara & np.isfinite(pct_z) & np.isfinite(dem.z)
+    mean_slope_z = float(pct_z[in_fld_z].mean()) if in_fld_z.any() else None
+    mean_elev_z = float(dem.z[in_fld_z].mean()) if in_fld_z.any() else None
+    lon_c, lat_c = field.get("centroid", [None, None])
+    terrain_zone = classify_terrain_zone(
+        slope_pct=mean_slope_z,
+        elevation_m=mean_elev_z,
+        lat=lat_c,
+        lon=lon_c,
+    )
+    d009_variante = "A_copernicus_glo30" if source_id == sources.COPERNICUS_ID else source_id
+    d009_fallback_warn: str | None = None
+
+    if source_id == sources.COPERNICUS_ID and terrain_zone == "sierra":
+        gem_raw = sources.fetch_gem15(
+            _buffer_bbox_4326(field, max(chosen_margin, 3000.0)),
+            carpeta_fuente / "gem15_sierra_window.tif",
+        )
+        if gem_raw is not None and gem_raw.exists():
+            gem_corr = apply_bias_correction_raster(
+                gem_raw,
+                bias_median_m=float(SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.valor),
+                out_tif=carpeta_fuente / "gem15_sierra_corr.tif",
+            )
+            fusion_tif = build_fusion_cop_gem15_raster(
+                cop_tif=original,
+                gem_corr_tif=gem_corr,
+                out_tif=carpeta_fuente / "fusion_cop_gem15_sierra.tif",
+                lowpass_radius_m=float(SUPUESTO_FUSION_PASO_BAJO_RADIO_M.valor),
+            )
+            preparado = prepare_dem(
+                fusion_tif,
+                field["geometry"],
+                field["utm_epsg"],
+                chosen_margin,
+                carpeta / "dem_utm.tif",
+            )
+            dem = Dem.open(preparado.path)
+            mascara = field_mask(field["geometry"], field["utm_epsg"], dem.transform, dem.z.shape)
+            original = fusion_tif
+            d009_variante = "C_fusion_cop_gem15"
+            info.source_name = "Copernicus GLO-30 + GEM-15 (Variante C, D-009 sierra)"
+            info.nominal_resolution_m = round(max(preparado.source_pixel_size_m), 2)
+        else:
+            d009_fallback_warn = (
+                "GEM-15 no disponible para fusión en sierra (D-009); se mantiene Copernicus GLO-30."
+            )
+
     calidad = build_quality_report(dem.z, dem.transform, dem.crs, mascara, field["area_ha"], info,
                                    preparado.source_pixel_size_m, chosen_margin)
+
+    if terrain_zone == "sierra":
+        calidad.warnings.append(
+            QualityWarning(
+                code="zona_sierra_sin_validar",
+                level="advertencia",
+                message=hydrology.SIERRA_UNVALIDATED_WARNING,
+            )
+        )
+    if d009_fallback_warn:
+        calidad.warnings.append(
+            QualityWarning(
+                code="d009_gem15_no_disponible",
+                level="info",
+                message=d009_fallback_warn,
+            )
+        )
 
     # Declarar remuestreo fuera del lote si se aplicó para respetar MAX_CELDAS
     if preparado.resampling_outside_field:
@@ -202,6 +278,8 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
         "processed_at": store.now_iso(),
         "parameters": {
             "source_id": source_id,
+            "d009_variante": d009_variante,
+            "terrain_zone": terrain_zone or "indeterminada",
             "buffer_m": chosen_margin,
             "resampling": "bilinear",
             "resampling_outside_field": preparado.resampling_outside_field,
