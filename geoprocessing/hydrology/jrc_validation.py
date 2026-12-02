@@ -13,7 +13,16 @@ from geoprocessing.dem.terrain import Dem, slope_aspect
 from geoprocessing.fields import parse_field_file
 from geoprocessing.hydrology.conditioning import condition_dem
 from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
-from geoprocessing.supuestos import get_depression_threshold_for_zone
+from geoprocessing.supuestos import (
+    SUPUESTO_JRC_MIN_OCURRENCIA_PCT,
+    get_depression_threshold_for_zone,
+)
+
+JRC_LIMITATION_NOTE = (
+    "JRC (Landsat 30 m, mensual) detecta agua que persiste; el encharcamiento de pocos días "
+    "tras una lluvia casi nunca queda registrado. La matriz evalúa lagunas y bajos con agua "
+    "frecuente, no anegamientos cortos."
+)
 
 
 def compute_jrc_confusion_matrix(
@@ -21,9 +30,14 @@ def compute_jrc_confusion_matrix(
     jrc_occurrence_grid: np.ndarray,
     mascara_lote: np.ndarray,
     pixel_size_m: float = 30.0,
-    jrc_min_occurrence_pct: float = 10.0,
+    jrc_min_occurrence_pct: float | None = None,
 ) -> dict[str, Any]:
     """Calcula aciertos (TP), falsas alarmas (FP), omisiones (FN) e IoU dentro del lote."""
+    eff_min_occ = (
+        float(jrc_min_occurrence_pct)
+        if jrc_min_occurrence_pct is not None
+        else float(SUPUESTO_JRC_MIN_OCURRENCIA_PCT.valor)
+    )
     valid = mascara_lote & np.isfinite(jrc_occurrence_grid)
     total_valid = int(np.count_nonzero(valid))
     if total_valid == 0:
@@ -40,11 +54,11 @@ def compute_jrc_confusion_matrix(
             "iou": 0.0,
             "precision": None,
             "recall": None,
-            "jrc_min_occurrence_pct": float(jrc_min_occurrence_pct),
+            "jrc_min_occurrence_pct": eff_min_occ,
         }
 
     pred = np.asarray(predicted_bajos, dtype=bool) & valid
-    obs = (np.asarray(jrc_occurrence_grid, dtype=float) >= float(jrc_min_occurrence_pct)) & valid
+    obs = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
 
     tp = int(np.count_nonzero(pred & obs))
     fp = int(np.count_nonzero(pred & (~obs)))
@@ -70,7 +84,7 @@ def compute_jrc_confusion_matrix(
         "iou": iou,
         "precision": precision,
         "recall": recall,
-        "jrc_min_occurrence_pct": float(jrc_min_occurrence_pct),
+        "jrc_min_occurrence_pct": eff_min_occ,
     }
 
 
@@ -78,7 +92,7 @@ def evaluate_jrc_on_lot(
     geojson_path: Path,
     dem_tif_path: Path,
     jrc_grid: np.ndarray | None = None,
-    jrc_min_occurrence_pct: float = 10.0,
+    jrc_min_occurrence_pct: float | None = None,
     conditioning_mode: str = "preserve",
 ) -> dict[str, Any]:
     """Evalúa la matriz de aciertos de los bajos contra JRC sobre un lote de prueba."""
@@ -151,4 +165,5 @@ def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:
             f"{r['falsas_alarmas']} ({r['falsas_alarmas_ha']:.2f} ha) | "
             f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |"
         )
+    lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
     return "\n".join(lines)

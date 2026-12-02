@@ -69,3 +69,4 @@ def test_evaluate_jrc_en_los_dos_lotes_de_prueba_offline(monkeypatch):
     assert all(r["status"] == "ok" and r["celdas_evaluadas"] > 0 for r in con_jrc)
     md = format_jrc_markdown_table(con_jrc)
     assert "Aciertos (ha)" in md and "Falsas alarmas (ha)" in md and "Omisiones (ha)" in md
+    assert "JRC (Landsat 30 m, mensual) detecta agua que persiste" in md
