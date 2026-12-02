@@ -44,16 +44,17 @@ def test_depression_thresholds_defaults_from_supuestos(monkeypatch):
     for s in (
         supuestos.SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M,
         supuestos.SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M,
-        supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M,
         supuestos.SUPUESTO_DEPRESION_K_CONFIANZA,
     ):
         assert s.editable is True
         assert s.fuente_referencia == fuente_esperada
 
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.editable is True
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.fuente_referencia == "D-009, corrida 46772783521, N=1.050, orientativo"
     assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor == 0.38
     assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M.valor == 0.68
-    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor == 2.09
-    assert "orientativo, N=1.080" in supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.motivo
+    assert supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor == 1.54
+    assert "D-009, corrida 46772783521, N=1.050, orientativo" in supuestos.SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.motivo
     assert supuestos.SUPUESTO_DEPRESION_K_CONFIANZA.valor == 1.645
 
     # Los tres umbrales derivados (k * sqrt(2) * sigma)
@@ -62,13 +63,13 @@ def test_depression_thresholds_defaults_from_supuestos(monkeypatch):
     r_sierra = supuestos.get_depression_threshold_for_zone("sierra")
     assert r_llanura["umbral_profundidad_m"] == 0.88
     assert r_piedemonte["umbral_profundidad_m"] == 1.58
-    assert r_sierra["umbral_profundidad_m"] == 4.86
-    assert r_sierra["nota"] == "orientativo, N=1.080"
+    assert r_sierra["umbral_profundidad_m"] == 3.58
+    assert r_sierra["nota"] == "D-009, corrida 46772783521, N=1.050, orientativo"
 
     # Respaldo conservador cuando no se puede determinar la zona
     r_indet = supuestos.get_depression_threshold_for_zone(None)
     assert r_indet["zona_indeterminada"] is True
-    assert r_indet["umbral_profundidad_m"] == 4.86
+    assert r_indet["umbral_profundidad_m"] == 3.58
     assert "conservador" in str(r_indet["nota"]).lower()
 
     # Edición del sigma actualiza el umbral calculado y condition_dem
@@ -192,11 +193,11 @@ def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
     assert info1["fuente_umbral"] == "vertical_nmad_local_m"
     assert desc1 is False
 
-    # 2. Fuente desconocida sin LE90 -> no asume Copernicus (0.88), usa conservador 4.86 y marca fuente_dem_desconocida
+    # 2. Fuente desconocida sin LE90 -> no asume Copernicus (0.88), usa conservador 3.58 y marca fuente_dem_desconocida
     _, info2, umb2, desc2 = _compute_depression_threshold_for_source(dem, mascara, {}, {})
     assert desc2 is True
     assert info2["fuente_dem_desconocida"] is True
-    assert umb2 == 4.86
+    assert umb2 == 3.58
     assert info2["fuente_umbral"] == "conservador_fuente_desconocida"
 
     # 3. Fuente desconocida con LE90 = 1.645 -> sigma = 1.0 -> umbral = 2.33 y marca fuente_dem_desconocida
@@ -210,7 +211,7 @@ def test_hydrology_vertical_nmad_local_priority_and_unknown_source():
 
 
 def test_sierra_aviso_fijo_en_api_y_observacion(tmp_path, monkeypatch):
-    """Cuando la zona es sierra, API y Observacion incluyen 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'."""
+    """Cuando la zona es sierra, API y Observacion incluyen 'Zona sin validar (D-009: N=1.050, NMAD 1,54 m, orientativo)'."""
     import json
 
     from fastapi.testclient import TestClient
@@ -220,7 +221,7 @@ def test_sierra_aviso_fijo_en_api_y_observacion(tmp_path, monkeypatch):
     from services.api.app.services import observaciones as obs_svc
     from services.api.app.services import store
 
-    aviso_esperado = "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)"
+    aviso_esperado = "Zona sin validar (D-009: N=1.050, NMAD 1,54 m, orientativo)"
     monkeypatch.setattr(store, "DATA_DIR", tmp_path)
 
     # Crear DEM con pendiente > 6 % (10 % hacia el este) para clasificar como 'sierra'

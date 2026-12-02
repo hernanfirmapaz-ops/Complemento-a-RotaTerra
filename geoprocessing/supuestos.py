@@ -630,10 +630,19 @@ SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M = Supuesto(
 
 SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M = Supuesto(
     clave="dem_sigma_nmad_sierra_m",
-    valor=2.09,
+    valor=1.54,
     unidad="m",
-    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en sierra (orientativo, N=1.080, corrida definitiva 46534757239; entrada para umbral D-003/D-005 y Monte Carlo #101).",
-    fuente_referencia=_D003_FUENTE,
+    motivo="Dispersión vertical σ_NMAD de la variante C (fusión Copernicus paso bajo + detalle GEM-15) en sierra (D-009, corrida 46772783521, N=1.050, orientativo).",
+    fuente_referencia="D-009, corrida 46772783521, N=1.050, orientativo",
+    editable=True,
+)
+
+SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M = Supuesto(
+    clave="gem15_sesgo_regional_san_luis_m",
+    valor=3.10,
+    unidad="m",
+    motivo="Sesgo mediana regional de Google GEM-15 DTM respecto a ICESat-2 ATL08 en San Luis con el que se validó la variante C (D-009, corrida 46772783521).",
+    fuente_referencia="D-009, corrida 46772783521",
     editable=True,
 )
 
@@ -668,12 +677,12 @@ def get_depression_threshold_for_zone(zone: str | None = None) -> dict[str, obje
     elif z_norm == "sierra":
         sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
         indeterminada = False
-        nota = "orientativo, N=1.080"
+        nota = "D-009, corrida 46772783521, N=1.050, orientativo"
     else:
         sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
         z_norm = "indeterminada"
         indeterminada = True
-        nota = "Zona geomorfológica indeterminada: se aplica el umbral más conservador (D-003/D-005)."
+        nota = "Zona geomorfológica indeterminada: se aplica el umbral más conservador (D-003/D-009)."
 
     umbral = round(k * math.sqrt(2.0) * sigma, 2)
     return {
