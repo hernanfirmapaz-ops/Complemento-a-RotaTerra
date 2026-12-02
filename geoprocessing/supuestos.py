@@ -1194,3 +1194,12 @@ SUPUESTO_CONFIANZA_DEM_ALTA_RES_M = Supuesto(
     editable=True,
 )
 
+SUPUESTO_JRC_MIN_OCURRENCIA_PCT = Supuesto(
+    clave="jrc_min_ocurrencia_pct",
+    valor=10.0,
+    unidad="%",
+    motivo="Porcentaje mínimo de ocurrencia histórica en JRC Global Surface Water para considerar agua superficial frecuente en la matriz de aciertos (#41).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
