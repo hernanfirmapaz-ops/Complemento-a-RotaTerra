@@ -82,7 +82,7 @@ LIMITACIONES_FASE1 = [
 ]
 
 
-SIERRA_UNVALIDATED_WARNING = "Zona sin validar (D-005: N=1.080, NMAD 2,09 m)"
+SIERRA_UNVALIDATED_WARNING = "Zona sin validar (D-009: N=1.050, NMAD 1,54 m, orientativo)"
 
 
 def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> float | None:
