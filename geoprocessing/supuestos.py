@@ -450,6 +450,15 @@ SUPUESTO_RELIEVE_LOMAS_MEDANOSAS_MAX_M = Supuesto(
     editable=False,
 )
 
+SUPUESTO_FUSION_PASO_BAJO_RADIO_M = Supuesto(
+    clave="fusion_paso_bajo_radio_m",
+    valor=150.0,
+    unidad="m",
+    motivo="Radio gaussiano del filtro paso bajo para separar tendencia regional de Copernicus y detalle local de GEM-15 en el experimento de fusión (Refs #20).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 SUPUESTO_ICESAT2_GRILLA_GEOIDE_DIR = Supuesto(
     clave="icesat2_grilla_geoide_dir",
     valor="data/geoid",

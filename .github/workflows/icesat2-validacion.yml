@@ -72,12 +72,14 @@ jobs:
             --version 007 \
             --bbox "$BBOX" \
             --limit "$LIMIT" \
-            --out dist-icesat2/atl08_v007_raw.geojson
+            --out dist-icesat2/atl08_v007_raw.geojson \
+            --out-20m dist-icesat2/atl08_v007_raw_20m.geojson
 
-      - name: Validar Copernicus GLO-30, GEM-15 y NASADEM y generar informe
+      - name: Validar Copernicus GLO-30, GEM-15, NASADEM y experimento de fusión (100 m y 20 m)
         run: |
           python scripts/validar_icesat2_regional.py \
             --segments dist-icesat2/atl08_v007_raw.geojson \
+            --segments-20m dist-icesat2/atl08_v007_raw_20m.geojson \
             --out-dir dist-icesat2
 
       - name: Subir recorte filtrado e informe como artifact
