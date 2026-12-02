@@ -8,6 +8,7 @@ boundaries without network access.
 from __future__ import annotations
 
 import io
+import json
 import sqlite3
 import struct
 import zipfile
@@ -21,6 +22,49 @@ from shapely.geometry import Polygon
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SAMPLE_DIR = REPO_ROOT / "tests" / "fixtures" / "lotes"
+
+
+def import_test_preset_field(api_client, preset: str = "llanura") -> dict:
+    """Importa un lote de prueba desde `tests/fixtures/lotes/` usando `/api/v1/fields/import`."""
+    from services.api.app.services import store
+
+    if preset == "serrano":
+        ruta = SAMPLE_DIR / "san_luis_piedemonte_492.geojson"
+        default_title = "Lote Piedemonte El Trapiche #492 (San Luis)"
+        s_data = {
+            "soil_group": "C",
+            "texture_class": "franco arenoso",
+            "sand_pct": 52.0,
+            "silt_pct": 30.0,
+            "clay_pct": 18.0,
+            "soil_source": "sample_reference",
+            "source_label": "Perfil de referencia lote El Trapiche #492",
+            "quality": "confiable",
+        }
+    else:
+        ruta = SAMPLE_DIR / "san_luis_parcela_205.geojson"
+        default_title = "Parcela Rural 205 (San Luis)"
+        s_data = {
+            "soil_group": "B",
+            "texture_class": "franco",
+            "sand_pct": 58.0,
+            "silt_pct": 26.0,
+            "clay_pct": 16.0,
+            "soil_source": "sample_reference",
+            "source_label": "Perfil de referencia Parcela Rural 205",
+            "quality": "confiable",
+        }
+    resp = api_client.post(
+        "/api/v1/fields/import",
+        files={"file": (ruta.name, ruta.read_bytes(), "application/geo+json")},
+        data={"default_name": default_title},
+    )
+    resp.raise_for_status()
+    campo = resp.json()["fields"][0]
+    ruta_s = store.field_dir(campo["id"]) / "soil.json"
+    if not ruta_s.exists():
+        ruta_s.write_text(json.dumps(s_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    return campo
 
 WGS84_ESRI_WKT = (
     'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",'

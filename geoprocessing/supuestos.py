@@ -544,6 +544,24 @@ SUPUESTO_DEPRESION_MAX_FILL_AREA_M2 = Supuesto(
     editable=True,
 )
 
+SUPUESTO_CONDICIONAMIENTO_MODO_DEFAULT_LLANURA = Supuesto(
+    clave="condicionamiento_modo_default_llanura",
+    valor="preserve",
+    unidad="modo",
+    motivo="Modo de acondicionamiento por defecto en llanura (< 1 % pendiente) para no vaciar cubetas de deflación reales.",
+    fuente_referencia="Spec 030 §4; Hoja SEGEMAR 3366-IV (Costa et al. 2005, p. 72).",
+    editable=True,
+)
+
+SUPUESTO_CONDICIONAMIENTO_UMBRAL_PENDIENTE_LLANURA = Supuesto(
+    clave="condicionamiento_umbral_pendiente_llanura",
+    valor=1.0,
+    unidad="%",
+    motivo="Pendiente umbral entre planicie medanosa endorreica y piedemonte.",
+    fuente_referencia="Spec 030 §4; calibrable.",
+    editable=True,
+)
+
 SUPUESTO_BREACH_MAX_DEPTH_M = Supuesto(
     clave="breach_max_depth_m",
     valor=0.8,
@@ -657,6 +675,33 @@ def get_depression_threshold_for_zone(zone: str | None = None) -> dict[str, obje
         "umbral_profundidad_m": umbral,
         "nota": nota,
     }
+
+
+def is_bajo_cell_mask(
+    sink_depth_m,
+    depression_threshold_m: float | None = None,
+    max_water_depth_m=None,
+    ponding_threshold_m: float | None = None,
+):
+    """Definición unificada de 'bajo' (#47): depresión >= umbral D-003/D-005 o lámina >= umbral de encharcamiento."""
+    import numpy as np
+
+    eff_dep_thr = (
+        float(depression_threshold_m)
+        if depression_threshold_m is not None
+        else float(get_depression_threshold_for_zone(None)["umbral_profundidad_m"])
+    )
+    eff_pond_thr = (
+        float(ponding_threshold_m)
+        if ponding_threshold_m is not None
+        else float(UMBRAL_ENCHARCAMIENTO_MOTOR_M.valor)
+    )
+    sink = np.asarray(sink_depth_m, dtype=float)
+    bajo = np.isfinite(sink) & (sink >= eff_dep_thr)
+    if max_water_depth_m is not None:
+        water = np.asarray(max_water_depth_m, dtype=float)
+        bajo = bajo | (np.isfinite(water) & (water >= eff_pond_thr))
+    return bajo
 
 # --- Delimitación de Cuenca Adaptativa (Spec 032 §8 / Issue #114) ---
 SUPUESTO_CUENCA_MARGEN_INICIAL_KM = Supuesto(
