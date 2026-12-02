@@ -53,11 +53,14 @@ def test_d009_sierra_aplica_variante_c_y_aviso(tmp_path: Path, monkeypatch):
         }
     )
 
+    assert supuestos.SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.valor == pytest.approx(3.10, abs=1e-6)
+    assert supuestos.SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.fuente_referencia == "D-009, corrida 46772783521"
+
     lon_c, lat_c = lote.centroid
-    # Crear grilla Copernicus con pendiente de sierra (> 6 %) y GEM-15 con sesgo +3.52 m
+    # Crear grilla Copernicus con pendiente de sierra (> 6 %) y GEM-15 con sesgo +3.10 m
     y_idx, _ = np.mgrid[0:60, 0:60]
     cop_z = (950.0 + y_idx * 20.0).astype(np.float32)
-    gem_z = (950.0 + 3.52 + np.repeat(np.repeat(y_idx * 20.0, 2, axis=0), 2, axis=1)).astype(np.float32)
+    gem_z = (950.0 + 3.10 + np.repeat(np.repeat(y_idx * 20.0, 2, axis=0), 2, axis=1)).astype(np.float32)
 
     def fake_fetch_cop(bbox, destino: Path):
         _write_geo_tif(destino, cop_z, lon_c - 0.05, lat_c + 0.05, 0.0018)

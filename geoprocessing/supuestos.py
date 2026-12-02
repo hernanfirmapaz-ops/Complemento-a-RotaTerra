@@ -639,10 +639,10 @@ SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M = Supuesto(
 
 SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M = Supuesto(
     clave="gem15_sesgo_regional_san_luis_m",
-    valor=3.52,
+    valor=3.10,
     unidad="m",
-    motivo="Sesgo mediana regional de Google GEM-15 DTM respecto a ICESat-2 ATL08 en San Luis para corrección de sesgo en variante C (D-001 / D-009).",
-    fuente_referencia="D-001, corrida 46505158528",
+    motivo="Sesgo mediana regional de Google GEM-15 DTM respecto a ICESat-2 ATL08 en San Luis con el que se validó la variante C (D-009, corrida 46772783521).",
+    fuente_referencia="D-009, corrida 46772783521",
     editable=True,
 )
 
