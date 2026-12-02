@@ -72,9 +72,9 @@ def test_evaluate_jrc_en_los_dos_lotes_de_prueba_offline(monkeypatch):
     assert "Aciertos (ha)" in md and "Falsas alarmas (ha)" in md and "Omisiones (ha)" in md
     assert "JRC (Landsat 30 m, mensual) detecta agua que persiste" in md
 
-    # Ventana 5x5 km de llanura medanosa (Laguna Sayapé) sin red devuelve sin_conexion_jrc
-    ventana_sayape = lotes_dir / "san_luis_llanura_sayape_5km.geojson"
-    assert ventana_sayape.exists()
-    res_win = evaluate_jrc_on_window(ventana_sayape)
+    # Ventana 5x5 km de llanura medanosa (elegida con JRC) sin red devuelve sin_conexion_jrc
+    ventana_llanura = lotes_dir / "san_luis_llanura_jrc_5km.geojson"
+    assert ventana_llanura.exists()
+    res_win = evaluate_jrc_on_window(ventana_llanura)
     assert res_win["status"] == "sin_conexion_jrc"
     assert res_win["zona"] == "llanura_medanosa"

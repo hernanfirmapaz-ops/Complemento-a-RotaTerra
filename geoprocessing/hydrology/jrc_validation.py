@@ -63,7 +63,7 @@ def compute_jrc_confusion_matrix(
     tp = int(np.count_nonzero(pred & obs))
     fp = int(np.count_nonzero(pred & (~obs)))
     fn = int(np.count_nonzero((~pred) & obs))
-    tn = int(np.count_nonzero((~pred) & (~obs)))
+    tn = int(np.count_nonzero(valid & (~pred) & (~obs)))
 
     cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
     union = tp + fp + fn
@@ -166,9 +166,14 @@ def evaluate_jrc_on_window(
     work_dir: Path | None = None,
     jrc_min_occurrence_pct: float | None = None,
     conditioning_mode: str = "preserve",
+    copernicus_tif: Path | None = None,
+    jrc_tif: Path | None = None,
 ) -> dict[str, Any]:
-    """Descarga Copernicus GLO-30 para una ventana de validación y la evalúa contra JRC."""
+    """Evalúa una ventana de validación contra JRC (descargando Copernicus/JRC o usando GeoTIFFs locales)."""
     import tempfile
+
+    import rasterio
+    from rasterio.warp import Resampling, reproject
 
     from geoprocessing.dem.prepare import prepare_dem
     from geoprocessing.dem.sources import fetch_copernicus
@@ -179,10 +184,11 @@ def evaluate_jrc_on_window(
     bbox = (minx - 0.01, miny - 0.01, maxx + 0.01, maxy + 0.01)
 
     def _run_in(tmp_dir: Path) -> dict[str, Any]:
-        raw_cop = tmp_dir / "copernicus_window.tif"
+        raw_cop = copernicus_tif or (tmp_dir / "copernicus_window.tif")
         utm_cop = tmp_dir / "copernicus_utm.tif"
         try:
-            fetch_copernicus(bbox, raw_cop)
+            if copernicus_tif is None:
+                fetch_copernicus(bbox, raw_cop)
             prep = prepare_dem(raw_cop, geom, epsg, 500.0, utm_cop)
         except Exception:
             umbral_llanura = float(get_depression_threshold_for_zone("llanura_medanosa")["umbral_profundidad_m"])
@@ -193,9 +199,25 @@ def evaluate_jrc_on_window(
                 "modo": conditioning_mode,
                 "status": "sin_conexion_jrc",
             }
+        jrc_grid: np.ndarray | None = None
+        if jrc_tif is not None:
+            dem_utm = Dem.open(prep.path)
+            jrc_grid = np.full(dem_utm.z.shape, np.nan, dtype=float)
+            with rasterio.open(jrc_tif) as jsrc:
+                reproject(
+                    source=rasterio.band(jsrc, 1),
+                    destination=jrc_grid,
+                    src_transform=jsrc.transform,
+                    src_crs=jsrc.crs,
+                    dst_transform=dem_utm.transform,
+                    dst_crs=dem_utm.crs,
+                    resampling=Resampling.nearest,
+                    dst_nodata=np.nan,
+                )
         return evaluate_jrc_on_lot(
             geojson_path=geojson_path,
             dem_tif_path=prep.path,
+            jrc_grid=jrc_grid,
             jrc_min_occurrence_pct=jrc_min_occurrence_pct,
             conditioning_mode=conditioning_mode,
         )
