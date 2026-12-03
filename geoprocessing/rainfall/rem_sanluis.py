@@ -702,32 +702,64 @@ def find_nearest_rem_station(lon: float, lat: float) -> dict[str, Any]:
     return out
 
 
-def _parse_rem_date(date_str: str) -> str | None:
-    """Parsea fechas en formato MM/DD/YYYY HH:MM:SS o YYYY-MM-DD y retorna YYYY-MM-DD."""
+def _iso(y: int, m: int, d: int) -> str | None:
+    """YYYY-MM-DD solo si la fecha existe (descarta 31/02, mes 13, etc.)."""
+    try:
+        return date(y, m, d).isoformat()
+    except ValueError:
+        return None
+
+
+def _parse_rem_date(date_str: str, day_first: bool = True) -> str | None:
+    """Fecha del CSV → YYYY-MM-DD. El portal de la REM usa DD/MM/AAAA hh:mm:ss (day_first=True);
+    también acepta MM/DD/AAAA (day_first=False) y AAAA-MM-DD. Devuelve None si la fecha no existe."""
     cleaned = date_str.strip().strip('"')
     if not cleaned:
         return None
-    # Intento 1: MM/DD/YYYY HH:MM:SS o MM/DD/YYYY
-    parts = cleaned.split(" ")[0].split("/")
+    token = cleaned.split(" ")[0]
+    parts = token.split("/")
     if len(parts) == 3:
         try:
-            m, d, y = int(parts[0]), int(parts[1]), int(parts[2])
-            return f"{y:04d}-{m:02d}-{d:02d}"
+            a, b, y = int(parts[0]), int(parts[1]), int(parts[2])
         except ValueError:
-            pass
-    # Intento 2: YYYY-MM-DD
-    parts_iso = cleaned.split(" ")[0].split("-")
+            return None
+        return _iso(y, b, a) if day_first else _iso(y, a, b)
+    parts_iso = token.split("-")
     if len(parts_iso) == 3:
         try:
-            y, m, d = int(parts_iso[0]), int(parts_iso[1]), int(parts_iso[2])
-            return f"{y:04d}-{m:02d}-{d:02d}"
+            return _iso(int(parts_iso[0]), int(parts_iso[1]), int(parts_iso[2]))
         except ValueError:
-            pass
+            return None
     return None
 
 
+def _day_first(date_cells: list[str]) -> bool:
+    """Orden de las fechas con barras: si algún primer número pasa de 12 es DD/MM; si algún segundo pasa de 12 es
+    MM/DD; si no se puede saber, DD/MM (formato del portal clima.sanluis.gob.ar)."""
+    for cell in date_cells:
+        parts = cell.strip().strip('"').split(" ")[0].split("/")
+        if len(parts) != 3:
+            continue
+        try:
+            a, b = int(parts[0]), int(parts[1])
+        except ValueError:
+            continue
+        if a > 12:
+            return True
+        if b > 12:
+            return False
+    return True
+
+
 def parse_rem_csv(content: bytes | str) -> list[dict[str, Any]]:
-    """Parsea el contenido CSV exportado por clima.sanluis.gob.ar (Windows-1252 / cp1252).
+    """Parsea el CSV de clima.sanluis.gob.ar (Windows-1252 / cp1252).
+
+    Formato real del portal (ObtenerCsv.aspx?tipo=Mensual, verificado 02/12/2026): separador ";", fechas
+    DD/MM/AAAA hh:mm:ss, decimales con punto, columnas "Fecha";"Precipitación";"Temp Max";"Temp Min";"Temp Med".
+    También acepta "," (archivos normalizados del repo, fechas ISO).
+
+    Cero falso: si la estación mide temperatura (alguna fila trae temperaturas) y un día tiene 0.00 mm con TODAS las
+    temperaturas vacías, el registrador no anduvo ese día → precipitation_mm = None (no es "no llovió").
 
     Retorna una lista de diccionarios con claves:
     - 'date': str (YYYY-MM-DD)
@@ -743,65 +775,64 @@ def parse_rem_csv(content: bytes | str) -> list[dict[str, Any]]:
             text = content.decode("cp1252", errors="replace")
     else:
         text = content
+    text = text.lstrip("\ufeff")
+    first_line = text.split("\n", 1)[0]
+    delimiter = ";" if first_line.count(";") > first_line.count(",") else ","
 
-    reader = csv.reader(io.StringIO(text))
-    rows = list(reader)
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     if not rows:
         return []
 
-    # Identificar índices de columnas
+    # Identificar índices de columnas (la primera coincidencia de cada tipo)
     header = [h.strip().strip('"').lower() for h in rows[0]]
-    idx_fecha = -1
-    idx_pp = -1
-    idx_tmax = -1
-    idx_tmin = -1
-    idx_tmed = -1
 
-    for i, col in enumerate(header):
-        if "fecha" in col:
-            idx_fecha = i
-        elif "precip" in col or "lluvia" in col:
-            idx_pp = i
-        elif "max" in col:
-            idx_tmax = i
-        elif "min" in col:
-            idx_tmin = i
-        elif "med" in col:
-            idx_tmed = i
+    def _col(*keys: str) -> int:
+        return next((i for i, col in enumerate(header) if any(k in col for k in keys)), -1)
 
+    idx_fecha = _col("fecha")
+    idx_pp = _col("precip", "lluvia")
+    idx_tmax = _col("max")
+    idx_tmin = _col("min")
+    idx_tmed = _col("med")
     if idx_fecha == -1:
         return []
 
-    records: list[dict[str, Any]] = []
-    for row in rows[1:]:
-        if not row or len(row) <= idx_fecha:
-            continue
-        d_str = _parse_rem_date(row[idx_fecha])
+    data_rows = [r for r in rows[1:] if r and len(r) > idx_fecha]
+    day_first = _day_first([r[idx_fecha] for r in data_rows])
+    temp_idx = [i for i in (idx_tmax, idx_tmin, idx_tmed) if i != -1]
+
+    def _to_float(row: list[str], idx: int) -> float | None:
+        if idx == -1 or idx >= len(row):
+            return None
+        val = row[idx].strip().strip('"').replace(",", ".")
+        if not val or val == "-" or val.lower() in ("s/d", "null"):
+            return None
+        try:
+            return float(val)
+        except ValueError:
+            return None
+
+    measures_temp = any(_to_float(r, i) is not None for r in data_rows for i in temp_idx)
+
+    by_date: dict[str, dict[str, Any]] = {}
+    for row in data_rows:
+        d_str = _parse_rem_date(row[idx_fecha], day_first=day_first)
         if not d_str:
             continue
-
-        def _to_float(idx: int) -> float | None:
-            if idx == -1 or idx >= len(row):
-                return None
-            val = row[idx].strip().strip('"').replace(",", ".")
-            if not val or val == "-" or val.lower() == "s/d" or val.lower() == "null":
-                return None
-            try:
-                return float(val)
-            except ValueError:
-                return None
-
-        records.append({
+        rec = {
             "date": d_str,
-            "precipitation_mm": _to_float(idx_pp),
-            "temp_max_c": _to_float(idx_tmax),
-            "temp_min_c": _to_float(idx_tmin),
-            "temp_mean_c": _to_float(idx_tmed),
-        })
+            "precipitation_mm": _to_float(row, idx_pp),
+            "temp_max_c": _to_float(row, idx_tmax),
+            "temp_min_c": _to_float(row, idx_tmin),
+            "temp_mean_c": _to_float(row, idx_tmed),
+        }
+        if (measures_temp and rec["precipitation_mm"] == 0.0
+                and all(_to_float(row, i) is None for i in temp_idx)):
+            rec["precipitation_mm"] = None   # cero falso: día sin registros
+        by_date[d_str] = rec                  # fecha repetida: vale la última
 
     # Ordenar por fecha cronológica ascendente
-    records.sort(key=lambda x: x["date"])
-    return records
+    return [by_date[k] for k in sorted(by_date)]
 
 
 def fetch_rem_daily_series(

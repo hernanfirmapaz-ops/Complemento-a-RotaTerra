@@ -248,6 +248,18 @@ En sierra C también mejora RMSE (2,67 vs 3,11 m) y LE90 (4,04 vs 4,86 m) con se
 | Verificación en áreas de prueba | Sayapé (pend. reg. `0,287 %`, cota `496,7 m`) → `llanura_medanosa`; Ventana centroide (`0,167 %`, `407,0 m`) → `llanura_medanosa`; Parcela 205 (`0,722 %`, `767,8 m`) → `piedemonte`; El Trapiche #492 (`1,597 %`, `1.049,3 m`) → `sierra`. |
 | Cambiaría si | Se calibra el radio de paso bajo con un mapa geomorfológico de referencia de San Luis o si se incorporan límites oficiales de unidades geomorfológicas provinciales. |
 
+## D-011 · Lectura del CSV real del portal REM y "cero falso"
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-12-03 |
+| Estado | Vigente |
+| Motivo | `parse_rem_csv` asumía separador `,` y fechas MM/DD. El portal (`ObtenerCsv.aspx?tipo=Mensual`) devuelve `;` y **DD/MM/AAAA hh:mm:ss** (verificado con respuestas reales del 02/12/2026). Con el código anterior una descarga en vivo quedaba en una sola columna, sin ninguna lluvia, y los días >12 generaban fechas imposibles (`2026-13-11`). |
+| Criterio | Separador detectado en el encabezado (`;` o `,`). Fechas con barras: DD/MM salvo que los datos muestren lo contrario (algún segundo número >12); por defecto DD/MM, que es el formato del portal. Fechas inexistentes se descartan. **Cero falso**: si la estación mide temperatura y un día trae `0.00` mm con todas las temperaturas vacías, el registrador no anduvo → `precipitation_mm = None` (no "no llovió"). En estaciones sin termómetro (SLA) el `0.00` se respeta. |
+| Datos corregidos | `data/rem_sanluis/rem_42_diaria_2007-2025.csv`: 32 días pasaron de `0.0` a vacío (2008-02-03 → 2016-06-12). Fuente: informe por horas del portal (`tipo=InformeTemp`), días con 0 horas registradas, relevado el 02/12/2026 en el proyecto Pluviómetro Provincial. Los máximos anuales no cambian (eran ceros). |
+| Verificación | Tests con respuestas reales del portal: `rem_42_portal_real_cp1252.csv` (13/11/2026 = 17,3 mm; 30/11/2026 = 22,9 mm) y `sla_63_portal_real_cp1252.csv`; suite completa 403 pasan. |
+| Cambiaría si | El portal cambia el formato de exportación o publica un indicador explícito de "sin dato". |
+
 ---
 
 ## Decisiones previas ya implementadas (resumen)
