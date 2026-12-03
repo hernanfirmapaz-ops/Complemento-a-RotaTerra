@@ -54,7 +54,5 @@ jobs:
             echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} · rama \`${{ github.head_ref || github.ref_name }}\` · commit \`${{ github.sha }}\`"
             echo
             cat resultado_jrc.md
-            echo
-            echo "> Limitación: JRC (Landsat 30 m, mensual) detecta agua que persiste; el encharcamiento de pocos días tras una lluvia casi nunca queda registrado. La matriz evalúa lagunas y bajos con agua frecuente, no anegamientos cortos."
           } > comentario.md
           gh issue comment 41 --repo "${{ github.repository }}" --body-file comentario.md

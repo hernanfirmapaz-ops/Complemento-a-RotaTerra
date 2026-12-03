@@ -29,16 +29,17 @@ def main() -> None:
         (lotes_dir / "san_luis_piedemonte_492.geojson", lotes_dir / "san_luis_piedemonte_492_dem.tif"),
     ]
     results = [evaluate_jrc_on_lot(gj, tif, conditioning_mode="preserve") for gj, tif in pares]
-    ventana_llanura = lotes_dir / "san_luis_llanura_jrc_5km.geojson"
-    if ventana_llanura.exists():
-        results.append(
-            evaluate_jrc_on_window(
-                ventana_llanura,
-                conditioning_mode="preserve",
-                copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
-                jrc_tif=Path(args.jrc_tif) if args.jrc_tif else None,
+    for nombre_ventana in ("san_luis_llanura_jrc_5km.geojson", "san_luis_llanura_centroide_5km.geojson"):
+        ventana_llanura = lotes_dir / nombre_ventana
+        if ventana_llanura.exists():
+            results.append(
+                evaluate_jrc_on_window(
+                    ventana_llanura,
+                    conditioning_mode="preserve",
+                    copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
+                    jrc_tif=Path(args.jrc_tif) if args.jrc_tif else None,
+                )
             )
-        )
     print(format_jrc_markdown_table(results))
 
 

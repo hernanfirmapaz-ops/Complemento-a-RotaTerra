@@ -82,12 +82,13 @@ def test_evaluate_jrc_en_los_dos_lotes_de_prueba_offline(monkeypatch, tmp_path: 
     assert "Aciertos (ha)" in md and "Falsas alarmas (ha)" in md and "Omisiones (ha)" in md
     assert "JRC (Landsat 30 m, mensual) detecta agua que persiste" in md
 
-    # Ventana con error de red simulado: usa properties.zona del fixture e incluye motivo
-    ventana_llanura = lotes_dir / "san_luis_llanura_jrc_5km.geojson"
-    res_win = evaluate_jrc_on_window(ventana_llanura)
-    assert res_win["status"] == "sin_conexion_jrc"
-    assert res_win["zona"] == "llanura_medanosa"
-    assert "sin red simulado" in res_win["motivo"]
+    # Ventanas 5x5 km de llanura medanosa (elegida con JRC y ciega al centroide) con error de red simulado
+    for nombre_v in ("san_luis_llanura_jrc_5km.geojson", "san_luis_llanura_centroide_5km.geojson"):
+        ventana_llanura = lotes_dir / nombre_v
+        res_win = evaluate_jrc_on_window(ventana_llanura)
+        assert res_win["status"] == "sin_conexion_jrc"
+        assert res_win["zona"] == "llanura_medanosa"
+        assert "sin red simulado" in res_win["motivo"]
 
     # GeoJSON sin properties.zona debe caer en 'indeterminada', nunca fija en 'llanura_medanosa'
     gj_sin_zona = tmp_path / "sin_zona.geojson"
