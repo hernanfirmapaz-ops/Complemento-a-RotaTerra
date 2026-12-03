@@ -1,0 +1,60 @@
+name: Matriz de aciertos JRC (#41)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "geoprocessing/hydrology/jrc_validation.py"
+      - "scripts/validar_bajos_jrc.py"
+      - "tests/fixtures/lotes/san_luis_*.geojson"
+      - ".github/workflows/jrc-validacion.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  jrc-matriz:
+    name: Calcular matriz de aciertos contra JRC y publicar en #41
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Clonar repositorio
+        uses: actions/checkout@v7
+
+      - name: Configurar Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Calcular la matriz (con red)
+        run: |
+          set -o pipefail
+          python scripts/validar_bajos_jrc.py | tee resultado_jrc.md
+
+      - name: Publicar resumen en el job
+        if: always()
+        run: |
+          if [ -f resultado_jrc.md ]; then cat resultado_jrc.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Publicar resultado en el issue #41
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "## Matriz de aciertos de bajos contra JRC Global Surface Water"
+            echo
+            echo "Corrida: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }} · rama \`${{ github.head_ref || github.ref_name }}\` · commit \`${{ github.sha }}\`"
+            echo
+            cat resultado_jrc.md
+            echo
+            echo "> Limitación: JRC (Landsat 30 m, mensual) detecta agua que persiste; el encharcamiento de pocos días tras una lluvia casi nunca queda registrado. La matriz evalúa lagunas y bajos con agua frecuente, no anegamientos cortos."
+          } > comentario.md
+          gh issue comment 41 --repo "${{ github.repository }}" --body-file comentario.md
