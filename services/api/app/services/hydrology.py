@@ -109,16 +109,16 @@ def _compute_depression_threshold_for_source(
     quality: dict[str, Any],
 ) -> tuple[str | None, dict[str, Any], float, bool]:
     """Calcula el umbral de profundidad de depresiones según prioridad local/D-003/LE90 y detecta fuente desconocida."""
-    from geoprocessing.dem.icesat2 import classify_terrain_zone
+    from geoprocessing.dem.icesat2 import classify_dem_terrain_zone
     from geoprocessing.supuestos import (
         SUPUESTO_LE90_A_NMAD_FACTOR,
         get_depression_threshold_for_zone,
     )
 
-    plane_pre = fit_plane_to_field(dem, mascara)
-    slope_pre = plane_pre.get("slope_pct")
-    terrain_zone = classify_terrain_zone(slope_pct=float(slope_pre)) if slope_pre is not None else None
+    terrain_zone, zona_diag = classify_dem_terrain_zone(dem=dem, mascara_lote=mascara)
     d003_info = get_depression_threshold_for_zone(terrain_zone)
+    d003_info["pendiente_regional_pct"] = zona_diag.get("pendiente_regional_pct")
+    d003_info["pendiente_local_pct"] = zona_diag.get("pendiente_local_pct")
     k_conf = float(d003_info["k_confianza"])
 
     src_id_low = str(fuente.get("source_id") or "").strip().lower()

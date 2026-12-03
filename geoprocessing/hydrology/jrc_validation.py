@@ -8,9 +8,9 @@ from typing import Any
 import numpy as np
 
 from geoprocessing.crs import utm_epsg
-from geoprocessing.dem.icesat2 import classify_terrain_zone
+from geoprocessing.dem.icesat2 import classify_dem_terrain_zone
 from geoprocessing.dem.quality import field_mask
-from geoprocessing.dem.terrain import Dem, slope_aspect
+from geoprocessing.dem.terrain import Dem
 from geoprocessing.hydrology.conditioning import condition_dem
 from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
 from geoprocessing.supuestos import (
@@ -125,11 +125,7 @@ def evaluate_jrc_on_lot(
     dem = Dem.open(dem_tif_path)
     mascara = field_mask(geom, epsg, dem.transform, dem.z.shape)
 
-    pct, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
-    in_f = mascara & np.isfinite(pct) & np.isfinite(dem.z)
-    mean_slope = float(pct[in_f].mean()) if in_f.any() else None
-    mean_elev = float(dem.z[in_f].mean()) if in_f.any() else None
-    zona = classify_terrain_zone(slope_pct=mean_slope, elevation_m=mean_elev, lat=lat_c, lon=lon_c)
+    zona, _ = classify_dem_terrain_zone(dem=dem, mascara_lote=mascara, lat=lat_c, lon=lon_c)
     umbral_m = float(get_depression_threshold_for_zone(zona)["umbral_profundidad_m"])
 
     z_cond, sink_depth_m, _, _ = condition_dem(

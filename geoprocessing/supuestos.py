@@ -1221,3 +1221,49 @@ SUPUESTO_JRC_MIN_OCURRENCIA_PCT = Supuesto(
     editable=True,
 )
 
+# --- Clasificación de zona geomorfológica por pendiente regional (D-010, Refs #41) ---
+SUPUESTO_ZONA_PENDIENTE_REGIONAL_RADIO_M = Supuesto(
+    clave="zona_pendiente_regional_radio_m",
+    valor=1000.0,
+    unidad="m",
+    motivo="Radio del filtro paso bajo gaussiano para obtener la pendiente regional del DEM; evita que médanos y barrancas inflen la pendiente local de 30 m (D-010).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONA_PENDIENTE_REGIONAL_LLANURA_MAX_PCT = Supuesto(
+    clave="zona_pendiente_regional_llanura_max_pct",
+    valor=0.50,
+    unidad="%",
+    motivo="Pendiente regional máxima (< 0,50 %) para clasificar un lote en llanura medanosa; médanos y barrancas inflan la pendiente local de 30 m (D-010).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONA_PENDIENTE_REGIONAL_SIERRA_MIN_PCT = Supuesto(
+    clave="zona_pendiente_regional_sierra_min_pct",
+    valor=1.50,
+    unidad="%",
+    motivo="Pendiente regional mínima (>= 1,50 %) para clasificar un lote en sierra tras suavizado de 1 km (D-010).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONA_COTA_LLANURA_MAX_M = Supuesto(
+    clave="zona_cota_llanura_max_m",
+    valor=750.0,
+    unidad="m",
+    motivo="Cota media máxima (< 750 m) para llanura medanosa; por encima inicia la rampa de piedemonte (D-010).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ZONA_COTA_SIERRA_MIN_M = Supuesto(
+    clave="zona_cota_sierra_min_m",
+    valor=1000.0,
+    unidad="m",
+    motivo="Cota media mínima (>= 1000 m) para clasificar un lote en sierra junto con la pendiente regional (D-010).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+

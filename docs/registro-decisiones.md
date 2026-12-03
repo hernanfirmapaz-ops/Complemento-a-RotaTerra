@@ -236,6 +236,20 @@ En sierra C también mejora RMSE (2,67 vs 3,11 m) y LE90 (4,04 vs 4,86 m) con se
 
 ---
 
+## D-010 · Clasificación de zona geomorfológica por pendiente regional (paso bajo 1 km) y cota
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-12-02 |
+| Estado | Vigente |
+| Motivo | `classify_terrain_zone` usaba la pendiente local de 30 m (`slope_aspect`). En la llanura medanosa, médanos y barrancas inflan la pendiente local (ej. Sayapé 3,09 % → piedemonte; ventana del centroide 1,48 %, al borde de 1,50 %), subiendo el umbral de depresión de 0,88 m a 1,58 m y haciendo perder bajos reales. |
+| Criterio | Clasificar los lotes y ventanas DEM (`classify_dem_terrain_zone`) con la **pendiente regional** del DEM suavizado por filtro paso bajo gaussiano (radio `1.000 m`, supuesto calibrable) combinada con la **cota media**. La pendiente local de 30 m queda solo como dato informativo. |
+| Valores (todos `supuesto calibrable` en `supuestos.py`) | Radio paso bajo = `1.000 m`; `llanura_medanosa`: pendiente regional `< 0,50 %` y cota `< 750 m`; `piedemonte`: pendiente regional `0,50–1,50 %` o cota `750–1.000 m`; `sierra`: pendiente regional `>= 1,50 %` o cota `>= 1.000 m`. |
+| Verificación en áreas de prueba | Sayapé (pend. reg. `0,287 %`, cota `496,7 m`) → `llanura_medanosa`; Ventana centroide (`0,167 %`, `407,0 m`) → `llanura_medanosa`; Parcela 205 (`0,722 %`, `767,8 m`) → `piedemonte`; El Trapiche #492 (`1,597 %`, `1.049,3 m`) → `sierra`. |
+| Cambiaría si | Se calibra el radio de paso bajo con un mapa geomorfológico de referencia de San Luis o si se incorporan límites oficiales de unidades geomorfológicas provinciales. |
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |
