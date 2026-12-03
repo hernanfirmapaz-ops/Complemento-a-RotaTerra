@@ -24,6 +24,11 @@ JRC_LIMITATION_NOTE = (
     "frecuente, no anegamientos cortos."
 )
 
+# Margen en grados (~1 km) para asegurar cobertura completa de bordes al descargar Copernicus para una ventana
+JRC_WINDOW_FETCH_MARGIN_DEG = 0.01
+# Buffer UTM en metros suficiente para evitar efectos de borde al recortar y preparar el DEM de validación
+JRC_WINDOW_UTM_BUFFER_M = 500.0
+
 
 def compute_jrc_confusion_matrix(
     predicted_bajos: np.ndarray,
@@ -88,7 +93,9 @@ def compute_jrc_confusion_matrix(
     }
 
 
-def _load_validation_polygon(geojson_path: Path) -> tuple[str, dict, int, tuple[float, float], tuple[float, float, float, float]]:
+def _load_validation_polygon(
+    geojson_path: Path,
+) -> tuple[str, dict, int, tuple[float, float], tuple[float, float, float, float], str | None]:
     """Carga un polígono GeoJSON de lote o ventana regional sin límite de hectáreas."""
     import json
 
@@ -99,10 +106,11 @@ def _load_validation_polygon(geojson_path: Path) -> tuple[str, dict, int, tuple[
     geom = feat["geometry"]
     props = feat.get("properties") or {}
     name = str(props.get("name") or props.get("nombre") or geojson_path.stem)
+    zona_prop = str(props["zona"]).strip() if props.get("zona") else None
     g = shape(geom)
     c = g.centroid
     epsg = utm_epsg(c.x, c.y)
-    return name, geom, epsg, (float(c.x), float(c.y)), tuple(float(v) for v in g.bounds)
+    return name, geom, epsg, (float(c.x), float(c.y)), tuple(float(v) for v in g.bounds), zona_prop
 
 
 def evaluate_jrc_on_lot(
@@ -113,7 +121,7 @@ def evaluate_jrc_on_lot(
     conditioning_mode: str = "preserve",
 ) -> dict[str, Any]:
     """Evalúa la matriz de aciertos de los bajos contra JRC sobre un lote de prueba."""
-    lote_name, geom, epsg, (lon_c, lat_c), _ = _load_validation_polygon(geojson_path)
+    lote_name, geom, epsg, (lon_c, lat_c), _, _ = _load_validation_polygon(geojson_path)
     dem = Dem.open(dem_tif_path)
     mascara = field_mask(geom, epsg, dem.transform, dem.z.shape)
 
@@ -173,31 +181,39 @@ def evaluate_jrc_on_window(
     import tempfile
 
     import rasterio
+    from rasterio.errors import RasterioIOError
     from rasterio.warp import Resampling, reproject
 
+    from geoprocessing.dem import sources as dem_sources
     from geoprocessing.dem.prepare import prepare_dem
-    from geoprocessing.dem.sources import fetch_copernicus
     from geoprocessing.supuestos import get_depression_threshold_for_zone
 
-    lote_name, geom, epsg, _, bounds_wgs84 = _load_validation_polygon(geojson_path)
+    lote_name, geom, epsg, _, bounds_wgs84, zona_prop = _load_validation_polygon(geojson_path)
     minx, miny, maxx, maxy = bounds_wgs84
-    bbox = (minx - 0.01, miny - 0.01, maxx + 0.01, maxy + 0.01)
+    bbox = (
+        minx - JRC_WINDOW_FETCH_MARGIN_DEG,
+        miny - JRC_WINDOW_FETCH_MARGIN_DEG,
+        maxx + JRC_WINDOW_FETCH_MARGIN_DEG,
+        maxy + JRC_WINDOW_FETCH_MARGIN_DEG,
+    )
 
     def _run_in(tmp_dir: Path) -> dict[str, Any]:
         raw_cop = copernicus_tif or (tmp_dir / "copernicus_window.tif")
         utm_cop = tmp_dir / "copernicus_utm.tif"
         try:
             if copernicus_tif is None:
-                fetch_copernicus(bbox, raw_cop)
-            prep = prepare_dem(raw_cop, geom, epsg, 500.0, utm_cop)
-        except Exception:
-            umbral_llanura = float(get_depression_threshold_for_zone("llanura_medanosa")["umbral_profundidad_m"])
+                dem_sources.fetch_copernicus(bbox, raw_cop)
+            prep = prepare_dem(raw_cop, geom, epsg, JRC_WINDOW_UTM_BUFFER_M, utm_cop)
+        except (dem_sources.DemSourceError, RasterioIOError, OSError) as exc:
+            zona_fallback = zona_prop or "indeterminada"
+            umbral_fb = float(get_depression_threshold_for_zone(zona_prop)["umbral_profundidad_m"])
             return {
                 "lote": lote_name,
-                "zona": "llanura_medanosa",
-                "umbral_d005_m": umbral_llanura,
+                "zona": zona_fallback,
+                "umbral_d005_m": umbral_fb,
                 "modo": conditioning_mode,
                 "status": "sin_conexion_jrc",
+                "motivo": f"Error de descarga o lectura del relieve: {exc}",
             }
         jrc_grid: np.ndarray | None = None
         if jrc_tif is not None:
