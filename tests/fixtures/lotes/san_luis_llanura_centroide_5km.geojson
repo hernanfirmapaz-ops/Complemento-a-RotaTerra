@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ventana 5x5 km Llanura Medanosa — Centroide (sin mirar JRC, #41)",
+        "zona": "llanura_medanosa",
+        "criterio_seleccion": "Elegida sin mirar JRC: ventana de 5x5 km más cercana (10,0 km) al centroide geométrico de la planicie medanosa de San Luis (-65.80, -34.84) con pendiente media < 1,5 % (1,480 % en Copernicus GLO-30, elevación media 407,0 m)."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-65.87735, -34.78246],
+            [-65.82265, -34.78246],
+            [-65.82265, -34.73754],
+            [-65.87735, -34.73754],
+            [-65.87735, -34.78246]
+          ]
+        ]
+      }
+    }
+  ]
+}
