@@ -689,3 +689,36 @@ def test_atribucion_rem_d006_en_salidas_informe_y_docs(tmp_path, monkeypatch):
 
 
 
+
+
+# --- Formato real del portal (ObtenerCsv.aspx?tipo=Mensual): separador ";" y fechas DD/MM/AAAA ---
+PORTAL_42 = Path(__file__).parent / "fixtures" / "rainfall" / "rem_42_portal_real_cp1252.csv"
+PORTAL_SLA_63 = Path(__file__).parent / "fixtures" / "rainfall" / "sla_63_portal_real_cp1252.csv"
+
+
+def test_parse_rem_csv_formato_real_del_portal():
+    """Respuesta real del portal (descargada el 02/12/2026): ';' y DD/MM/AAAA. Antes se leía como MM/DD con ','
+    y no salía ninguna lluvia (todo quedaba en una sola columna)."""
+    recs = {r["date"]: r for r in parse_rem_csv(PORTAL_42.read_bytes())}
+    assert "2026-11-13" in recs and "2026-13-11" not in recs
+    assert recs["2026-11-13"]["precipitation_mm"] == 17.3
+    assert recs["2026-11-13"]["temp_max_c"] == 35.4 and recs["2026-11-13"]["temp_min_c"] == 20.1
+    assert recs["2026-11-10"]["precipitation_mm"] == 0.3
+    assert all(r["date"][5:7] in ("11", "12") for r in recs.values())
+
+
+def test_parse_rem_csv_cero_falso_es_sin_dato():
+    """Día con 0.00 mm y temperaturas vacías en una estación que mide temperatura: el registrador no anduvo, no es
+    'no llovió' → None. En una estación sin termómetro (SLA) el 0.00 se respeta."""
+    text = PORTAL_42.read_bytes().decode("cp1252") + "02/12/2026 00:00:00;0.00;;;\r\n03/12/2026 00:00:00;;;;\r\n"
+    recs = {r["date"]: r for r in parse_rem_csv(text)}
+    assert recs["2026-12-02"]["precipitation_mm"] is None
+    assert recs["2026-12-03"]["precipitation_mm"] is None
+    assert recs["2026-11-11"]["precipitation_mm"] == 0.0          # cero real: con temperaturas
+    sla = {r["date"]: r for r in parse_rem_csv(PORTAL_SLA_63.read_bytes())}
+    assert sla["2026-11-30"]["precipitation_mm"] == 0.0 and sla["2026-12-01"]["precipitation_mm"] is None
+
+
+def test_parse_rem_csv_fechas_invalidas_se_descartan():
+    recs = parse_rem_csv('"Fecha";"Precipitación"\n31/02/2026 00:00:00;5.0\n15/03/2026 00:00:00;4.0\n')
+    assert [r["date"] for r in recs] == ["2026-03-15"]
