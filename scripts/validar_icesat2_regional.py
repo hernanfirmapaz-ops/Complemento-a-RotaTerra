@@ -27,6 +27,8 @@ from geoprocessing.dem.fusion import (  # noqa: E402
 )
 from geoprocessing.dem.icesat2 import (  # noqa: E402
     ATL08Segment,
+    build_regional_slope_raster,
+    classify_points_by_d010,
     classify_terrain_zone,
     convert_ellipsoidal_to_orthometric_many,
     filter_atl08_segments_with_stats,
@@ -641,6 +643,7 @@ def validate_dem_by_blocks(
     chunk_size: int = 5000,
     block_size_km: float = 10.0,
     target_geoid: str | None = None,
+    regional_slope_tif: Path | str | None = None,
 ) -> dict[str, Any]:
     """Valida un DEM regional procesando los segmentos por gránulo/bloque sin cargar todo junto."""
     import numpy as np
@@ -668,37 +671,45 @@ def validate_dem_by_blocks(
     lats_parts: list[np.ndarray] = []
     z_dem_parts: list[np.ndarray] = []
     h_parts: list[np.ndarray] = []
-    slopes_parts: list[np.ndarray] = []
+    reg_slopes_parts: list[np.ndarray] = []
     canopy_parts: list[np.ndarray] = []
     fuera_recorte_geoidal = 0
 
-    for chunk in _iter_granule_chunks(segments, chunk_size=chunk_size):
-        lons_arr = np.array([s.longitude for s in chunk], dtype=float)
-        lats_arr = np.array([s.latitude for s in chunk], dtype=float)
-        h_ellips_arr = np.array([s.h_te_best_fit_m for s in chunk], dtype=float)
-        slopes_pct_arr = np.array([s.terrain_slope * 100.0 for s in chunk], dtype=float)
-        canopy_arr = np.array([s.h_canopy_m for s in chunk], dtype=float)
+    import tempfile
 
-        z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
-        in_raster_mask = np.isfinite(z_dem_arr)
-        h_atl08_arr = np.full(len(chunk), np.nan, dtype=float)
-        if np.any(in_raster_mask):
-            h_atl08_arr[in_raster_mask] = convert_ellipsoidal_to_orthometric_many(
-                lons=lons_arr[in_raster_mask],
-                lats=lats_arr[in_raster_mask],
-                h_ellips=h_ellips_arr[in_raster_mask],
-                target_geoid=target_geoid,
-            )
+    with tempfile.TemporaryDirectory() as tmp_reg_dir:
+        eff_reg_tif = (
+            Path(regional_slope_tif)
+            if regional_slope_tif is not None
+            else build_regional_slope_raster(dem_path, Path(tmp_reg_dir) / "regional_slope.tif")
+        )
+        for chunk in _iter_granule_chunks(segments, chunk_size=chunk_size):
+            lons_arr = np.array([s.longitude for s in chunk], dtype=float)
+            lats_arr = np.array([s.latitude for s in chunk], dtype=float)
+            h_ellips_arr = np.array([s.h_te_best_fit_m for s in chunk], dtype=float)
+            canopy_arr = np.array([s.h_canopy_m for s in chunk], dtype=float)
 
-        fuera_recorte_geoidal += int(np.count_nonzero(in_raster_mask & (~np.isfinite(h_atl08_arr))))
-        valid_mask = in_raster_mask & np.isfinite(h_atl08_arr)
-        if np.any(valid_mask):
-            lons_parts.append(lons_arr[valid_mask])
-            lats_parts.append(lats_arr[valid_mask])
-            z_dem_parts.append(z_dem_arr[valid_mask])
-            h_parts.append(h_atl08_arr[valid_mask])
-            slopes_parts.append(slopes_pct_arr[valid_mask])
-            canopy_parts.append(canopy_arr[valid_mask])
+            z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
+            reg_slopes_arr = sample_dem_bilinear_many(eff_reg_tif, lons_arr, lats_arr)
+            in_raster_mask = np.isfinite(z_dem_arr)
+            h_atl08_arr = np.full(len(chunk), np.nan, dtype=float)
+            if np.any(in_raster_mask):
+                h_atl08_arr[in_raster_mask] = convert_ellipsoidal_to_orthometric_many(
+                    lons=lons_arr[in_raster_mask],
+                    lats=lats_arr[in_raster_mask],
+                    h_ellips=h_ellips_arr[in_raster_mask],
+                    target_geoid=target_geoid,
+                )
+
+            fuera_recorte_geoidal += int(np.count_nonzero(in_raster_mask & (~np.isfinite(h_atl08_arr))))
+            valid_mask = in_raster_mask & np.isfinite(h_atl08_arr)
+            if np.any(valid_mask):
+                lons_parts.append(lons_arr[valid_mask])
+                lats_parts.append(lats_arr[valid_mask])
+                z_dem_parts.append(z_dem_arr[valid_mask])
+                h_parts.append(h_atl08_arr[valid_mask])
+                reg_slopes_parts.append(reg_slopes_arr[valid_mask])
+                canopy_parts.append(canopy_arr[valid_mask])
 
     if not lons_parts:
         return {
@@ -714,7 +725,7 @@ def validate_dem_by_blocks(
     lats_v = np.concatenate(lats_parts)
     z_dem_v = np.concatenate(z_dem_parts)
     h_v = np.concatenate(h_parts)
-    slopes_v = np.concatenate(slopes_parts)
+    reg_slopes_v = np.concatenate(reg_slopes_parts)
     canopy_v = np.concatenate(canopy_parts)
 
     all_errors = z_dem_v - h_v
@@ -727,9 +738,7 @@ def validate_dem_by_blocks(
         block_size_km=block_size_km,
     )
 
-    sierra_mask = slopes_v > 6.0
-    piedemonte_mask = (slopes_v >= 1.5) & (slopes_v <= 6.0)
-    llanura_mask = slopes_v < 1.5
+    llanura_mask, piedemonte_mask, sierra_mask = classify_points_by_d010(reg_slopes_v, z_dem_v)
     stats_by_zone: dict[str, dict[str, Any]] = {}
     for z_name, z_mask in (
         ("llanura_medanosa", llanura_mask),
@@ -843,18 +852,23 @@ def run_relief_experiment(
     cover_mask_tif: Path | None = None,
     lowpass_radius_m: float | None = None,
     chunk_size: int = 5000,
+    regional_slope_tif: Path | None = None,
 ) -> dict[str, Any]:
     """Ejecuta el experimento de relieve (Refs #20): A (Copernicus), B (GEM-15 corregido) y C (Fusión)."""
     common_100m = _filter_common_footprint(segments_100m, [cop_path, gem_path], chunk_size=chunk_size)
     if not common_100m:
         return {}
 
+    eff_reg_tif = regional_slope_tif or build_regional_slope_raster(
+        cop_path, cache_dir / "copernicus_pendiente_regional_d010.tif"
+    )
     gem_egm2008 = validate_dem_by_blocks(
         dem_path=gem_path,
         segments=common_100m,
         source_dem="gem15_egm2008",
         chunk_size=chunk_size,
         target_geoid="EGM2008",
+        regional_slope_tif=eff_reg_tif,
     )
     bias_m = float(gem_egm2008.get("sesgo_mediana_m") or 0.0)
     gem_corr_path = apply_bias_correction_raster(
@@ -883,13 +897,13 @@ def run_relief_experiment(
     for res_key, segs in res_inputs:
         by_res[res_key] = {
             "A_copernicus_glo30": validate_dem_by_blocks(
-                dem_path=cop_path, segments=segs, source_dem="copernicus_glo30", chunk_size=chunk_size, target_geoid="EGM2008"
+                dem_path=cop_path, segments=segs, source_dem="copernicus_glo30", chunk_size=chunk_size, target_geoid="EGM2008", regional_slope_tif=eff_reg_tif
             ),
             "B_gem15_sesgo_corregido": validate_dem_by_blocks(
-                dem_path=gem_corr_path, segments=segs, source_dem="gem15_sesgo_corregido", chunk_size=chunk_size, target_geoid="EGM2008"
+                dem_path=gem_corr_path, segments=segs, source_dem="gem15_sesgo_corregido", chunk_size=chunk_size, target_geoid="EGM2008", regional_slope_tif=eff_reg_tif
             ),
             "C_fusion_cop_gem15": validate_dem_by_blocks(
-                dem_path=fusion_path, segments=segs, source_dem="fusion_cop_gem15", chunk_size=chunk_size, target_geoid="EGM2008"
+                dem_path=fusion_path, segments=segs, source_dem="fusion_cop_gem15", chunk_size=chunk_size, target_geoid="EGM2008", regional_slope_tif=eff_reg_tif
             ),
         }
 
@@ -936,14 +950,19 @@ def run_validation(
 
     results_by_source: dict[str, dict[str, Any]] = {}
 
-    # 1. Copernicus GLO-30
+    # 1. Copernicus GLO-30 (su pendiente regional D-010 sirve de referencia de zona para todas las fuentes)
     cop_path = copernicus_tif or _prepare_copernicus_dem(eval_segments, cache_dir)
+    cop_reg_slope_tif: Path | None = None
     if cop_path and cop_path.exists() and eval_segments:
+        cop_reg_slope_tif = build_regional_slope_raster(
+            cop_path, cache_dir / "copernicus_pendiente_regional_d010.tif"
+        )
         results_by_source["copernicus_glo30"] = validate_dem_by_blocks(
             dem_path=cop_path,
             segments=eval_segments,
             source_dem="copernicus_glo30",
             chunk_size=eff_chunk,
+            regional_slope_tif=cop_reg_slope_tif,
         )
     else:
         results_by_source["copernicus_glo30"] = {"status": "sin_datos"}
@@ -960,6 +979,7 @@ def run_validation(
             segments=eval_segments,
             source_dem="gem15",
             chunk_size=eff_chunk,
+            regional_slope_tif=cop_reg_slope_tif,
         )
     else:
         results_by_source["gem15"] = {"status": gem_status}
@@ -975,6 +995,7 @@ def run_validation(
             segments=eval_segments,
             source_dem="nasadem",
             chunk_size=eff_chunk,
+            regional_slope_tif=cop_reg_slope_tif,
         )
     else:
         results_by_source["nasadem"] = {"status": nasa_status}
@@ -1015,6 +1036,7 @@ def run_validation(
             cache_dir=cache_dir,
             cover_mask_tif=cover_mask_tif,
             chunk_size=eff_chunk,
+            regional_slope_tif=cop_reg_slope_tif,
         )
 
     report_md = build_markdown_report(
