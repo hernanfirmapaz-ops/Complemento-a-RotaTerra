@@ -173,24 +173,19 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
     if info is None:
         info = sources.upload_info(upload_meta or {}, round(max(preparado.source_pixel_size_m), 2))
 
-    # D-009 · Relieve por zona: llanura y piedemonte (o indeterminada) -> Copernicus GLO-30;
+    # D-009 / D-010 · Relieve por zona: llanura y piedemonte (o indeterminada) -> Copernicus GLO-30;
     # sierra -> variante C (Copernicus paso bajo 150 m + detalle GEM-15 corregido por sesgo).
     from geoprocessing.dem.fusion import apply_bias_correction_raster, build_fusion_cop_gem15_raster
-    from geoprocessing.dem.icesat2 import classify_terrain_zone
-    from geoprocessing.dem.terrain import slope_aspect
+    from geoprocessing.dem.icesat2 import classify_dem_terrain_zone
     from geoprocessing.supuestos import (
         SUPUESTO_FUSION_PASO_BAJO_RADIO_M,
         SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M,
     )
 
-    pct_z, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
-    in_fld_z = mascara & np.isfinite(pct_z) & np.isfinite(dem.z)
-    mean_slope_z = float(pct_z[in_fld_z].mean()) if in_fld_z.any() else None
-    mean_elev_z = float(dem.z[in_fld_z].mean()) if in_fld_z.any() else None
     lon_c, lat_c = field.get("centroid", [None, None])
-    terrain_zone = classify_terrain_zone(
-        slope_pct=mean_slope_z,
-        elevation_m=mean_elev_z,
+    terrain_zone, _zona_diag = classify_dem_terrain_zone(
+        dem=dem,
+        mascara_lote=mascara,
         lat=lat_c,
         lon=lon_c,
     )

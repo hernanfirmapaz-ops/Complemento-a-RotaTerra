@@ -296,6 +296,70 @@ def classify_terrain_zone(
     return "llanura_medanosa"
 
 
+def classify_dem_terrain_zone(
+    dem: Any,
+    mascara_lote: np.ndarray,
+    lat: float | None = None,
+    lon: float | None = None,
+    radius_m: float | None = None,
+) -> tuple[str | None, dict[str, float | None]]:
+    """Clasifica la zona geomorfológica del lote usando la PENDIENTE REGIONAL (paso bajo) + cota (D-010).
+
+    La pendiente local de 30 m queda solo como dato informativo en el dict devuelto, porque médanos y
+    barrancas inflan la pendiente local en llanura medanosa.
+    """
+    from geoprocessing.dem.fusion import _normalized_gaussian
+    from geoprocessing.dem.terrain import slope_aspect
+    from geoprocessing.supuestos import (
+        SUPUESTO_ZONA_COTA_LLANURA_MAX_M,
+        SUPUESTO_ZONA_COTA_SIERRA_MIN_M,
+        SUPUESTO_ZONA_PENDIENTE_REGIONAL_LLANURA_MAX_PCT,
+        SUPUESTO_ZONA_PENDIENTE_REGIONAL_RADIO_M,
+        SUPUESTO_ZONA_PENDIENTE_REGIONAL_SIERRA_MIN_PCT,
+    )
+
+    eff_radius_m = float(
+        radius_m if radius_m is not None else SUPUESTO_ZONA_PENDIENTE_REGIONAL_RADIO_M.valor
+    )
+    sigma_px = max(0.5, eff_radius_m / max(float(dem.pixel), 1e-6))
+    z_smooth = _normalized_gaussian(dem.z, (sigma_px, sigma_px))
+    pct_reg, _, _ = slope_aspect(z_smooth, dem.pixel, dem.pixel)
+    pct_loc, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
+
+    in_f = mascara_lote & np.isfinite(pct_reg) & np.isfinite(dem.z)
+    if not np.any(in_f):
+        zona_fb = classify_terrain_zone(lat=lat, lon=lon)
+        return zona_fb, {
+            "pendiente_regional_pct": None,
+            "pendiente_local_pct": None,
+            "cota_media_m": None,
+            "radio_suavizado_m": eff_radius_m,
+        }
+
+    pend_reg = float(pct_reg[in_f].mean())
+    pend_loc = float(pct_loc[in_f].mean()) if np.any(np.isfinite(pct_loc[in_f])) else None
+    cota_m = float(dem.z[in_f].mean())
+
+    s_llanura_max = float(SUPUESTO_ZONA_PENDIENTE_REGIONAL_LLANURA_MAX_PCT.valor)
+    s_sierra_min = float(SUPUESTO_ZONA_PENDIENTE_REGIONAL_SIERRA_MIN_PCT.valor)
+    e_llanura_max = float(SUPUESTO_ZONA_COTA_LLANURA_MAX_M.valor)
+    e_sierra_min = float(SUPUESTO_ZONA_COTA_SIERRA_MIN_M.valor)
+
+    if pend_reg >= s_sierra_min or cota_m >= e_sierra_min:
+        zona: str | None = "sierra"
+    elif pend_reg >= s_llanura_max or cota_m >= e_llanura_max:
+        zona = "piedemonte"
+    else:
+        zona = "llanura_medanosa"
+
+    return zona, {
+        "pendiente_regional_pct": round(pend_reg, 3),
+        "pendiente_local_pct": round(pend_loc, 3) if pend_loc is not None else None,
+        "cota_media_m": round(cota_m, 1),
+        "radio_suavizado_m": eff_radius_m,
+    }
+
+
 def sample_dem_bilinear_many(
     dem_path: Path | str,
     lons: np.ndarray | list[float],
