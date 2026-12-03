@@ -7,10 +7,10 @@ from typing import Any
 
 import numpy as np
 
+from geoprocessing.crs import utm_epsg
 from geoprocessing.dem.icesat2 import classify_terrain_zone
 from geoprocessing.dem.quality import field_mask
 from geoprocessing.dem.terrain import Dem, slope_aspect
-from geoprocessing.fields import parse_field_file
 from geoprocessing.hydrology.conditioning import condition_dem
 from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
 from geoprocessing.supuestos import (
@@ -23,6 +23,11 @@ JRC_LIMITATION_NOTE = (
     "tras una lluvia casi nunca queda registrado. La matriz evalúa lagunas y bajos con agua "
     "frecuente, no anegamientos cortos."
 )
+
+# Margen en grados (~1 km) para asegurar cobertura completa de bordes al descargar Copernicus para una ventana
+JRC_WINDOW_FETCH_MARGIN_DEG = 0.01
+# Buffer UTM en metros suficiente para evitar efectos de borde al recortar y preparar el DEM de validación
+JRC_WINDOW_UTM_BUFFER_M = 500.0
 
 
 def compute_jrc_confusion_matrix(
@@ -63,7 +68,7 @@ def compute_jrc_confusion_matrix(
     tp = int(np.count_nonzero(pred & obs))
     fp = int(np.count_nonzero(pred & (~obs)))
     fn = int(np.count_nonzero((~pred) & obs))
-    tn = int(np.count_nonzero((~pred) & (~obs)))
+    tn = int(np.count_nonzero(valid & (~pred) & (~obs)))
 
     cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
     union = tp + fp + fn
@@ -88,6 +93,26 @@ def compute_jrc_confusion_matrix(
     }
 
 
+def _load_validation_polygon(
+    geojson_path: Path,
+) -> tuple[str, dict, int, tuple[float, float], tuple[float, float, float, float], str | None]:
+    """Carga un polígono GeoJSON de lote o ventana regional sin límite de hectáreas."""
+    import json
+
+    from shapely.geometry import shape
+
+    data = json.loads(geojson_path.read_text(encoding="utf-8"))
+    feat = data["features"][0] if "features" in data else data
+    geom = feat["geometry"]
+    props = feat.get("properties") or {}
+    name = str(props.get("name") or props.get("nombre") or geojson_path.stem)
+    zona_prop = str(props["zona"]).strip() if props.get("zona") else None
+    g = shape(geom)
+    c = g.centroid
+    epsg = utm_epsg(c.x, c.y)
+    return name, geom, epsg, (float(c.x), float(c.y)), tuple(float(v) for v in g.bounds), zona_prop
+
+
 def evaluate_jrc_on_lot(
     geojson_path: Path,
     dem_tif_path: Path,
@@ -96,15 +121,14 @@ def evaluate_jrc_on_lot(
     conditioning_mode: str = "preserve",
 ) -> dict[str, Any]:
     """Evalúa la matriz de aciertos de los bajos contra JRC sobre un lote de prueba."""
-    lote = parse_field_file(geojson_path.read_bytes(), filename=geojson_path.name)[0]
+    lote_name, geom, epsg, (lon_c, lat_c), _, _ = _load_validation_polygon(geojson_path)
     dem = Dem.open(dem_tif_path)
-    mascara = field_mask(lote.geometry, lote.utm_epsg, dem.transform, dem.z.shape)
+    mascara = field_mask(geom, epsg, dem.transform, dem.z.shape)
 
     pct, _, _ = slope_aspect(dem.z, dem.pixel, dem.pixel)
     in_f = mascara & np.isfinite(pct) & np.isfinite(dem.z)
     mean_slope = float(pct[in_f].mean()) if in_f.any() else None
     mean_elev = float(dem.z[in_f].mean()) if in_f.any() else None
-    lon_c, lat_c = lote.centroid
     zona = classify_terrain_zone(slope_pct=mean_slope, elevation_m=mean_elev, lat=lat_c, lon=lon_c)
     umbral_m = float(get_depression_threshold_for_zone(zona)["umbral_profundidad_m"])
 
@@ -122,7 +146,7 @@ def evaluate_jrc_on_lot(
     grid = jrc_grid if jrc_grid is not None else fetch_jrc_occurrence_grid(dem)
     if grid is None:
         return {
-            "lote": lote.name,
+            "lote": lote_name,
             "zona": zona or "indeterminada",
             "umbral_d005_m": umbral_m,
             "modo": conditioning_mode,
@@ -137,12 +161,88 @@ def evaluate_jrc_on_lot(
         jrc_min_occurrence_pct=jrc_min_occurrence_pct,
     )
     return {
-        "lote": lote.name,
+        "lote": lote_name,
         "zona": zona or "indeterminada",
         "umbral_d005_m": umbral_m,
         "modo": conditioning_mode,
         **metrics,
     }
+
+
+def evaluate_jrc_on_window(
+    geojson_path: Path,
+    work_dir: Path | None = None,
+    jrc_min_occurrence_pct: float | None = None,
+    conditioning_mode: str = "preserve",
+    copernicus_tif: Path | None = None,
+    jrc_tif: Path | None = None,
+) -> dict[str, Any]:
+    """Evalúa una ventana de validación contra JRC (descargando Copernicus/JRC o usando GeoTIFFs locales)."""
+    import tempfile
+
+    import rasterio
+    from rasterio.errors import RasterioIOError
+    from rasterio.warp import Resampling, reproject
+
+    from geoprocessing.dem import sources as dem_sources
+    from geoprocessing.dem.prepare import prepare_dem
+    from geoprocessing.supuestos import get_depression_threshold_for_zone
+
+    lote_name, geom, epsg, _, bounds_wgs84, zona_prop = _load_validation_polygon(geojson_path)
+    minx, miny, maxx, maxy = bounds_wgs84
+    bbox = (
+        minx - JRC_WINDOW_FETCH_MARGIN_DEG,
+        miny - JRC_WINDOW_FETCH_MARGIN_DEG,
+        maxx + JRC_WINDOW_FETCH_MARGIN_DEG,
+        maxy + JRC_WINDOW_FETCH_MARGIN_DEG,
+    )
+
+    def _run_in(tmp_dir: Path) -> dict[str, Any]:
+        raw_cop = copernicus_tif or (tmp_dir / "copernicus_window.tif")
+        utm_cop = tmp_dir / "copernicus_utm.tif"
+        try:
+            if copernicus_tif is None:
+                dem_sources.fetch_copernicus(bbox, raw_cop)
+            prep = prepare_dem(raw_cop, geom, epsg, JRC_WINDOW_UTM_BUFFER_M, utm_cop)
+        except (dem_sources.DemSourceError, RasterioIOError, OSError) as exc:
+            zona_fallback = zona_prop or "indeterminada"
+            umbral_fb = float(get_depression_threshold_for_zone(zona_prop)["umbral_profundidad_m"])
+            return {
+                "lote": lote_name,
+                "zona": zona_fallback,
+                "umbral_d005_m": umbral_fb,
+                "modo": conditioning_mode,
+                "status": "sin_conexion_jrc",
+                "motivo": f"Error de descarga o lectura del relieve: {exc}",
+            }
+        jrc_grid: np.ndarray | None = None
+        if jrc_tif is not None:
+            dem_utm = Dem.open(prep.path)
+            jrc_grid = np.full(dem_utm.z.shape, np.nan, dtype=float)
+            with rasterio.open(jrc_tif) as jsrc:
+                reproject(
+                    source=rasterio.band(jsrc, 1),
+                    destination=jrc_grid,
+                    src_transform=jsrc.transform,
+                    src_crs=jsrc.crs,
+                    dst_transform=dem_utm.transform,
+                    dst_crs=dem_utm.crs,
+                    resampling=Resampling.nearest,
+                    dst_nodata=np.nan,
+                )
+        return evaluate_jrc_on_lot(
+            geojson_path=geojson_path,
+            dem_tif_path=prep.path,
+            jrc_grid=jrc_grid,
+            jrc_min_occurrence_pct=jrc_min_occurrence_pct,
+            conditioning_mode=conditioning_mode,
+        )
+
+    if work_dir is not None:
+        work_dir.mkdir(parents=True, exist_ok=True)
+        return _run_in(work_dir)
+    with tempfile.TemporaryDirectory() as td:
+        return _run_in(Path(td))
 
 
 def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:

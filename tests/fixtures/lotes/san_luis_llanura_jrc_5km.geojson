@@ -1,0 +1,25 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "Ventana 5x5 km Llanura Medanosa — Sur Villa Mercedes (JRC #41)",
+        "zona": "llanura_medanosa",
+        "criterio_seleccion": "Seleccionada sobre JRC Global Surface Water (70W_30S) y Copernicus GLO-30 (S34W066): pendiente media < 1,5 % (1,24 %) y 2,53 % de píxeles con ocurrencia JRC >= 10 % (705 píxeles)."
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [
+          [
+            [-65.38000, -33.98175],
+            [-65.33825, -33.98175],
+            [-65.33825, -33.94000],
+            [-65.38000, -33.94000],
+            [-65.38000, -33.98175]
+          ]
+        ]
+      }
+    }
+  ]
+}
