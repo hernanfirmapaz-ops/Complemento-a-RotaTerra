@@ -1,5 +1,5 @@
-fastapi==0.165.0
-uvicorn==0.54.0
+fastapi==0.165.1
+uvicorn==0.55.0
 numpy==2.5.5
 shapely==2.2.0
 rasterio==1.5.2
