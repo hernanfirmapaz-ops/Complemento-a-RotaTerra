@@ -171,7 +171,7 @@ def test_requirements_con_versiones_fijas_y_separacion_dev():
     # Herramientas de desarrollo deben estar en requirements-dev.txt con versión fija
     for dev_tool in herramientas_dev:
         assert any(dev_tool in line.lower() for line in dev_lines), f"{dev_tool} falta en requirements-dev.txt"
-    assert any("landlab==2.11.0" in line for line in dev_lines), "landlab debe estar fijado exactamente a 2.11.0 en requirements-dev.txt"
+    assert any("landlab==2.12.0" in line for line in dev_lines), "landlab debe estar fijado exactamente a 2.12.0 en requirements-dev.txt"
 
 
 def test_maplibre_en_package_json_es_version_6():
