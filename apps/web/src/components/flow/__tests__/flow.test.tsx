@@ -6,8 +6,10 @@ import { LotStep } from '../LotStep'
 import { RainStep } from '../RainStep'
 import { RainfallSlider } from '../RainfallSlider'
 import { ResultStep } from '../ResultStep'
+import { HydrologyPanel } from '../../HydrologyPanel'
 import type {
   FieldOut,
+  HydrologyOut,
   RunoffRunOut,
   AgronomicToolkitOut,
   TerrainOut,
@@ -976,19 +978,22 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
     })
 
     it('muestra únicamente el aviso nuevo de menor precisión en Sierra (D-012) en ResultStep', () => {
-      // Actualizado por D-012: sierra deja de ser "Zona sin validar" y pasa al aviso de precisión NMAD 0,98 m
+      // Actualizado por D-012: sierra se detecta por código o aviso_zona y muestra el aviso NMAD 0,98 m
       const avisoSierra = 'Precisión menor que en llanura (NMAD 0,98 m, D-012)'
-      const runSierra = {
-        ...mockRun,
-        warnings: [avisoSierra],
+      const terrainSierra: TerrainOut = {
+        ...mockTerrain,
+        quality: {
+          ...mockTerrain.quality,
+          warnings: [{ code: 'zona_sierra_menor_precision', level: 'advertencia', message: avisoSierra }],
+        },
       }
       const { container } = render(
         <ResultStep
           stormMm={80}
-          run={runSierra}
-          runsList={[runSierra]}
+          run={mockRun}
+          runsList={[mockRun]}
           toolkit={mockToolkit}
-          terrain={mockTerrain}
+          terrain={terrainSierra}
           activeOverlay="waterlogging"
           onSelectOverlay={vi.fn()}
           onReplayRain={vi.fn()}
@@ -1002,27 +1007,115 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(container.textContent).not.toContain('Zona sin validar')
     })
 
-    it('no muestra cartel de sierra ni renderiza "Zona sin validar" ante el texto legado', () => {
-      // Si un documento viejo trae el aviso legado previo a D-012 ("Zona sin validar"), no debe mostrarse en UI
+    it('con código de sierra y mensaje viejo muestra el cartel con el texto vigente D-012 y nunca "Zona sin validar"', () => {
+      // Lote de sierra procesado antes de D-012: tanto con zona_sierra_sin_validar como con zona_sierra_menor_precision
+      // y mensaje viejo, el cartel debe aparecer siempre con el texto nuevo y jamás mostrar "Zona sin validar".
       const avisoViejo = 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'
-      const runLegado = {
-        ...mockRun,
-        warnings: [avisoViejo],
+      for (const code of ['zona_sierra_sin_validar', 'zona_sierra_menor_precision']) {
+        const terrainLegado: TerrainOut = {
+          ...mockTerrain,
+          quality: {
+            ...mockTerrain.quality,
+            warnings: [{ code, level: 'advertencia', message: avisoViejo }],
+          },
+        }
+        const { container, unmount } = render(
+          <ResultStep
+            stormMm={80}
+            run={{ ...mockRun, warnings: [avisoViejo] }}
+            runsList={[mockRun]}
+            toolkit={mockToolkit}
+            terrain={terrainLegado}
+            activeOverlay="waterlogging"
+            onSelectOverlay={vi.fn()}
+            onReplayRain={vi.fn()}
+            onChangeLot={vi.fn()}
+            busy={false}
+          />,
+        )
+        const banner = container.querySelector('.sierra-precision-banner')
+        expect(banner).not.toBeNull()
+        expect(banner).toHaveTextContent('⚠️ Aviso: Precisión menor que en llanura (NMAD 0,98 m, D-012)')
+        expect(container.textContent).not.toContain('Zona sin validar')
+        unmount()
       }
-      const terrainLegado = {
-        ...mockTerrain,
-        quality: {
-          ...mockTerrain.quality,
-          warnings: [{ code: 'zona_sierra_menor_precision', level: 'advertencia' as const, message: avisoViejo }],
+
+      // También en HydrologyPanel cuando aviso_zona guardado trae el mensaje viejo
+      const hydroLegado = {
+        field_id: 'field-1',
+        processing_version: '1.0.0',
+        processed_at: '2026-11-20T10:05:00Z',
+        parameters: {},
+        summary: {
+          depressions_count: 0,
+          depressions_in_field_count: 0,
+          depressions_filled_count: 0,
+          total_depression_area_in_field_ha: 0,
+          total_depression_volume_in_field_m3: 0,
+          max_depression_depth_in_field_m: 0,
+          max_mfd_area_in_field_ha: 1.0,
+          max_d8_area_in_field_ha: 1.0,
+          stream_segments_count: 0,
+          total_stream_length_m: 0,
+          outlets_count: 1,
+          external_inflow_ha: 0,
+          mfd_mass_balance_error: 0,
+          aviso_zona: avisoViejo,
         },
-      }
+        depressions: [],
+        outlets: [],
+        drainage_network: { type: 'FeatureCollection', features: [] },
+        contours: { type: 'FeatureCollection', interval_m: 2, features: [] },
+        warnings: [avisoViejo],
+        limitations: [],
+      } as HydrologyOut
+
+      const { container: panelContainer } = render(
+        <HydrologyPanel hasTerrain={true} hydrology={hydroLegado} busy={false} onRun={vi.fn()} />,
+      )
+      expect(panelContainer).toHaveTextContent('Precisión menor que en llanura (NMAD 0,98 m, D-012)')
+      expect(panelContainer.textContent).not.toContain('Zona sin validar')
+    })
+
+    it('un lote de llanura no muestra el cartel de sierra', () => {
+      const hydroLlanura = {
+        field_id: 'field-1',
+        processing_version: '1.0.0',
+        processed_at: '2026-12-08T10:00:00Z',
+        parameters: {},
+        summary: {
+          depressions_count: 1,
+          depressions_in_field_count: 1,
+          depressions_filled_count: 0,
+          total_depression_area_in_field_ha: 1.2,
+          total_depression_volume_in_field_m3: 450,
+          max_depression_depth_in_field_m: 0.9,
+          max_mfd_area_in_field_ha: 2.5,
+          max_d8_area_in_field_ha: 2.1,
+          stream_segments_count: 0,
+          total_stream_length_m: 0,
+          outlets_count: 1,
+          external_inflow_ha: 0,
+          mfd_mass_balance_error: 0,
+          aviso_zona: null,
+          depression_threshold_d003: { zona: 'llanura_medanosa' },
+        },
+        depressions: [],
+        outlets: [],
+        drainage_network: { type: 'FeatureCollection', features: [] },
+        contours: { type: 'FeatureCollection', interval_m: 1, features: [] },
+        warnings: [],
+        limitations: [],
+      } as HydrologyOut
+
       const { container } = render(
         <ResultStep
           stormMm={80}
-          run={runLegado}
-          runsList={[runLegado]}
+          run={mockRun}
+          runsList={[mockRun]}
+          hydrology={hydroLlanura}
           toolkit={mockToolkit}
-          terrain={terrainLegado}
+          terrain={mockTerrain}
           activeOverlay="waterlogging"
           onSelectOverlay={vi.fn()}
           onReplayRain={vi.fn()}
@@ -1031,7 +1124,13 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
         />,
       )
       expect(container.querySelector('.sierra-precision-banner')).toBeNull()
+      expect(container.textContent).not.toContain('Precisión menor que en llanura')
       expect(container.textContent).not.toContain('Zona sin validar')
+
+      const { container: panelContainer } = render(
+        <HydrologyPanel hasTerrain={true} hydrology={hydroLlanura} busy={false} onRun={vi.fn()} />,
+      )
+      expect(panelContainer.textContent).not.toContain('Precisión menor que en llanura')
     })
   })
 })

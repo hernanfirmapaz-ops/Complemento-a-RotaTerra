@@ -84,7 +84,56 @@ LIMITACIONES_FASE1 = [
 
 
 SIERRA_PRECISION_WARNING = "Precisión menor que en llanura (NMAD 0,98 m, D-012)"
+SIERRA_WARNING_CODE = "zona_sierra_menor_precision"
+SIERRA_LEGACY_WARNING_CODE = "zona_sierra_sin_validar"
 logger = logging.getLogger(__name__)
+
+
+def _sync_sierra_warning_in_terrain(
+    field_id: str,
+    terreno: dict[str, Any],
+    *,
+    is_sierra: bool = False,
+) -> None:
+    """Asegura que en sierra (o si ya existe un código de sierra legado) el aviso tenga código y texto D-012."""
+    warnings_list = terreno.setdefault("quality", {}).setdefault("warnings", [])
+    has_sierra_code = any(
+        w.get("code") in (SIERRA_WARNING_CODE, SIERRA_LEGACY_WARNING_CODE) for w in warnings_list
+    )
+    if not is_sierra and not has_sierra_code:
+        return
+
+    changed = False
+    found_sierra = False
+    updated: list[dict[str, Any]] = []
+    for w in warnings_list:
+        code = w.get("code")
+        if code in (SIERRA_WARNING_CODE, SIERRA_LEGACY_WARNING_CODE):
+            if not found_sierra:
+                if code != SIERRA_WARNING_CODE or w.get("message") != SIERRA_PRECISION_WARNING:
+                    changed = True
+                updated.append({
+                    "code": SIERRA_WARNING_CODE,
+                    "level": w.get("level") or "advertencia",
+                    "message": SIERRA_PRECISION_WARNING,
+                })
+                found_sierra = True
+            else:
+                changed = True
+        else:
+            updated.append(w)
+
+    if not found_sierra and is_sierra:
+        updated.append({
+            "code": SIERRA_WARNING_CODE,
+            "level": "advertencia",
+            "message": SIERRA_PRECISION_WARNING,
+        })
+        changed = True
+
+    if changed:
+        terreno["quality"]["warnings"] = updated
+        store.save_terrain(field_id, terreno)
 
 
 def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> float | None:
@@ -215,14 +264,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
 
     if terrain_zone == "sierra":
         d003_info["aviso"] = SIERRA_PRECISION_WARNING
-        existing_codes = {w.get("code") for w in terreno.get("quality", {}).get("warnings", [])}
-        if "zona_sierra_menor_precision" not in existing_codes:
-            terreno.setdefault("quality", {}).setdefault("warnings", []).append({
-                "code": "zona_sierra_menor_precision",
-                "level": "advertencia",
-                "message": SIERRA_PRECISION_WARNING,
-            })
-            store.save_terrain(field_id, terreno)
+    _sync_sierra_warning_in_terrain(field_id, terreno, is_sierra=(terrain_zone == "sierra"))
 
     from geoprocessing.dem.quality import check_depression_artifacts
 
@@ -867,6 +909,7 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         else f"{rain_ev['total_mm']:.0f} mm · Suelo {payload.soil_group} · AMC {payload.antecedent_moisture} (CN {cn_res.cn_effective:.0f})"
     )
 
+    _sync_sierra_warning_in_terrain(field_id, terreno, is_sierra=False)
     warnings = list(rain_ev.get("warnings", [])) + [
         w["message"] for w in terreno["quality"]["warnings"] if w["level"] in ("critico", "advertencia")
     ]
