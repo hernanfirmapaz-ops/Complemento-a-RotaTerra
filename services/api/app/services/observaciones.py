@@ -97,12 +97,12 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
     resumen = (hidro or {}).get("summary", {})
     f_hid = _fecha((hidro or {}).get("processed_at"))
     sin_hidro = "Sin hidrología estática calculada para el lote."
-    from services.api.app.services.hydrology import SIERRA_UNVALIDATED_WARNING
+    from services.api.app.services.hydrology import SIERRA_PRECISION_WARNING
 
     sierra_aviso = (
-        SIERRA_UNVALIDATED_WARNING
+        SIERRA_PRECISION_WARNING
         if (resumen.get("depression_threshold_d003") or {}).get("zona") == "sierra"
-        or SIERRA_UNVALIDATED_WARNING in (hidro or {}).get("warnings", [])
+        or SIERRA_PRECISION_WARNING in (hidro or {}).get("warnings", [])
         else None
     )
     nota_mde = f"Datum {terreno['quality'].get('vertical_datum')}" if terreno else sin_relieve

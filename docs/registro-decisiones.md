@@ -262,6 +262,36 @@ En sierra C también mejora RMSE (2,67 vs 3,11 m) y LE90 (4,04 vs 4,86 m) con se
 
 ---
 
+## D-012 · Sigma por zona recalculado con la zona regional de D-010
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-12-08 |
+| Estado | Vigente |
+| Motivo | D-005 y D-009 estratificaron los segmentos ICESat-2 con la pendiente **local** (clasificador anterior), mientras la app clasifica con la pendiente **regional** (D-010). Muchos segmentos de llanura con médanos se contaban como piedemonte y de piedemonte como sierra, lo que inflaba los errores. |
+| Evidencia | Workflow `icesat2-validacion.yml`, corrida 48123103059 (PR #188), resultados en issue #20 (08/12/2026). 358.110 segmentos válidos, muestra estratificada de 200.000 (semilla 42), segmentos de 100 m. |
+
+**NMAD de Copernicus por zona (100 m):**
+
+| Zona | Antes (D-005/D-009) | Ahora | N antes → ahora |
+|---|---|---|---|
+| Llanura medanosa | 0,38 m | **0,34 m** | 186.034 → 131.408 |
+| Piedemonte | 0,68 m | **0,42 m** | 12.378 → 56.898 |
+| Sierra (variante A) | 2,19 m | 1,04 m | 1.076 → 10.976 |
+| Sierra (variante C, D-009) | 1,54 m | **0,98 m** | 1.050 → 10.831 |
+
+En sierra la variante C sigue ganando en las tres métricas (NMAD 0,98 vs 1,03; RMSE 1,96 vs 2,10; LE90 2,37 vs 2,56 m), aunque la ventaja bajó del 30 % al 5 %.
+
+**Decisión (Hernán, 08/12/2026):**
+1. Se mantiene la variante C en sierra (D-009).
+2. Sigma por zona: llanura **0,34 m**, piedemonte **0,42 m**, sierra **0,98 m**. Con k = 1,645 y √2 (D-003): umbral de depresión **0,79 / 0,98 / 2,28 m**. Zona indeterminada: el umbral más conservador (2,28 m).
+3. La sierra deja de ser "zona sin validar" (N ≈ 11.000). El aviso pasa a "precisión menor que en llanura (NMAD 0,98 m, D-012)".
+4. D-005 y D-009 quedan como historia; sus valores los reemplaza D-012.
+
+**Cambiaría si:** una validación con datos de campo o LiDAR, más gránulos ICESat-2, o un cambio en los límites de zona de D-010.
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |

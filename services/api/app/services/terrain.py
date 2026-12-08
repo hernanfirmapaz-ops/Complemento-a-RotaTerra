@@ -233,9 +233,9 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
     if terrain_zone == "sierra":
         calidad.warnings.append(
             QualityWarning(
-                code="zona_sierra_sin_validar",
+                code="zona_sierra_menor_precision",
                 level="advertencia",
-                message=hydrology.SIERRA_UNVALIDATED_WARNING,
+                message=hydrology.SIERRA_PRECISION_WARNING,
             )
         )
     if d009_fallback_warn:

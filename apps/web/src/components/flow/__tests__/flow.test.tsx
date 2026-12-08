@@ -975,8 +975,9 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText('descartado: requiere hidrograma (#75)')).toBeInTheDocument()
     })
 
-    it('muestra aviso fijo de Sierra sin validar (D-005) en ResultStep', () => {
-      const avisoSierra = 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'
+    it('muestra aviso de menor precisión en Sierra (D-012) en ResultStep', () => {
+      // Actualizado por D-012: sierra deja de ser "Zona sin validar" y pasa al aviso de precisión NMAD 0,98 m
+      const avisoSierra = 'Precisión menor que en llanura (NMAD 0,98 m, D-012)'
       const runSierra = {
         ...mockRun,
         warnings: [avisoSierra],

@@ -37,6 +37,7 @@ from geoprocessing.supuestos import (
 )
 
 NOTA_F_AGUA_PARCIAL_SIN_S1 = "F_agua parcial: sin Sentinel-1"
+NOTA_SUELO_JSON_ILEGIBLE = "sin dato (soil.json ilegible)"
 _EPS = 1e-6
 _EPS_WEIGHT = 1e-9
 
@@ -129,6 +130,8 @@ def evaluate_water_signal(
 def evaluate_soil_signal(
     soil_group: str | None,
     limiting_layer: bool = False,
+    *,
+    soil_unreadable: bool = False,
 ) -> dict[str, Any]:
     """Evalúa F_suelo a partir del grupo hidrológico (A-D) y presencia de tosca/capa limitante."""
     mapping = {
@@ -137,16 +140,18 @@ def evaluate_soil_signal(
         "C": float(SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_C.valor),
         "D": float(SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_D.valor),
     }
-    grp = str(soil_group).strip().upper() if soil_group else ""
+    grp = str(soil_group).strip().upper() if (soil_group and not soil_unreadable) else ""
     if grp not in mapping:
+        estado = NOTA_SUELO_JSON_ILEGIBLE if soil_unreadable else "sin dato"
+        nota = NOTA_SUELO_JSON_ILEGIBLE if soil_unreadable else "Sin dato de suelo / grupo hidrológico."
         return {
             "senal": "F_suelo",
-            "estado": "sin dato",
+            "estado": estado,
             "grupo_hidrologico": None,
             "capa_limitante": limiting_layer,
             "score_min": round(mapping["A"], 4),
             "score_max": round(mapping["D"], 4),
-            "nota": "Sin dato de suelo / grupo hidrológico.",
+            "nota": nota,
         }
 
     score = mapping[grp]
@@ -265,6 +270,7 @@ def compute_ponding_probability(
     gfm_or_s2_water_detected: bool | None = None,
     soil_group: str | None = None,
     limiting_layer: bool = False,
+    soil_unreadable: bool = False,
     water_table_depth_m: float | None = None,
     grace_percentile: float | None = None,
     runoff_supply_m3: float | None = None,
@@ -276,7 +282,11 @@ def compute_ponding_probability(
         sentinel1_water_detected=sentinel1_water_detected,
         gfm_or_s2_water_detected=gfm_or_s2_water_detected,
     )
-    f_suelo = evaluate_soil_signal(soil_group=soil_group, limiting_layer=limiting_layer)
+    f_suelo = evaluate_soil_signal(
+        soil_group=soil_group,
+        limiting_layer=limiting_layer,
+        soil_unreadable=soil_unreadable,
+    )
     f_napa = evaluate_water_table_signal(
         water_table_depth_m=water_table_depth_m,
         grace_percentile=grace_percentile,
@@ -354,7 +364,9 @@ def compute_ponding_probability(
         notas_componentes.append(NOTA_F_AGUA_PARCIAL_SIN_S1)
     if f_napa["estado"] == "sin dato":
         notas_componentes.append("sin dato de napa (no se asume profunda)")
-    if f_suelo["estado"] == "sin dato":
+    if f_suelo["estado"] == NOTA_SUELO_JSON_ILEGIBLE:
+        notas_componentes.append(f"F_suelo: {NOTA_SUELO_JSON_ILEGIBLE}")
+    elif f_suelo["estado"] != "completo":
         notas_componentes.append("sin dato de suelo")
     if f_carga["estado"] == "sin dato":
         notas_componentes.append("sin dato de carga hidrológica")
@@ -392,6 +404,7 @@ def summarize_depressions_vs_waterlogging(
     mascara_lote: np.ndarray | None = None,
     soil_group: str | None = None,
     limiting_layer: bool = False,
+    soil_unreadable: bool = False,
     water_table_depth_m: float | None = None,
     grace_percentile: float | None = None,
     runoff_supply_m3: float | None = None,
@@ -447,6 +460,7 @@ def summarize_depressions_vs_waterlogging(
             sentinel1_water_detected=sentinel1_water_detected,
             soil_group=soil_group,
             limiting_layer=limiting_layer,
+            soil_unreadable=soil_unreadable,
             water_table_depth_m=water_table_depth_m,
             grace_percentile=grace_percentile,
             runoff_supply_m3=dep_supply_m3,
@@ -475,6 +489,7 @@ def summarize_depressions_vs_waterlogging(
         sentinel1_water_detected=sentinel1_water_detected,
         soil_group=soil_group,
         limiting_layer=limiting_layer,
+        soil_unreadable=soil_unreadable,
         water_table_depth_m=water_table_depth_m,
         grace_percentile=grace_percentile,
         runoff_supply_m3=runoff_supply_m3,
