@@ -267,7 +267,7 @@ En sierra C también mejora RMSE (2,67 vs 3,11 m) y LE90 (4,04 vs 4,86 m) con se
 | Campo | Contenido |
 |---|---|
 | Fecha | 2026-12-08 |
-| Estado | Aprobado por Hernán, pendiente de implementación |
+| Estado | Vigente |
 | Motivo | D-005 y D-009 estratificaron los segmentos ICESat-2 con la pendiente **local** (clasificador anterior), mientras la app clasifica con la pendiente **regional** (D-010). Muchos segmentos de llanura con médanos se contaban como piedemonte y de piedemonte como sierra, lo que inflaba los errores. |
 | Evidencia | Workflow `icesat2-validacion.yml`, corrida 48123103059 (PR #188), resultados en issue #20 (08/12/2026). 358.110 segmentos válidos, muestra estratificada de 200.000 (semilla 42), segmentos de 100 m. |
 

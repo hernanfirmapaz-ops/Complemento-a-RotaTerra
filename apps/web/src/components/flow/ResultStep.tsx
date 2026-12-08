@@ -269,9 +269,19 @@ export function ResultStep({
         </div>
       )}
 
-      {/* Aviso fijo de zona Sierra sin validar (D-005) */}
-      {(terrain?.quality?.warnings?.some((w) => w.code === 'zona_sierra_sin_validar' || w.message.includes('Zona sin validar')) ||
-        run?.warnings?.some((w) => w.includes('Zona sin validar'))) && (
+      {/* Aviso de zona Sierra: menor precisión vertical respecto a llanura (D-012) */}
+      {(Boolean(hydrology?.summary?.aviso_zona) ||
+        terrain?.quality?.warnings?.some(
+          (w) =>
+            w.code === 'zona_sierra_menor_precision' ||
+            w.code === 'zona_sierra_sin_validar' ||
+            w.message.includes('Precisión menor que en llanura') ||
+            w.message.includes('Zona sin validar'),
+        ) ||
+        run?.warnings?.some(
+          (w) =>
+            w.includes('Precisión menor que en llanura') || w.includes('Zona sin validar'),
+        )) && (
         <div
           className="alert alert-advertencia sierra-sin-validar-banner"
           style={{
@@ -285,7 +295,9 @@ export function ResultStep({
             lineHeight: 1.4,
           }}
         >
-          <strong>⚠️ Aviso:</strong> Zona sin validar (D-005: N=1.080, NMAD 2,09 m)
+          <strong>⚠️ Aviso:</strong>{' '}
+          {hydrology?.summary?.aviso_zona ??
+            'Precisión menor que en llanura (NMAD 0,98 m, D-012)'}
         </div>
       )}
 

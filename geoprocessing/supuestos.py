@@ -607,33 +607,34 @@ SUPUESTO_DEPRESION_ACCURACY_NMAD_M = Supuesto(
     editable=True,
 )
 
-# --- Error vertical por zona (σ_NMAD) y umbral de depresión D-003 / D-005 (Issue #20, #101) ---
+# --- Error vertical por zona (σ_NMAD) y umbral de depresión D-003 / D-012 (Issue #20, #101) ---
 _D003_FUENTE = "docs/registro-decisiones.md D-003 y D-005; validación ICESat-2 ATL08 v7 vs Copernicus GLO-30 2019–2025 (corrida 46534757239), issue #20"
+_D012_FUENTE = "D-012, corrida 48123103059, zona por pendiente regional D-010"
 
 SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M = Supuesto(
     clave="dem_sigma_nmad_llanura_m",
-    valor=0.38,
+    valor=0.34,
     unidad="m",
-    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en llanura medanosa (N=185.896, corrida definitiva 46534757239; entrada para umbral D-003/D-005 y Monte Carlo #101).",
-    fuente_referencia=_D003_FUENTE,
+    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en llanura medanosa (N=131.408; D-012, corrida 48123103059, zona por pendiente regional D-010; entrada para umbral D-003/D-012 y Monte Carlo #101).",
+    fuente_referencia=_D012_FUENTE,
     editable=True,
 )
 
 SUPUESTO_DEM_SIGMA_NMAD_PIEDEMONTE_M = Supuesto(
     clave="dem_sigma_nmad_piedemonte_m",
-    valor=0.68,
+    valor=0.42,
     unidad="m",
-    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en piedemonte (N=12.500, corrida definitiva 46534757239; entrada para umbral D-003/D-005 y Monte Carlo #101).",
-    fuente_referencia=_D003_FUENTE,
+    motivo="Dispersión vertical σ_NMAD de Copernicus GLO-30 en piedemonte (N=56.898; D-012, corrida 48123103059, zona por pendiente regional D-010; entrada para umbral D-003/D-012 y Monte Carlo #101).",
+    fuente_referencia=_D012_FUENTE,
     editable=True,
 )
 
 SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M = Supuesto(
     clave="dem_sigma_nmad_sierra_m",
-    valor=1.54,
+    valor=0.98,
     unidad="m",
-    motivo="Dispersión vertical σ_NMAD de la variante C (fusión Copernicus paso bajo + detalle GEM-15) en sierra (D-009, corrida 46772783521, N=1.050, orientativo).",
-    fuente_referencia="D-009, corrida 46772783521, N=1.050, orientativo",
+    motivo="Dispersión vertical σ_NMAD de la variante C (fusión Copernicus paso bajo + detalle GEM-15) en sierra (N=10.831; D-012, corrida 48123103059, zona por pendiente regional D-010).",
+    fuente_referencia=_D012_FUENTE,
     editable=True,
 )
 
@@ -657,9 +658,9 @@ SUPUESTO_DEPRESION_K_CONFIANZA = Supuesto(
 
 
 def get_depression_threshold_for_zone(zone: str | None = None) -> dict[str, object]:
-    """Calcula σ_NMAD y umbral de profundidad D-003/D-005 para la zona geomorfológica dada.
+    """Calcula σ_NMAD y umbral de profundidad D-003/D-012 para la zona geomorfológica dada.
 
-    Si la zona no se puede determinar, usa el valor más conservador (sierra: 2,09 m -> 4,86 m)
+    Si la zona no se puede determinar, usa el valor más conservador (sierra: 0,98 m -> 2,28 m)
     y lo informa explícitamente en `zona_indeterminada` y `nota`.
     """
     import math
@@ -677,12 +678,12 @@ def get_depression_threshold_for_zone(zone: str | None = None) -> dict[str, obje
     elif z_norm == "sierra":
         sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
         indeterminada = False
-        nota = "D-009, corrida 46772783521, N=1.050, orientativo"
+        nota = _D012_FUENTE
     else:
         sigma = float(SUPUESTO_DEM_SIGMA_NMAD_SIERRA_M.valor)
         z_norm = "indeterminada"
         indeterminada = True
-        nota = "Zona geomorfológica indeterminada: se aplica el umbral más conservador (D-003/D-009)."
+        nota = "Zona geomorfológica indeterminada: se aplica el umbral más conservador (D-003/D-012)."
 
     umbral = round(k * math.sqrt(2.0) * sigma, 2)
     return {
