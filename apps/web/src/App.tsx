@@ -718,6 +718,7 @@ export function App() {
                 stormMm={quickRainMm}
                 run={activeRun}
                 runsList={runoffRuns}
+                hydrology={hydrology}
                 toolkit={toolkit}
                 terrain={terrain}
                 field={activeField}
@@ -820,6 +821,7 @@ export function App() {
                   stormMm={quickRainMm}
                   run={activeRun}
                   runsList={runoffRuns}
+                  hydrology={hydrology}
                   toolkit={toolkit}
                   terrain={terrain}
                   field={activeField}

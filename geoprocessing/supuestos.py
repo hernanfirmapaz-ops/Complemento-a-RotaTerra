@@ -1267,3 +1267,149 @@ SUPUESTO_ZONA_COTA_SIERRA_MIN_M = Supuesto(
     editable=True,
 )
 
+# --- Separación depresión del terreno vs. bajo anegable y probabilidad de anegamiento (Spec 036) ---
+SUPUESTO_ANEGAMIENTO_PESO_AGUA = Supuesto(
+    clave="anegamiento_peso_agua",
+    valor=0.30,
+    unidad="0-1",
+    motivo="Peso de la señal F_agua (JRC / Sentinel-1 / GFM) en la probabilidad de anegamiento (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_PESO_NAPA = Supuesto(
+    clave="anegamiento_peso_napa",
+    valor=0.25,
+    unidad="0-1",
+    motivo="Peso de la señal F_napa (profundidad de napa medida) en la probabilidad de anegamiento (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_PESO_SUELO = Supuesto(
+    clave="anegamiento_peso_suelo",
+    valor=0.25,
+    unidad="0-1",
+    motivo="Peso de la señal F_suelo (capacidad de drenaje por textura / grupo hidrológico) en la probabilidad de anegamiento (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_PESO_CARGA = Supuesto(
+    clave="anegamiento_peso_carga",
+    valor=0.20,
+    unidad="0-1",
+    motivo="Peso de la señal F_carga (volumen aportado vs. capacidad de cubeta) en la probabilidad de anegamiento (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_UMBRAL_BAJA_MAX = Supuesto(
+    clave="anegamiento_umbral_baja_max",
+    valor=0.20,
+    unidad="0-1",
+    motivo="Límite superior para clasificar la probabilidad de anegamiento como 'baja' cuando todas las señales están completas (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_UMBRAL_MEDIA_MAX = Supuesto(
+    clave="anegamiento_umbral_media_max",
+    valor=0.55,
+    unidad="0-1",
+    motivo="Límite superior para clasificar la probabilidad de anegamiento como 'media'; por encima pasa a 'alta' (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_JRC_SATURACION_PCT = Supuesto(
+    clave="anegamiento_jrc_saturacion_pct",
+    valor=25.0,
+    unidad="%",
+    motivo="Ocurrencia histórica en JRC Global Surface Water a partir de la cual la señal F_agua alcanza 1,0 (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_F_AGUA_SIN_S1_TECHO = Supuesto(
+    clave="anegamiento_f_agua_sin_s1_techo",
+    valor=0.50,
+    unidad="0-1",
+    motivo="Cota superior de F_agua cuando falta Sentinel-1 post-tormenta (JRC mensual puede perder anegamientos de 1-2 días) (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_NAPA_SOMERA_M = Supuesto(
+    clave="anegamiento_napa_somera_m",
+    valor=2.0,
+    unidad="m",
+    motivo="Profundidad de napa medida <= 2,0 m considerada somera, donde el riesgo de anegamiento sube aunque el suelo sea grupo A (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_NAPA_PROFUNDA_M = Supuesto(
+    clave="anegamiento_napa_profunda_m",
+    valor=5.0,
+    unidad="m",
+    motivo="Profundidad de napa medida >= 5,0 m considerada profunda para la señal F_napa (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_NAPA_SOMERA_PISO_SUELO = Supuesto(
+    clave="anegamiento_napa_somera_piso_suelo",
+    valor=0.85,
+    unidad="0-1",
+    motivo="Piso mínimo aplicado al aporte de drenaje de F_suelo cuando hay napa somera medida, incluso en suelo arenoso grupo A (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_CARGA_SATURACION_RATIO = Supuesto(
+    clave="anegamiento_carga_saturacion_ratio",
+    valor=1.0,
+    unidad="adimensional",
+    motivo="Relación volumen de escorrentía aportado / volumen topográfico de cubeta que satura F_carga en 1,0 (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_A = Supuesto(
+    clave="anegamiento_suelo_grupo_a",
+    valor=0.10,
+    unidad="0-1",
+    motivo="Susceptibilidad base al anegamiento para suelo grupo hidrológico A (alta infiltración) (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_B = Supuesto(
+    clave="anegamiento_suelo_grupo_b",
+    valor=0.35,
+    unidad="0-1",
+    motivo="Susceptibilidad base al anegamiento para suelo grupo hidrológico B (infiltración moderada) (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_C = Supuesto(
+    clave="anegamiento_suelo_grupo_c",
+    valor=0.65,
+    unidad="0-1",
+    motivo="Susceptibilidad base al anegamiento para suelo grupo hidrológico C (infiltración lenta) (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_D = Supuesto(
+    clave="anegamiento_suelo_grupo_d",
+    valor=0.90,
+    unidad="0-1",
+    motivo="Susceptibilidad base al anegamiento para suelo grupo hidrológico D o con capa limitante (muy baja infiltración) (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+
