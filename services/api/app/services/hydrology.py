@@ -83,7 +83,8 @@ LIMITACIONES_FASE1 = [
 ]
 
 
-SIERRA_UNVALIDATED_WARNING = "Zona sin validar (D-009: N=1.050, NMAD 1,54 m, orientativo)"
+SIERRA_PRECISION_WARNING = "Precisión menor que en llanura (NMAD 0,98 m, D-012)"
+SIERRA_UNVALIDATED_WARNING = SIERRA_PRECISION_WARNING
 logger = logging.getLogger(__name__)
 
 
@@ -214,13 +215,13 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     )
 
     if terrain_zone == "sierra":
-        d003_info["aviso"] = SIERRA_UNVALIDATED_WARNING
+        d003_info["aviso"] = SIERRA_PRECISION_WARNING
         existing_codes = {w.get("code") for w in terreno.get("quality", {}).get("warnings", [])}
-        if "zona_sierra_sin_validar" not in existing_codes:
+        if "zona_sierra_menor_precision" not in existing_codes:
             terreno.setdefault("quality", {}).setdefault("warnings", []).append({
-                "code": "zona_sierra_sin_validar",
+                "code": "zona_sierra_menor_precision",
                 "level": "advertencia",
-                "message": SIERRA_UNVALIDATED_WARNING,
+                "message": SIERRA_PRECISION_WARNING,
             })
             store.save_terrain(field_id, terreno)
 
