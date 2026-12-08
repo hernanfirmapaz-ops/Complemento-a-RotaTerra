@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from functools import lru_cache
 from typing import Any
 
@@ -84,6 +85,7 @@ LIMITACIONES_FASE1 = [
 
 SIERRA_PRECISION_WARNING = "Precisión menor que en llanura (NMAD 0,98 m, D-012)"
 SIERRA_UNVALIDATED_WARNING = SIERRA_PRECISION_WARNING
+logger = logging.getLogger(__name__)
 
 
 def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> float | None:
@@ -453,11 +455,24 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
 
     suelo_path = carpeta / "soil.json"
     suelo_cached = None
+    suelo_ilegible = False
     if suelo_path.exists():
         try:
-            suelo_cached = json.loads(suelo_path.read_text(encoding="utf-8"))
-        except Exception:
+            parsed_soil = json.loads(suelo_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_soil, dict):
+                suelo_cached = parsed_soil
+            else:
+                suelo_ilegible = True
+                logger.warning(
+                    "El archivo soil.json del lote %s (%s) no contiene un objeto JSON válido: %s",
+                    field_id,
+                    suelo_path,
+                    type(parsed_soil).__name__,
+                )
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as err:
             suelo_cached = None
+            suelo_ilegible = True
+            logger.warning("No se pudo leer soil.json del lote %s (%s): %s", field_id, suelo_path, err)
     water_table_static = field.get("water_table_depth_m")
     aneg_static = summarize_depressions_vs_waterlogging(
         depressions_in_field=remaining_real_deps_in_field,
@@ -465,6 +480,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         dep_id_grid=dep_id_grid,
         mascara_lote=mascara,
         soil_group=(suelo_cached or {}).get("soil_group"),
+        soil_unreadable=suelo_ilegible,
         water_table_depth_m=float(water_table_static) if water_table_static is not None else None,
         runoff_supply_m3=None,
     )

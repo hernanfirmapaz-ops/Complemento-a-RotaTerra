@@ -269,3 +269,94 @@ def test_api_hydrology_runoff_y_observaciones_separan_depresion_y_bajo(tmp_path:
     assert "bajos_anegables_ha" in by_var
     assert by_var["probabilidad_anegamiento_min"]["valor"] is not None
     assert by_var["probabilidad_anegamiento_max"]["valor"] is not None
+
+
+def test_soil_json_corrupto_emite_log_warning_y_f_suelo_ilegible(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    import logging
+
+    from geoprocessing.hydrology import flowpath
+    from services.api.app import schemas
+    from services.api.app.services import hydrology as hydro_svc
+    from services.api.app.services import store
+
+    monkeypatch.setattr(store, "DATA_DIR", tmp_path / "fields_corrupt")
+    store.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(flowpath, "fetch_jrc_occurrence_grid", lambda dem: np.zeros(dem.z.shape, dtype=np.float32))
+    monkeypatch.setattr(flowpath, "fetch_ign_hydrography_lines", lambda bbox: [])
+
+    field_id = "fedcba9876543210"
+    fdir = store.field_dir(field_id)
+    fdir.mkdir(parents=True, exist_ok=True)
+
+    ny, nx = 20, 20
+    res_m = 30.0
+    _, xx = np.mgrid[0:ny, 0:nx]
+    dem_z = (452.0 + 0.02 * xx).astype(np.float32)
+    dem_z[6:14, 6:14] = 450.2
+    transform = from_origin(260_000.0, 6_250_000.0, res_m, res_m)
+    with rasterio.open(
+        fdir / "dem_utm.tif",
+        "w",
+        driver="GTiff",
+        height=ny,
+        width=nx,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32720",
+        transform=transform,
+        nodata=np.nan,
+    ) as dst:
+        dst.write(dem_z, 1)
+
+    from pyproj import Transformer
+
+    tr = Transformer.from_crs("EPSG:32720", "EPSG:4326", always_xy=True)
+    coords_utm = [
+        (260_000.0 + 60.0, 6_250_000.0 - 60.0),
+        (260_000.0 + (nx - 2) * res_m, 6_250_000.0 - 60.0),
+        (260_000.0 + (nx - 2) * res_m, 6_250_000.0 - (ny - 2) * res_m),
+        (260_000.0 + 60.0, 6_250_000.0 - (ny - 2) * res_m),
+        (260_000.0 + 60.0, 6_250_000.0 - 60.0),
+    ]
+    ring = [list(tr.transform(x, y)) for x, y in coords_utm]
+    c_lon = float(np.mean([p[0] for p in ring[:-1]]))
+    c_lat = float(np.mean([p[1] for p in ring[:-1]]))
+
+    store.save_field({
+        "id": field_id,
+        "name": "Lote Soil Corrupto",
+        "area_ha": 25.0,
+        "centroid": [c_lon, c_lat],
+        "bbox": [min(p[0] for p in ring), min(p[1] for p in ring), max(p[0] for p in ring), max(p[1] for p in ring)],
+        "utm_epsg": 32720,
+        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "created_at": store.now_iso(),
+        "has_terrain": True,
+        "has_hydrology": False,
+    })
+    store.save_terrain(field_id, {
+        "field_id": field_id,
+        "processed_at": store.now_iso(),
+        "source": {"source_id": "copernicus_glo30", "source_name": "Copernicus GLO-30", "nominal_resolution_m": 30.0},
+        "quality": {"pixel_size_m": 30.0, "field_area_ha": 25.0, "vertical_datum": "EGM2008", "warnings": []},
+        "parameters": {"buffer_m": 150.0},
+    })
+
+    # Escribir soil.json corrupto
+    (fdir / "soil.json").write_text("{corrupto_json_sin_cerrar", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING):
+        hydro_doc = hydro_svc.run_static_hydrology(field_id, schemas.HydrologyRunIn(conditioning_mode="preserve"))
+
+    assert any("soil.json" in rec.message and field_id in rec.message for rec in caplog.records)
+    prob = hydro_doc["summary"]["probabilidad_anegamiento"]
+    assert prob["senales"]["F_suelo"]["estado"] == "sin dato (soil.json ilegible)"
+    assert prob["senales"]["F_suelo"]["nota"] == "sin dato (soil.json ilegible)"
+    assert "F_suelo: sin dato (soil.json ilegible)" in prob["senales_faltantes"]
+    assert "sin dato (soil.json ilegible)" in prob["nota"]
+    assert prob["es_banda"] is True
+    assert prob["clase"] != "baja"
