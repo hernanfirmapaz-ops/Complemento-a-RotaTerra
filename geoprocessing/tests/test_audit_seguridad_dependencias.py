@@ -180,7 +180,7 @@ def test_maplibre_en_package_json_es_version_6():
     pkg_json_path = repo_root / "apps" / "web" / "package.json"
     data = json.loads(pkg_json_path.read_text(encoding="utf-8"))
     maplibre_ver = data.get("dependencies", {}).get("maplibre-gl", "")
-    assert maplibre_ver == "6.19.0", f"MapLibre version {maplibre_ver} no es exactamente 6.19.0"
+    assert maplibre_ver == "6.21.0", f"MapLibre version {maplibre_ver} no es exactamente 6.21.0"
     vite_ver = data.get("devDependencies", {}).get("vite", "")
     assert vite_ver == "7.3.8", f"Vite version {vite_ver} no es exactamente 7.3.8"
 
