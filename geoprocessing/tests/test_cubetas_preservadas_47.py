@@ -21,13 +21,14 @@ def test_definicion_unificada_bajo_usa_umbral_d003_d005_y_encharcamiento():
     spi = np.full((5, 5), 0.1, dtype=float)
     mascara = np.ones((5, 5), dtype=bool)
 
+    # Actualizado por D-012: sigma llanura_medanosa = 0.34 m -> umbral = 1.645 * sqrt(2) * 0.34 = 0.79 m
     umbral_llanura = float(supuestos.get_depression_threshold_for_zone("llanura_medanosa")["umbral_profundidad_m"])
-    assert umbral_llanura == pytest.approx(0.88, abs=1e-6)
+    assert umbral_llanura == pytest.approx(0.79, abs=1e-6)
 
     sink = np.zeros((5, 5), dtype=float)
-    # Celda (1,1): depresión 0.50 m (< 0.88 m) -> NO es bajo
+    # Celda (1,1): depresión 0.50 m (< 0.79 m) -> NO es bajo
     sink[1, 1] = 0.50
-    # Celda (2,2): depresión >= 0.88 m -> SÍ es bajo
+    # Celda (2,2): depresión >= 0.79 m -> SÍ es bajo
     sink[2, 2] = umbral_llanura
 
     water = np.zeros((5, 5), dtype=float)

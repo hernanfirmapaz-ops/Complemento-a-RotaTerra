@@ -75,8 +75,9 @@ def test_d009_sierra_aplica_variante_c_y_aviso(tmp_path: Path, monkeypatch):
     res = terrain.process_terrain(fid, sources.COPERNICUS_ID, adaptive_catchment=False, buffer_m=1000.0)
     assert res["parameters"]["terrain_zone"] == "sierra"
     assert res["parameters"]["d009_variante"] == "C_fusion_cop_gem15"
-    assert any(w["code"] == "zona_sierra_sin_validar" for w in res["quality"]["warnings"])
-    assert any("Zona sin validar" in w["message"] for w in res["quality"]["warnings"])
+    # Por D-012 (N ≈ 11.000) sierra deja de ser "zona sin validar" y emite aviso de menor precisión respecto a llanura
+    assert any(w["code"] == "zona_sierra_menor_precision" for w in res["quality"]["warnings"])
+    assert any(w["message"] == "Precisión menor que en llanura (NMAD 0,98 m, D-012)" for w in res["quality"]["warnings"])
 
 
 def test_d009_llanura_e_indeterminada_mantienen_copernicus_y_umbral_conservador(tmp_path: Path, monkeypatch):
@@ -117,7 +118,7 @@ def test_d009_llanura_e_indeterminada_mantienen_copernicus_y_umbral_conservador(
     assert res["parameters"]["d009_variante"] == "A_copernicus_glo30"
     assert gem_called is False
 
-    # Zona indeterminada -> umbral conservador (3.58 m)
+    # Zona indeterminada -> umbral conservador actualizado por D-012 (sigma sierra 0.98 m -> 2.28 m)
     indet = supuestos.get_depression_threshold_for_zone(None)
     assert indet["zona_indeterminada"] is True
-    assert indet["umbral_profundidad_m"] == pytest.approx(3.58, abs=1e-6)
+    assert indet["umbral_profundidad_m"] == pytest.approx(2.28, abs=1e-6)
