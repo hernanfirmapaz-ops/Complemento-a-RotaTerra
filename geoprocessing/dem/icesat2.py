@@ -21,6 +21,7 @@ Implementa:
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -358,6 +359,110 @@ def classify_dem_terrain_zone(
         "cota_media_m": round(cota_m, 1),
         "radio_suavizado_m": eff_radius_m,
     }
+
+
+def classify_points_by_d010(
+    regional_slope_pct: np.ndarray,
+    elevation_m: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Clasifica arreglos de puntos en (llanura, piedemonte, sierra) según D-010 (supuestos.py)."""
+    from geoprocessing.supuestos import (
+        SUPUESTO_ZONA_COTA_LLANURA_MAX_M,
+        SUPUESTO_ZONA_COTA_SIERRA_MIN_M,
+        SUPUESTO_ZONA_PENDIENTE_REGIONAL_LLANURA_MAX_PCT,
+        SUPUESTO_ZONA_PENDIENTE_REGIONAL_SIERRA_MIN_PCT,
+    )
+
+    reg_s = np.asarray(regional_slope_pct, dtype=float)
+    elev = np.asarray(elevation_m, dtype=float)
+    valid = np.isfinite(reg_s) & np.isfinite(elev)
+
+    s_llanura_max = float(SUPUESTO_ZONA_PENDIENTE_REGIONAL_LLANURA_MAX_PCT.valor)
+    s_sierra_min = float(SUPUESTO_ZONA_PENDIENTE_REGIONAL_SIERRA_MIN_PCT.valor)
+    e_llanura_max = float(SUPUESTO_ZONA_COTA_LLANURA_MAX_M.valor)
+    e_sierra_min = float(SUPUESTO_ZONA_COTA_SIERRA_MIN_M.valor)
+
+    sierra_mask = valid & ((reg_s >= s_sierra_min) | (elev >= e_sierra_min))
+    piedemonte_mask = valid & (~sierra_mask) & ((reg_s >= s_llanura_max) | (elev >= e_llanura_max))
+    llanura_mask = valid & (~sierra_mask) & (~piedemonte_mask)
+    return llanura_mask, piedemonte_mask, sierra_mask
+
+
+def build_regional_slope_raster(
+    dem_path: Path | str,
+    out_tif: Path | str,
+    radius_m: float | None = None,
+    block_px: int = 1024,
+) -> Path:
+    """Genera un GeoTIFF de pendiente regional (%) suavizada con paso bajo D-010 procesando por bloques."""
+    import rasterio
+    from rasterio.windows import Window
+
+    from geoprocessing.dem.fusion import _normalized_gaussian, _sigma_px_for_raster
+    from geoprocessing.supuestos import SUPUESTO_ZONA_PENDIENTE_REGIONAL_RADIO_M
+
+    eff_radius_m = float(
+        radius_m if radius_m is not None else SUPUESTO_ZONA_PENDIENTE_REGIONAL_RADIO_M.valor
+    )
+    src_path = Path(dem_path)
+    out_path = Path(out_tif)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    with rasterio.open(src_path) as src:
+        sigma_y, sigma_x = _sigma_px_for_raster(src, eff_radius_m)
+        pad_y = max(2, int(math.ceil(3.0 * sigma_y)) + 1)
+        pad_x = max(2, int(math.ceil(3.0 * sigma_x)) + 1)
+
+        res_x = abs(float(src.transform.a))
+        res_y = abs(float(src.transform.e))
+        if src.crs is not None and src.crs.is_geographic:
+            b = src.bounds
+            lat_mid_rad = math.radians(0.5 * (b.bottom + b.top))
+            px_m_y = res_y * 111_320.0
+            px_m_x = max(res_x * 111_320.0 * math.cos(lat_mid_rad), 1.0)
+        else:
+            px_m_x = res_x
+            px_m_y = res_y
+
+        nodata = src.nodata
+        out_nodata = -9999.0
+        profile = src.profile.copy()
+        profile.update(
+            driver="GTiff",
+            dtype="float32",
+            nodata=out_nodata,
+            compress="DEFLATE",
+            BIGTIFF="IF_SAFER",
+        )
+        with rasterio.open(out_path, "w", **profile) as dst:
+            for row in range(0, src.height, block_px):
+                h = min(block_px, src.height - row)
+                for col in range(0, src.width, block_px):
+                    w = min(block_px, src.width - col)
+                    r0 = max(0, row - pad_y)
+                    c0 = max(0, col - pad_x)
+                    r1 = min(src.height, row + h + pad_y)
+                    c1 = min(src.width, col + w + pad_x)
+                    win_ext = Window(c0, r0, c1 - c0, r1 - r0)
+                    raw = src.read(1, window=win_ext).astype(np.float32)
+                    valid = np.isfinite(raw)
+                    if nodata is not None and not np.isnan(nodata):
+                        valid &= raw != float(nodata)
+                    arr = np.where(valid, raw, np.nan).astype(np.float32)
+                    z_smooth = _normalized_gaussian(arr, (sigma_y, sigma_x))
+                    if z_smooth.shape[0] >= 2 and z_smooth.shape[1] >= 2:
+                        dz_dy, dz_dx = np.gradient(z_smooth.astype(np.float64), px_m_y, px_m_x)
+                        reg_pct_ext = (np.hypot(dz_dx, dz_dy) * 100.0).astype(np.float32)
+                    else:
+                        reg_pct_ext = np.zeros_like(z_smooth, dtype=np.float32)
+                    reg_pct_ext = np.where(valid & np.isfinite(reg_pct_ext), reg_pct_ext, np.nan)
+                    iy0 = row - r0
+                    ix0 = col - c0
+                    inner = reg_pct_ext[iy0 : iy0 + h, ix0 : ix0 + w]
+                    out_block = np.where(np.isfinite(inner), inner, out_nodata).astype(np.float32)
+                    dst.write(out_block, 1, window=Window(col, row, w, h))
+
+    return out_path
 
 
 def sample_dem_bilinear_many(
@@ -709,6 +814,7 @@ def validate_regional_dem_icesat2(
     segments: list[dict[str, Any] | ATL08Segment],
     source_dem: str = "copernicus_glo30",
     block_size_km: float = 10.0,
+    regional_slope_tif: Path | str | None = None,
 ) -> dict[str, Any]:
     """Ejecuta la validación altimétrica regional de un DEM frente a ICESat-2 ATL08.
 
@@ -735,7 +841,6 @@ def validate_regional_dem_icesat2(
     lons_arr = np.array([s.longitude for s in quality_filtered], dtype=float)
     lats_arr = np.array([s.latitude for s in quality_filtered], dtype=float)
     h_ellips_arr = np.array([s.h_te_best_fit_m for s in quality_filtered], dtype=float)
-    slopes_pct_arr = np.array([s.terrain_slope * 100.0 for s in quality_filtered], dtype=float)
     canopy_arr = np.array([s.h_canopy_m for s in quality_filtered], dtype=float)
 
     z_dem_arr = sample_dem_bilinear_many(dem_path, lons_arr, lats_arr)
@@ -766,7 +871,6 @@ def validate_regional_dem_icesat2(
     lats_v = lats_arr[valid_mask]
     z_dem_v = z_dem_arr[valid_mask]
     H_v = H_atl08_arr[valid_mask]
-    slopes_v = slopes_pct_arr[valid_mask]
     canopy_v = canopy_arr[valid_mask]
 
     all_errors = z_dem_v - H_v
@@ -781,10 +885,17 @@ def validate_regional_dem_icesat2(
         block_size_km=block_size_km,
     )
 
-    # Estratificación por zona geomorfológica en numpy (mismos umbrales que classify_terrain_zone)
-    sierra_mask = slopes_v > 6.0
-    piedemonte_mask = (slopes_v >= 1.5) & (slopes_v <= 6.0)
-    llanura_mask = slopes_v < 1.5
+    # Estratificación por zona geomorfológica según D-010 (pendiente regional del DEM suavizado + cota)
+    import tempfile
+
+    if regional_slope_tif is not None:
+        reg_slopes_v = sample_dem_bilinear_many(regional_slope_tif, lons_v, lats_v)
+    else:
+        with tempfile.TemporaryDirectory() as td:
+            tmp_reg = build_regional_slope_raster(dem_path, Path(td) / "regional_slope.tif")
+            reg_slopes_v = sample_dem_bilinear_many(tmp_reg, lons_v, lats_v)
+
+    llanura_mask, piedemonte_mask, sierra_mask = classify_points_by_d010(reg_slopes_v, z_dem_v)
 
     stats_by_zone: dict[str, dict[str, Any]] = {}
     for z_name, z_mask in (

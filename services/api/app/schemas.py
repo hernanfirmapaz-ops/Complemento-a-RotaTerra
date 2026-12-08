@@ -268,6 +268,13 @@ class HydrologySummaryOut(BaseModel):
     total_depression_area_in_field_ha: float
     total_depression_volume_in_field_m3: float
     max_depression_depth_in_field_m: float
+    depresion_terreno_ha: float | None = None
+    depresion_terreno_m3: float | None = None
+    depresion_profundidad_max_m: float | None = None
+    bajos_anegables_ha: float | None = None
+    bajos_anegables_rango_min_ha: float | None = None
+    bajos_anegables_rango_max_ha: float | None = None
+    probabilidad_anegamiento: dict | None = None
     max_mfd_area_in_field_ha: float
     max_d8_area_in_field_ha: float
     stream_segments_count: int
@@ -400,6 +407,12 @@ class RunoffRunIn(BaseModel):
         description="Origen del grupo hidrológico (local_survey, inta_regional, soilgrids, hysogs, "
         "user_selected). Sin valor se informa 'Suelo por omisión, sin confirmar'.",
     )
+    water_table_depth_m: float | None = Field(
+        None,
+        ge=0.0,
+        le=200.0,
+        description="Profundidad de napa freática medida (m). Sin dato queda explícitamente como 'sin dato'.",
+    )
 
     @field_validator("cover_code")
     @classmethod
@@ -493,6 +506,11 @@ class RunoffRunOut(BaseModel):
         None,
         description="Superficie total del lote en hectáreas (1 decimal)",
     )
+    depresion_terreno_ha: float | None = None
+    depresion_terreno_m3: float | None = None
+    depresion_profundidad_max_m: float | None = None
+    bajos_anegables_ha: float | None = None
+    probabilidad_anegamiento: dict | None = None
 
 
 class ScenarioComparisonOut(BaseModel):

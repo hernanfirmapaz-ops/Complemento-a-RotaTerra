@@ -706,6 +706,49 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText('Pérdida de suelo')).toBeInTheDocument()
       expect(screen.getAllByText('Sin dato').length).toBeGreaterThanOrEqual(1)
     })
+
+    it('separa Depresión del terreno de Bajo anegable y muestra banda + señales faltantes (Spec 036)', () => {
+      const runWithBand: RunoffRunOut = {
+        ...mockRun,
+        depresion_terreno_ha: 66.63,
+        depresion_terreno_m3: 48000,
+        depresion_profundidad_max_m: 1.45,
+        bajos_anegables_ha: null,
+        hydrodynamic_2d_summary: undefined,
+        probabilidad_anegamiento: {
+          prob_min: 0.05,
+          prob_max: 0.45,
+          prob_puntual: null,
+          clase: 'baja–media',
+          es_banda: true,
+          senales_faltantes: ['F_agua parcial: sin Sentinel-1', 'F_napa: sin dato'],
+          nota: 'Banda 0.05–0.45 (baja–media); F_agua parcial: sin Sentinel-1; sin dato de napa (no se asume profunda)',
+          senales: { F_napa: { valor_texto: 'sin dato' } },
+        },
+      }
+
+      render(
+        <ResultStep
+          stormMm={80}
+          run={runWithBand}
+          runsList={[runWithBand]}
+          toolkit={null}
+          terrain={mockTerrain}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+
+      expect(screen.getByText('Depresión del terreno (topográfico)')).toBeInTheDocument()
+      expect(screen.getByText('Bajo anegable (hidrológico)')).toBeInTheDocument()
+      expect(screen.getByText(/66,63 ha/)).toBeInTheDocument()
+      expect(screen.getByText(/baja–media \(5–45 %\)/)).toBeInTheDocument()
+      expect(screen.getByText(/Napa: sin dato/)).toBeInTheDocument()
+      expect(screen.getByText(/F_agua parcial: sin Sentinel-1/)).toBeInTheDocument()
+    })
   })
 
   describe('Integración: Flujo completo interactivo (Lote -> Lluvia -> Resultado)', () => {

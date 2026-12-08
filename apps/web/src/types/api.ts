@@ -250,6 +250,13 @@ export interface HydrologySummaryOut {
   total_depression_area_in_field_ha: number
   total_depression_volume_in_field_m3: number
   max_depression_depth_in_field_m: number
+  depresion_terreno_ha?: number | null
+  depresion_terreno_m3?: number | null
+  depresion_profundidad_max_m?: number | null
+  bajos_anegables_ha?: number | null
+  bajos_anegables_rango_min_ha?: number | null
+  bajos_anegables_rango_max_ha?: number | null
+  probabilidad_anegamiento?: Record<string, unknown> | null
   max_mfd_area_in_field_ha: number
   max_d8_area_in_field_ha: number
   stream_segments_count: number
@@ -381,6 +388,7 @@ export interface RunoffRunIn {
   custom_cn_ii?: number | null
   /** Origen del grupo hidrológico; sin valor el backend informa "Suelo por omisión, sin confirmar". */
   soil_source?: string | null
+  water_table_depth_m?: number | null
 }
 
 export interface RunoffRangeOut {
@@ -481,6 +489,11 @@ export interface RunoffRunOut {
   limitations: string[]
   ponded_area_pct?: number | null
   field_area_ha?: number | null
+  depresion_terreno_ha?: number | null
+  depresion_terreno_m3?: number | null
+  depresion_profundidad_max_m?: number | null
+  bajos_anegables_ha?: number | null
+  probabilidad_anegamiento?: Record<string, unknown> | null
 }
 
 export interface ScenarioComparisonOut {
