@@ -152,14 +152,12 @@ export function HydrologyPanel({
 
       {hydrology && (
         <div className="hydro-summary">
-          {(hydrology.summary.aviso_zona ||
-            hydrology.warnings?.some(
-              (w) =>
-                w.includes('Precisión menor que en llanura') || w.includes('Zona sin validar'),
-            )) && (
+          {(Boolean(hydrology.summary.aviso_zona?.includes('Precisión menor que en llanura')) ||
+            hydrology.warnings?.some((w) => w.includes('Precisión menor que en llanura'))) && (
             <div className="alert alert-advertencia" style={{ marginBottom: 8 }}>
-              {hydrology.summary.aviso_zona ||
-                'Precisión menor que en llanura (NMAD 0,98 m, D-012)'}
+              {hydrology.summary.aviso_zona?.includes('Precisión menor que en llanura')
+                ? hydrology.summary.aviso_zona
+                : 'Precisión menor que en llanura (NMAD 0,98 m, D-012)'}
             </div>
           )}
           <dl className="kv-grid">

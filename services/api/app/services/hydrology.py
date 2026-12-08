@@ -84,7 +84,6 @@ LIMITACIONES_FASE1 = [
 
 
 SIERRA_PRECISION_WARNING = "Precisión menor que en llanura (NMAD 0,98 m, D-012)"
-SIERRA_UNVALIDATED_WARNING = SIERRA_PRECISION_WARNING
 logger = logging.getLogger(__name__)
 
 
@@ -528,7 +527,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         "upstream_depressions_storage_m3": upstream_storage_m3,
         "upstream_depressions": upstream_depressions_list,
         "depression_threshold_d003": d003_info,
-        "aviso_zona": SIERRA_UNVALIDATED_WARNING if terrain_zone == "sierra" else None,
+        "aviso_zona": SIERRA_PRECISION_WARNING if terrain_zone == "sierra" else None,
         "fuente_dem_desconocida": fuente_desconocida,
         "cuenca_vertiente": {
             "area_total_ha": catchment_res.total_area_ha,
@@ -565,8 +564,8 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         )
     if catchment_res.warning and catchment_res.warning not in avisos:
         avisos.append(catchment_res.warning)
-    if terrain_zone == "sierra" and SIERRA_UNVALIDATED_WARNING not in avisos:
-        avisos.append(SIERRA_UNVALIDATED_WARNING)
+    if terrain_zone == "sierra" and SIERRA_PRECISION_WARNING not in avisos:
+        avisos.append(SIERRA_PRECISION_WARNING)
     if flowpath_info["alerta_ign"]:
         avisos.append(flowpath_info["alerta_ign"])
     elif flowpath_info["lote_en_via_de_escurrimiento"]:

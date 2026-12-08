@@ -975,14 +975,14 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText('descartado: requiere hidrograma (#75)')).toBeInTheDocument()
     })
 
-    it('muestra aviso de menor precisión en Sierra (D-012) en ResultStep', () => {
+    it('muestra únicamente el aviso nuevo de menor precisión en Sierra (D-012) en ResultStep', () => {
       // Actualizado por D-012: sierra deja de ser "Zona sin validar" y pasa al aviso de precisión NMAD 0,98 m
       const avisoSierra = 'Precisión menor que en llanura (NMAD 0,98 m, D-012)'
       const runSierra = {
         ...mockRun,
         warnings: [avisoSierra],
       }
-      render(
+      const { container } = render(
         <ResultStep
           stormMm={80}
           run={runSierra}
@@ -996,7 +996,42 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
           busy={false}
         />,
       )
-      expect(screen.getByText(new RegExp(avisoSierra.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))).toBeInTheDocument()
+      const banner = container.querySelector('.sierra-precision-banner')
+      expect(banner).not.toBeNull()
+      expect(banner).toHaveTextContent('⚠️ Aviso: Precisión menor que en llanura (NMAD 0,98 m, D-012)')
+      expect(container.textContent).not.toContain('Zona sin validar')
+    })
+
+    it('no muestra cartel de sierra ni renderiza "Zona sin validar" ante el texto legado', () => {
+      // Si un documento viejo trae el aviso legado previo a D-012 ("Zona sin validar"), no debe mostrarse en UI
+      const avisoViejo = 'Zona sin validar (D-005: N=1.080, NMAD 2,09 m)'
+      const runLegado = {
+        ...mockRun,
+        warnings: [avisoViejo],
+      }
+      const terrainLegado = {
+        ...mockTerrain,
+        quality: {
+          ...mockTerrain.quality,
+          warnings: [{ code: 'zona_sierra_menor_precision', level: 'advertencia' as const, message: avisoViejo }],
+        },
+      }
+      const { container } = render(
+        <ResultStep
+          stormMm={80}
+          run={runLegado}
+          runsList={[runLegado]}
+          toolkit={mockToolkit}
+          terrain={terrainLegado}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      expect(container.querySelector('.sierra-precision-banner')).toBeNull()
+      expect(container.textContent).not.toContain('Zona sin validar')
     })
   })
 })
