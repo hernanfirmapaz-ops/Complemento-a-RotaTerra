@@ -97,12 +97,12 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
     resumen = (hidro or {}).get("summary", {})
     f_hid = _fecha((hidro or {}).get("processed_at"))
     sin_hidro = "Sin hidrología estática calculada para el lote."
-    from services.api.app.services.hydrology import SIERRA_UNVALIDATED_WARNING
+    from services.api.app.services.hydrology import SIERRA_PRECISION_WARNING
 
     sierra_aviso = (
-        SIERRA_UNVALIDATED_WARNING
+        SIERRA_PRECISION_WARNING
         if (resumen.get("depression_threshold_d003") or {}).get("zona") == "sierra"
-        or SIERRA_UNVALIDATED_WARNING in (hidro or {}).get("warnings", [])
+        or SIERRA_PRECISION_WARNING in (hidro or {}).get("warnings", [])
         else None
     )
     nota_mde = f"Datum {terreno['quality'].get('vertical_datum')}" if terreno else sin_relieve
@@ -114,11 +114,66 @@ def observaciones_del_lote(field_id: str, run_id: str | None = None) -> list[dic
     for variable, clave, unidad in (
         ("bajos_area_ha", "total_depression_area_in_field_ha", "ha"),
         ("bajos_volumen_m3", "total_depression_volume_in_field_m3", "m³"),
+        ("depresion_terreno_ha", "depresion_terreno_ha", "ha"),
+        ("depresion_terreno_m3", "depresion_terreno_m3", "m³"),
+        ("depresion_profundidad_max_m", "depresion_profundidad_max_m", "m"),
         ("aporte_externo_ha", "external_inflow_ha", "ha"),
     ):
         valor = resumen.get(clave) if hidro else None
+        if valor is None and hidro and clave in ("depresion_terreno_ha", "depresion_terreno_m3", "depresion_profundidad_max_m"):
+            fallback_map = {
+                "depresion_terreno_ha": "total_depression_area_in_field_ha",
+                "depresion_terreno_m3": "total_depression_volume_in_field_m3",
+                "depresion_profundidad_max_m": "max_depression_depth_in_field_m",
+            }
+            valor = resumen.get(fallback_map[clave])
         nota_item = (sierra_aviso or "") if valor is not None else sin_hidro
         out.append(_obs(lote, f_hid, variable, valor, unidad, fuente_mde, res_mde, cal_mde, nota_item))
+
+    # --- Bajo anegable y probabilidad de anegamiento (Spec 036) ---
+    prob_obj = (corrida or {}).get("probabilidad_anegamiento") or resumen.get("probabilidad_anegamiento")
+    f_aneg = _fecha((corrida or {}).get("created_at")) if corrida else f_hid
+    bajos_ha_val = (corrida or {}).get("bajos_anegables_ha")
+    if bajos_ha_val is None:
+        bajos_ha_val = resumen.get("bajos_anegables_ha")
+    r_min_ha = resumen.get("bajos_anegables_rango_min_ha")
+    r_max_ha = resumen.get("bajos_anegables_rango_max_ha")
+    if bajos_ha_val is not None:
+        nota_bajos = (prob_obj or {}).get("nota") or "Bajo anegable confirmado."
+        cal_bajos = "dudosa" if (prob_obj or {}).get("es_banda") else cal_mde
+    elif hidro:
+        rango_txt = (
+            f"Rango posible {r_min_ha:.2f}–{r_max_ha:.2f} ha"
+            if r_min_ha is not None and r_max_ha is not None
+            else "Sin confirmación completa"
+        )
+        nota_bajos = f"{rango_txt}. {(prob_obj or {}).get('nota') or 'Faltan señales para cerrar área anegable.'}"
+        cal_bajos = "descartada"
+    else:
+        nota_bajos = sin_hidro
+        cal_bajos = "descartada"
+    out.append(_obs(lote, f_aneg, "bajos_anegables_ha", bajos_ha_val, "ha", FUENTE_MODELO, res_mde, cal_bajos, nota_bajos))
+
+    if prob_obj:
+        es_banda = bool(prob_obj.get("es_banda"))
+        nota_prob = str(prob_obj.get("nota") or "")
+        cal_prob = "dudosa" if es_banda else "buena"
+        out.append(_obs(
+            lote,
+            f_aneg,
+            "probabilidad_anegamiento",
+            prob_obj.get("prob_puntual"),
+            "0-1",
+            FUENTE_MODELO,
+            res_mde,
+            cal_prob if prob_obj.get("prob_puntual") is not None else "descartada",
+            nota_prob,
+        ))
+        out.append(_obs(lote, f_aneg, "probabilidad_anegamiento_min", prob_obj.get("prob_min"), "0-1", FUENTE_MODELO, res_mde, cal_prob, nota_prob))
+        out.append(_obs(lote, f_aneg, "probabilidad_anegamiento_max", prob_obj.get("prob_max"), "0-1", FUENTE_MODELO, res_mde, cal_prob, nota_prob))
+    else:
+        for var_p in ("probabilidad_anegamiento", "probabilidad_anegamiento_min", "probabilidad_anegamiento_max"):
+            out.append(_obs(lote, _fecha(None), var_p, None, "0-1", FUENTE_MODELO, 0, "descartada", sin_hidro))
 
     # --- Suelo (spec 004) ---
     tiene_suelo = bool(suelo and suelo.get("soil_group"))

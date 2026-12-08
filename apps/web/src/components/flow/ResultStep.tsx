@@ -1,5 +1,11 @@
 import { useState, useEffect } from 'react'
-import type { AgronomicToolkitOut, RunoffRunOut, ScenarioComparisonOut, TerrainOut } from '../../types/api'
+import type {
+  AgronomicToolkitOut,
+  HydrologyOut,
+  RunoffRunOut,
+  ScenarioComparisonOut,
+  TerrainOut,
+} from '../../types/api'
 import type { AgronomistOverlayMode } from '../TerrainDiorama3D'
 import { Metric } from '../ui/Metric'
 import { OptionList, type OptionListItem } from '../ui/OptionList'
@@ -14,6 +20,7 @@ interface ResultStepProps {
   stormMm: number
   run: RunoffRunOut | null
   runsList?: RunoffRunOut[]
+  hydrology?: HydrologyOut | null
   toolkit: AgronomicToolkitOut | null
   terrain: TerrainOut | null
   field?: { area_ha?: number } | null
@@ -32,6 +39,7 @@ export function ResultStep({
   stormMm,
   run,
   runsList = [],
+  hydrology = null,
   toolkit,
   terrain,
   field: _field,
@@ -90,6 +98,44 @@ export function ResultStep({
   const runoffCaption = extInflowM3 > 0
     ? `${Math.round(fieldGeneratedM3).toLocaleString('es-AR')} m³ lote + ${Math.round(extInflowM3).toLocaleString('es-AR')} m³ cuenca vecina`
     : run ? `${Math.round(fieldGeneratedM3).toLocaleString('es-AR')} m³ agua` : 'Sin simulación'
+
+  // Separación Spec 036: Depresión del terreno (topográfico) vs. Bajo anegable (hidrológico)
+  const depTerrenoHa =
+    run?.depresion_terreno_ha ??
+    hydrology?.summary?.depresion_terreno_ha ??
+    hydrology?.summary?.total_depression_area_in_field_ha ??
+    null
+  const depTerrenoM3 =
+    run?.depresion_terreno_m3 ??
+    hydrology?.summary?.depresion_terreno_m3 ??
+    hydrology?.summary?.total_depression_volume_in_field_m3 ??
+    null
+  const depProfMaxM =
+    run?.depresion_profundidad_max_m ??
+    hydrology?.summary?.depresion_profundidad_max_m ??
+    hydrology?.summary?.max_depression_depth_in_field_m ??
+    null
+  const bajosAnegablesHa =
+    run?.bajos_anegables_ha ??
+    hydrology?.summary?.bajos_anegables_ha ??
+    floodedHa ??
+    null
+  const bajosRangoMinHa = hydrology?.summary?.bajos_anegables_rango_min_ha ?? null
+  const bajosRangoMaxHa = hydrology?.summary?.bajos_anegables_rango_max_ha ?? null
+  const probAneg = (run?.probabilidad_anegamiento ??
+    hydrology?.summary?.probabilidad_anegamiento ??
+    null) as {
+    prob_min?: number
+    prob_max?: number
+    prob_puntual?: number | null
+    clase?: string
+    es_banda?: boolean
+    senales_faltantes?: string[]
+    nota?: string
+    senales?: {
+      F_napa?: { valor_texto?: string }
+    }
+  } | null
 
   // Opciones de capas en el visor 3D
   const layerOptions: OptionListItem[] = [
@@ -223,9 +269,19 @@ export function ResultStep({
         </div>
       )}
 
-      {/* Aviso fijo de zona Sierra sin validar (D-005) */}
-      {(terrain?.quality?.warnings?.some((w) => w.code === 'zona_sierra_sin_validar' || w.message.includes('Zona sin validar')) ||
-        run?.warnings?.some((w) => w.includes('Zona sin validar'))) && (
+      {/* Aviso de zona Sierra: menor precisión vertical respecto a llanura (D-012) */}
+      {(Boolean(hydrology?.summary?.aviso_zona) ||
+        terrain?.quality?.warnings?.some(
+          (w) =>
+            w.code === 'zona_sierra_menor_precision' ||
+            w.code === 'zona_sierra_sin_validar' ||
+            w.message.includes('Precisión menor que en llanura') ||
+            w.message.includes('Zona sin validar'),
+        ) ||
+        run?.warnings?.some(
+          (w) =>
+            w.includes('Precisión menor que en llanura') || w.includes('Zona sin validar'),
+        )) && (
         <div
           className="alert alert-advertencia sierra-sin-validar-banner"
           style={{
@@ -239,7 +295,9 @@ export function ResultStep({
             lineHeight: 1.4,
           }}
         >
-          <strong>⚠️ Aviso:</strong> Zona sin validar (D-005: N=1.080, NMAD 2,09 m)
+          <strong>⚠️ Aviso:</strong>{' '}
+          {hydrology?.summary?.aviso_zona ??
+            'Precisión menor que en llanura (NMAD 0,98 m, D-012)'}
         </div>
       )}
 
@@ -270,6 +328,67 @@ export function ResultStep({
           caption={soilLossAvg !== null ? 'Erosión estimada por USLE' : 'Sin estimación de erosión USLE'}
         />
       </div>
+
+      {/* Separación Depresión del terreno vs. Bajo anegable (Spec 036) */}
+      {(depTerrenoHa !== null || probAneg !== null) && (
+        <div
+          className="depresion-vs-anegable-card"
+          style={{
+            margin: '10px 0 14px 0',
+            padding: '10px 12px',
+            borderRadius: '8px',
+            border: '1px solid var(--border, #e2e8f0)',
+            background: 'var(--surface-subtle, #f8fafc)',
+            fontSize: '12.5px',
+            lineHeight: 1.45,
+          }}
+        >
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+            <div>
+              <div style={{ fontWeight: 600, color: 'var(--ink, #0f172a)' }}>
+                Depresión del terreno (topográfico)
+              </div>
+              <div>
+                {depTerrenoHa !== null
+                  ? `${depTerrenoHa.toFixed(2).replace('.', ',')} ha · ${Math.round(depTerrenoM3 ?? 0).toLocaleString('es-AR')} m³`
+                  : 'Sin dato'}
+                {depProfMaxM !== null ? ` · máx. ${depProfMaxM.toFixed(2).replace('.', ',')} m` : ''}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontWeight: 600, color: 'var(--ink, #0f172a)' }}>
+                Bajo anegable (hidrológico)
+              </div>
+              <div>
+                {bajosAnegablesHa !== null
+                  ? `${bajosAnegablesHa.toFixed(2).replace('.', ',')} ha`
+                  : bajosRangoMinHa !== null && bajosRangoMaxHa !== null
+                    ? `${bajosRangoMinHa.toFixed(2).replace('.', ',')}–${bajosRangoMaxHa.toFixed(2).replace('.', ',')} ha (banda)`
+                    : 'Sin confirmación completa'}
+              </div>
+            </div>
+          </div>
+          {probAneg && (
+            <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--border, #e2e8f0)' }}>
+              <strong>Probabilidad de anegamiento:</strong>{' '}
+              <span>
+                {probAneg.clase ?? 'banda'}
+                {probAneg.prob_min !== undefined && probAneg.prob_max !== undefined
+                  ? probAneg.es_banda
+                    ? ` (${Math.round(probAneg.prob_min * 100)}–${Math.round(probAneg.prob_max * 100)} %)`
+                    : ` (${Math.round(probAneg.prob_min * 100)} %)`
+                  : ''}
+              </span>
+              {probAneg.senales?.F_napa?.valor_texto && (
+                <span> · Napa: {probAneg.senales.F_napa.valor_texto}</span>
+              )}
+              {probAneg.nota && (
+                <div style={{ color: '#475569', marginTop: '2px' }}>{probAneg.nota}</div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Selector de capas visuales */}
       <div className="result-layers-section">

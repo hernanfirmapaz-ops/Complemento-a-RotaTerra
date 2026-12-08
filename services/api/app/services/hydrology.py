@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from functools import lru_cache
 from typing import Any
 
@@ -82,7 +83,9 @@ LIMITACIONES_FASE1 = [
 ]
 
 
-SIERRA_UNVALIDATED_WARNING = "Zona sin validar (D-009: N=1.050, NMAD 1,54 m, orientativo)"
+SIERRA_PRECISION_WARNING = "Precisión menor que en llanura (NMAD 0,98 m, D-012)"
+SIERRA_UNVALIDATED_WARNING = SIERRA_PRECISION_WARNING
+logger = logging.getLogger(__name__)
 
 
 def compute_ponded_area_pct(ponded_ha: float | None, field_ha: float | None) -> float | None:
@@ -212,13 +215,13 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     )
 
     if terrain_zone == "sierra":
-        d003_info["aviso"] = SIERRA_UNVALIDATED_WARNING
+        d003_info["aviso"] = SIERRA_PRECISION_WARNING
         existing_codes = {w.get("code") for w in terreno.get("quality", {}).get("warnings", [])}
-        if "zona_sierra_sin_validar" not in existing_codes:
+        if "zona_sierra_menor_precision" not in existing_codes:
             terreno.setdefault("quality", {}).setdefault("warnings", []).append({
-                "code": "zona_sierra_sin_validar",
+                "code": "zona_sierra_menor_precision",
                 "level": "advertencia",
-                "message": SIERRA_UNVALIDATED_WARNING,
+                "message": SIERRA_PRECISION_WARNING,
             })
             store.save_terrain(field_id, terreno)
 
@@ -357,23 +360,43 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         depression_threshold_m=float(d003_info["umbral_profundidad_m"]),
     )
 
-    # Persistir grillas hidrológicas comprimidas para consulta rápida en malla 3D e inspector de punto
-    np.savez_compressed(
-        carpeta / "hydrology_grids.npz",
-        z_cond=z_cond,
-        sink_depth_m=sink_depth_m,
-        depression_id=dep_id_grid,
-        d8_code=d8_code,
-        d8_azimuth_deg=d8_az,
-        d8_area_m2=d8_area_m2,
-        mfd_area_m2=mfd_area_m2,
-        subbasin_id=subbasin_grid,
-        twi=twi_grid,
-        spi=spi_grid,
-        agronomic_zone_id=agro_zone_grid,
-        active_mask=active_mask,
-        catchment_mask=catchment_res.mask,
+    # Spec 032 Parte 2 (#114): vía de escurrimiento (topografía + IGN + JRC), cubetas vecinas y flujo perimetral
+    from rasterio.transform import array_bounds
+
+    from geoprocessing.crs import WGS84, to_crs
+    from geoprocessing.hydrology.anegamiento import summarize_depressions_vs_waterlogging
+    from geoprocessing.hydrology.flowpath import (
+        compute_perimeter_inflow_by_sector,
+        detect_lot_in_flowpath,
+        fetch_ign_hydrography_lines,
+        fetch_jrc_occurrence_grid,
     )
+
+    left, bottom, right, top = array_bounds(dem.z.shape[0], dem.z.shape[1], dem.transform)
+    wgs_lons, wgs_lats = to_crs([left, right], [bottom, top], dem.crs, WGS84)
+    dem_bbox_wgs84 = (min(wgs_lons), min(wgs_lats), max(wgs_lons), max(wgs_lats))
+    ign_lines = fetch_ign_hydrography_lines(dem_bbox_wgs84)
+    jrc_grid = fetch_jrc_occurrence_grid(dem)
+
+    # Persistir grillas hidrológicas comprimidas para consulta rápida en malla 3D, inspector y Spec 036
+    hydro_npz_kwargs: dict[str, Any] = {
+        "z_cond": z_cond,
+        "sink_depth_m": sink_depth_m,
+        "depression_id": dep_id_grid,
+        "d8_code": d8_code,
+        "d8_azimuth_deg": d8_az,
+        "d8_area_m2": d8_area_m2,
+        "mfd_area_m2": mfd_area_m2,
+        "subbasin_id": subbasin_grid,
+        "twi": twi_grid,
+        "spi": spi_grid,
+        "agronomic_zone_id": agro_zone_grid,
+        "active_mask": active_mask,
+        "catchment_mask": catchment_res.mask,
+    }
+    if jrc_grid is not None and jrc_grid.shape == dem.z.shape:
+        hydro_npz_kwargs["jrc_occurrence_pct"] = np.asarray(jrc_grid, dtype="float32")
+    np.savez_compressed(carpeta / "hydrology_grids.npz", **hydro_npz_kwargs)
 
     deps_in_field = [d for d in depressions if d.in_field]
     real_deps_in_field = [d for d in deps_in_field if d.is_real]
@@ -393,23 +416,6 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     raw_in_field = pct_raw[mascara & np.isfinite(pct_raw)]
     raw_mean_slope_in_field_pct = round(float(raw_in_field.mean()), 3) if raw_in_field.size else None
     mean_slope_in_field_pct = plane_res["slope_pct"]
-
-    # Spec 032 Parte 2 (#114): vía de escurrimiento (topografía + IGN + JRC), cubetas vecinas y flujo perimetral
-    from rasterio.transform import array_bounds
-
-    from geoprocessing.crs import WGS84, to_crs
-    from geoprocessing.hydrology.flowpath import (
-        compute_perimeter_inflow_by_sector,
-        detect_lot_in_flowpath,
-        fetch_ign_hydrography_lines,
-        fetch_jrc_occurrence_grid,
-    )
-
-    left, bottom, right, top = array_bounds(dem.z.shape[0], dem.z.shape[1], dem.transform)
-    wgs_lons, wgs_lats = to_crs([left, right], [bottom, top], dem.crs, WGS84)
-    dem_bbox_wgs84 = (min(wgs_lons), min(wgs_lats), max(wgs_lons), max(wgs_lats))
-    ign_lines = fetch_ign_hydrography_lines(dem_bbox_wgs84)
-    jrc_grid = fetch_jrc_occurrence_grid(dem)
 
     flowpath_info = detect_lot_in_flowpath(
         area_m2=mfd_area_m2,
@@ -447,6 +453,38 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         dem_crs=dem.crs,
     )
 
+    suelo_path = carpeta / "soil.json"
+    suelo_cached = None
+    suelo_ilegible = False
+    if suelo_path.exists():
+        try:
+            parsed_soil = json.loads(suelo_path.read_text(encoding="utf-8"))
+            if isinstance(parsed_soil, dict):
+                suelo_cached = parsed_soil
+            else:
+                suelo_ilegible = True
+                logger.warning(
+                    "El archivo soil.json del lote %s (%s) no contiene un objeto JSON válido: %s",
+                    field_id,
+                    suelo_path,
+                    type(parsed_soil).__name__,
+                )
+        except (json.JSONDecodeError, OSError, UnicodeDecodeError) as err:
+            suelo_cached = None
+            suelo_ilegible = True
+            logger.warning("No se pudo leer soil.json del lote %s (%s): %s", field_id, suelo_path, err)
+    water_table_static = field.get("water_table_depth_m")
+    aneg_static = summarize_depressions_vs_waterlogging(
+        depressions_in_field=remaining_real_deps_in_field,
+        jrc_occurrence_grid=jrc_grid,
+        dep_id_grid=dep_id_grid,
+        mascara_lote=mascara,
+        soil_group=(suelo_cached or {}).get("soil_group"),
+        soil_unreadable=suelo_ilegible,
+        water_table_depth_m=float(water_table_static) if water_table_static is not None else None,
+        runoff_supply_m3=None,
+    )
+
     summary = {
         "mean_slope_in_field_pct": mean_slope_in_field_pct,
         "raw_mean_slope_in_field_pct": raw_mean_slope_in_field_pct,
@@ -464,6 +502,13 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
             if remaining_real_deps_in_field
             else 0.0
         ),
+        "depresion_terreno_ha": aneg_static["depresion_terreno_ha"],
+        "depresion_terreno_m3": aneg_static["depresion_terreno_m3"],
+        "depresion_profundidad_max_m": aneg_static["depresion_profundidad_max_m"],
+        "bajos_anegables_ha": aneg_static["bajos_anegables_ha"],
+        "bajos_anegables_rango_min_ha": aneg_static["bajos_anegables_rango_min_ha"],
+        "bajos_anegables_rango_max_ha": aneg_static["bajos_anegables_rango_max_ha"],
+        "probabilidad_anegamiento": aneg_static["probabilidad_anegamiento"],
         "max_mfd_area_in_field_ha": round(float(mfd_in_field.max()) / 10_000.0, 3) if mfd_in_field.size else 0.0,
         "max_d8_area_in_field_ha": round(float(d8_in_field.max()) / 10_000.0, 3) if d8_in_field.size else 0.0,
         "stream_segments_count": len(network_geojson["features"]),
@@ -941,7 +986,15 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
     if max_area_raw is None:
         max_area_raw = hydro_summary.get("max_mfd_area_in_field_ha")
     field_doc = store.load_field(field_id)
-    water_table_m = field_doc.get("water_table_depth_m")
+    water_table_m = (
+        float(payload.water_table_depth_m)
+        if payload.water_table_depth_m is not None
+        else (
+            float(field_doc["water_table_depth_m"])
+            if field_doc.get("water_table_depth_m") is not None
+            else None
+        )
+    )
     mean_slope_val = hydro_summary.get("mean_slope_in_field_pct")
     is_piedemonte = (
         mean_slope_val is not None
@@ -950,8 +1003,24 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
     riesgo_rios_nuevos = assess_new_river_piping_risk(
         max_shear_stress_n_m2=channel_hydraulics["max_shear_stress_n_m2"],
         max_area_aporte_ha=float(max_area_raw) if max_area_raw is not None else None,
-        water_table_depth_m=float(water_table_m) if water_table_m is not None else None,
+        water_table_depth_m=water_table_m,
         is_loess_piedemonte=is_piedemonte,
+    )
+
+    from geoprocessing.hydrology.anegamiento import summarize_depressions_vs_waterlogging
+
+    real_deps_run = [
+        d for d in (hydro.get("depressions") or [])
+        if d.get("in_field") and d.get("is_real", True) and not d.get("filled_in_run", False)
+    ]
+    aneg_run = summarize_depressions_vs_waterlogging(
+        depressions_in_field=real_deps_run,
+        jrc_occurrence_grid=grids["jrc_occurrence_pct"] if "jrc_occurrence_pct" in grids else None,
+        dep_id_grid=grids["depression_id"] if "depression_id" in grids else None,
+        mascara_lote=mascara,
+        soil_group=payload.soil_group,
+        water_table_depth_m=water_table_m,
+        runoff_supply_m3=float(spatial_summary["total_runoff_supply_m3"]),
     )
 
     lon_c, lat_c = field_doc["centroid"]
@@ -994,6 +1063,7 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
             "antecedent_moisture": payload.antecedent_moisture,
             "lambda_ratio": payload.lambda_ratio,
             "custom_cn_ii": payload.custom_cn_ii,
+            "water_table_depth_m": water_table_m,
         },
         "cn_result": cn_res.to_dict(),
         "spatial_summary": spatial_summary,
@@ -1004,6 +1074,11 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         "riesgo_rios_nuevos": riesgo_rios_nuevos,
         "escenarios_retorno_amc": escenarios_retorno_amc,
         "ls_mean_in_field": erosion_summary.get("ls_mean_in_field"),
+        "depresion_terreno_ha": aneg_run["depresion_terreno_ha"],
+        "depresion_terreno_m3": aneg_run["depresion_terreno_m3"],
+        "depresion_profundidad_max_m": aneg_run["depresion_profundidad_max_m"],
+        "bajos_anegables_ha": aneg_run["bajos_anegables_ha"],
+        "probabilidad_anegamiento": aneg_run["probabilidad_anegamiento"],
         "confidence": confidence_obj,
         "assumptions_and_notes": notes + [
             f"Condición de humedad antecedente: {payload.antecedent_moisture} -> CN efectivo = {cn_res.cn_effective:.1f}.",
@@ -1205,6 +1280,7 @@ def execute_hydrodynamic_2d_on_run(
     target["hydrodynamic_2d_summary"] = sim2d["summary"]
     target["agronomic_zonation"] = agro_zonation
     target["ponded_area_pct"] = pct
+    target["bajos_anegables_ha"] = round(float(ponded_ha), 4) if ponded_ha is not None else target.get("bajos_anegables_ha")
     target["field_area_ha"] = round(field_ha, 1) if field_ha is not None else None
     store.save_runoff_runs(field_id, runs)
     load_active_runoff_grids.cache_clear()
