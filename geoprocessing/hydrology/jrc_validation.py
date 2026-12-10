@@ -241,28 +241,69 @@ def evaluate_jrc_on_window(
         return _run_in(Path(td))
 
 
-def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:
+def format_jrc_markdown_table(
+    results: list[dict[str, Any]],
+    *,
+    sentinel1_note: str | None = None,
+) -> str:
     """Formatea una tabla Markdown con aciertos, falsas alarmas y omisiones contra JRC."""
+    include_s1 = sentinel1_note is not None or any("sentinel1_estado" in r for r in results)
+    s1_header = " Sentinel-1 |" if include_s1 else ""
+    s1_align = " :--- |" if include_s1 else ""
+    col_sfx = " antes" if include_s1 else ""
     lines = [
-        "| Lote | Zona | Umbral D-005 (m) | Modo | Estado | Celdas | Aciertos (ha) | Falsas alarmas (ha) | Omisiones (ha) | IoU | Precisión | Recall |",
-        "| :--- | :--- | :---: | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        f"| Lote | Zona | Umbral D-012 (m) | Modo | Estado |{s1_header} Celdas | Aciertos{col_sfx} (ha) | Falsas alarmas{col_sfx} (ha) | Omisiones{col_sfx} (ha) | IoU | Precisión | Recall |",
+        f"| :--- | :--- | :---: | :--- | :--- |{s1_align} :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     for r in results:
+        s1_cell = f" {r.get('sentinel1_estado') or sentinel1_note or 'sin dato Sentinel-1'} |" if include_s1 else ""
         if r.get("status") != "ok":
             lines.append(
-                f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | {r['status']} | 0 | — | — | — | — | — | — |"
+                f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | {r['status']} |{s1_cell} 0 | — | — | — | — | — | — |"
             )
             continue
         prec = f"{r['precision']:.3f}" if r.get("precision") is not None else "—"
         rec = f"{r['recall']:.3f}" if r.get("recall") is not None else "—"
         lines.append(
-            f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | ok | "
+            f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | ok |{s1_cell} "
             f"{r['celdas_evaluadas']} | {r['aciertos']} ({r['aciertos_ha']:.2f} ha) | "
             f"{r['falsas_alarmas']} ({r['falsas_alarmas_ha']:.2f} ha) | "
             f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |"
         )
     lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
     return "\n".join(lines)
+
+
+def _compute_binary_confusion_metrics(
+    pred: np.ndarray,
+    truth: np.ndarray,
+    valid: np.ndarray,
+    cell_ha: float,
+) -> dict[str, Any]:
+    p = np.asarray(pred, dtype=bool) & valid
+    t = np.asarray(truth, dtype=bool) & valid
+    tp = int(np.count_nonzero(p & t))
+    fp = int(np.count_nonzero(p & (~t)))
+    fn = int(np.count_nonzero((~p) & t))
+    tn = int(np.count_nonzero(valid & (~p) & (~t)))
+    union = tp + fp + fn
+    iou = round(tp / union, 4) if union > 0 else 0.0
+    precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
+    recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
+    return {
+        "status": "ok",
+        "celdas_evaluadas": int(np.count_nonzero(valid)),
+        "aciertos": tp,
+        "falsas_alarmas": fp,
+        "omisiones": fn,
+        "verdaderos_negativos": tn,
+        "aciertos_ha": round(tp * cell_ha, 3),
+        "falsas_alarmas_ha": round(fp * cell_ha, 3),
+        "omisiones_ha": round(fn * cell_ha, 3),
+        "iou": iou,
+        "precision": precision,
+        "recall": recall,
+    }
 
 
 def evaluate_jrc_with_sentinel1_comparison(
@@ -273,16 +314,18 @@ def evaluate_jrc_with_sentinel1_comparison(
     pixel_size_m: float = 30.0,
     jrc_min_occurrence_pct: float | None = None,
     sentinel1_water_mask: np.ndarray | None = None,
+    predicted_despues: np.ndarray | None = None,
+    sentinel1_event_masks: list[np.ndarray] | None = None,
     n_eventos_con_pasada_48h: int = 0,
     stac_consultas: list[dict[str, Any]] | None = None,
     rem_estacion: dict[str, Any] | None = None,
     rem_atribucion: str | None = None,
 ) -> dict[str, Any]:
-    """Compara precisión, recall, IoU y falsas alarmas antes (solo JRC) y después (JRC + Sentinel-1).
+    """Compara precisión, recall, IoU y falsas alarmas antes y después de incorporar Sentinel-1 como entrada.
 
-    Cuando ``sentinel1_water_mask`` es provisto (tras evaluar ``n_eventos_con_pasada_48h >= 1``),
-    las depresiones topográficas sin agua ni en JRC ni en Sentinel-1 (+48 h) se descartan de
-    ``predicted_anegables``, conservando las que tienen evidencia en JRC o Sentinel-1.
+    - Verdad de agua persistente: **solo JRC** (Sentinel-1 nunca integra la verdad).
+    - Verdad de anegamiento efímero: validación cruzada por evento (la máscara S1 de eventos A
+      predice y se compara contra la máscara S1 de eventos B no usados), informando N eventos por lado.
     """
     antes = compute_jrc_confusion_matrix(
         predicted_bajos=predicted_bajos,
@@ -298,6 +341,7 @@ def evaluate_jrc_with_sentinel1_comparison(
             "n_eventos_con_pasada_48h": int(n_eventos_con_pasada_48h),
             "antes": antes,
             "despues": None,
+            "validacion_cruzada_efimera": None,
             "stac_consultas": stac_consultas or [],
             "rem_estacion": rem_estacion,
             "rem_atribucion": rem_atribucion,
@@ -309,45 +353,51 @@ def evaluate_jrc_with_sentinel1_comparison(
         else float(SUPUESTO_JRC_MIN_OCURRENCIA_PCT.valor)
     )
     valid = mascara_lote & np.isfinite(jrc_occurrence_grid)
-    jrc_obs = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
-    s1_obs = np.asarray(sentinel1_water_mask, dtype=bool) & valid
-    obs_total = jrc_obs | s1_obs
+    # Verdad persistente: exclusivamente JRC
+    jrc_truth = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
+    s1_input = np.asarray(sentinel1_water_mask, dtype=bool) & valid
 
-    # Post-filtrado Spec 036: bajo anegable predicho solo donde persiste evidencia (JRC o SAR)
-    pred_despues = np.asarray(predicted_bajos, dtype=bool) & obs_total
-
-    tp = int(np.count_nonzero(pred_despues & obs_total))
-    fp = int(np.count_nonzero(pred_despues & (~obs_total)))
-    fn = int(np.count_nonzero((~pred_despues) & obs_total))
-    tn = int(np.count_nonzero(valid & (~pred_despues) & (~obs_total)))
+    # Entrada del modelo: predicción explícita post-S1 o filtro de depresiones por S1 (nunca JRC)
+    if predicted_despues is not None:
+        pred_model = np.asarray(predicted_despues, dtype=bool)
+    else:
+        pred_model = np.asarray(predicted_bajos, dtype=bool) & s1_input
 
     cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
-    union = tp + fp + fn
-    iou = round(tp / union, 4) if union > 0 else 0.0
-    precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
-    recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
+    despues = _compute_binary_confusion_metrics(pred_model, jrc_truth, valid, cell_ha)
+    despues["jrc_min_occurrence_pct"] = eff_min_occ
+    despues["verdad"] = "solo_jrc"
 
-    despues = {
-        "status": "ok",
-        "celdas_evaluadas": int(np.count_nonzero(valid)),
-        "aciertos": tp,
-        "falsas_alarmas": fp,
-        "omisiones": fn,
-        "verdaderos_negativos": tn,
-        "aciertos_ha": round(tp * cell_ha, 3),
-        "falsas_alarmas_ha": round(fp * cell_ha, 3),
-        "omisiones_ha": round(fn * cell_ha, 3),
-        "iou": iou,
-        "precision": precision,
-        "recall": recall,
-        "jrc_min_occurrence_pct": eff_min_occ,
-    }
+    # Validación cruzada por evento para anegamiento efímero (A predice -> se evalúa contra B)
+    cv_efimera: dict[str, Any]
+    if sentinel1_event_masks and len(sentinel1_event_masks) >= 2:
+        mid = len(sentinel1_event_masks) // 2
+        eventos_a = sentinel1_event_masks[:mid]
+        eventos_b = sentinel1_event_masks[mid:]
+        mask_a = np.logical_or.reduce([np.asarray(m, dtype=bool) for m in eventos_a]) & valid
+        mask_b = np.logical_or.reduce([np.asarray(m, dtype=bool) for m in eventos_b]) & valid
+        pred_a = np.asarray(predicted_bajos, dtype=bool) & mask_a
+        cv_metrics = _compute_binary_confusion_metrics(pred_a, mask_b, valid, cell_ha)
+        cv_efimera = {
+            **cv_metrics,
+            "n_eventos_A": len(eventos_a),
+            "n_eventos_B": len(eventos_b),
+            "verdad": "s1_eventos_B_no_usados",
+        }
+    else:
+        n_ev = len(sentinel1_event_masks) if sentinel1_event_masks else 0
+        cv_efimera = {
+            "status": "insuficientes_eventos",
+            "n_eventos_A": n_ev,
+            "n_eventos_B": 0,
+        }
 
     return {
         "status": "ok",
         "n_eventos_con_pasada_48h": int(n_eventos_con_pasada_48h),
         "antes": antes,
         "despues": despues,
+        "validacion_cruzada_efimera": cv_efimera,
         "stac_consultas": stac_consultas or [],
         "rem_estacion": rem_estacion,
         "rem_atribucion": rem_atribucion,

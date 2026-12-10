@@ -14,7 +14,10 @@ import pytest
 from geoprocessing import supuestos
 from geoprocessing.hydrology import sentinel1 as s1
 from geoprocessing.hydrology.anegamiento import compute_ponding_probability
-from geoprocessing.hydrology.jrc_validation import evaluate_jrc_with_sentinel1_comparison
+from geoprocessing.hydrology.jrc_validation import (
+    evaluate_jrc_with_sentinel1_comparison,
+    format_jrc_markdown_table,
+)
 from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
 
 
@@ -194,21 +197,32 @@ def test_evaluacion_completa_trazabilidad_f_agua_y_comparacion_jrc():
     assert prob_sin_s1["clase"] != "baja"
     assert s1.SIN_DATO_SENTINEL1 in prob_sin_s1["senales"]["F_agua"]["nota"]
 
-    # Comparación JRC antes vs después en grilla sintética: 1 laguna JRC + 1 hondonada seca entre médanos
+    # Comparación JRC antes vs después (verdad persistente = solo JRC; S1 solo como entrada)
     mask = np.ones((10, 10), dtype=bool)
     pred = np.zeros((10, 10), dtype=bool)
     pred[1:3, 1:3] = True  # laguna real (4 px)
-    pred[6:9, 6:9] = True  # hondonada seca (9 px)
+    pred[6:9, 6:9] = True  # hondonada seca sin agua en ninguna fuente (9 px)
     jrc = np.zeros((10, 10), dtype=float)
     jrc[1:3, 1:3] = 30.0  # solo la laguna tiene JRC >= 10 %
-    s1_mask = np.zeros((10, 10), dtype=bool)  # Sentinel-1 en +48 h confirma que hondonada seca no tiene agua
+
+    # Caso A: S1 detecta agua en la laguna y no en la hondonada seca -> bajan falsas alarmas sin perder recall
+    s1_mask = np.zeros((10, 10), dtype=bool)
+    s1_mask[1:3, 1:3] = True
+    ev_a = np.zeros((10, 10), dtype=bool)
+    ev_a[1:3, 1:3] = True
+    ev_a[4:6, 4:6] = True  # bajo efímero visto en evento A
+    ev_b = np.zeros((10, 10), dtype=bool)
+    ev_b[4:6, 4:6] = True  # bajo efímero visto también en evento B (verdad cruzada no usada en pred)
+    pred_con_efimero = pred.copy()
+    pred_con_efimero[4:6, 4:6] = True
 
     comp = evaluate_jrc_with_sentinel1_comparison(
-        predicted_bajos=pred,
+        predicted_bajos=pred_con_efimero,
         jrc_occurrence_grid=jrc,
         mascara_lote=mask,
         pixel_size_m=30.0,
         sentinel1_water_mask=s1_mask,
+        sentinel1_event_masks=[ev_a, ev_b],
         n_eventos_con_pasada_48h=2,
         stac_consultas=eval_sin_cred["stac_consultas"],
         rem_estacion={"id": 42, "nombre": "Villa Mercedes"},
@@ -216,8 +230,73 @@ def test_evaluacion_completa_trazabilidad_f_agua_y_comparacion_jrc():
     )
     assert comp["n_eventos_con_pasada_48h"] == 2
     assert comp["antes"]["recall"] == 1.0
-    assert comp["antes"]["falsas_alarmas"] == 9
-    assert comp["despues"]["recall"] == 1.0  # No pierde recall
+    assert comp["antes"]["falsas_alarmas"] == 13  # 9 seca + 4 efímero no persistente en JRC
+    assert comp["despues"]["verdad"] == "solo_jrc"
+    assert comp["despues"]["recall"] == 1.0  # No pierde recall contra verdad JRC
     assert comp["despues"]["falsas_alarmas"] == 0
     assert comp["despues"]["precision"] > comp["antes"]["precision"]
     assert comp["despues"]["iou"] > comp["antes"]["iou"]
+    assert comp["validacion_cruzada_efimera"]["status"] == "ok"
+    assert comp["validacion_cruzada_efimera"]["n_eventos_A"] == 1
+    assert comp["validacion_cruzada_efimera"]["n_eventos_B"] == 1
+    assert comp["validacion_cruzada_efimera"]["aciertos"] == 4
+
+    # Test obligatorio: predicción que marca un bajo seco sin agua en ninguna fuente -> falsas alarmas "después" > 0
+    s1_vacio = np.zeros((10, 10), dtype=bool)
+    comp_seco = evaluate_jrc_with_sentinel1_comparison(
+        predicted_bajos=pred,
+        predicted_despues=pred,  # marca la hondonada seca [6:9, 6:9] sin agua en JRC ni S1
+        jrc_occurrence_grid=jrc,
+        mascara_lote=mask,
+        pixel_size_m=30.0,
+        sentinel1_water_mask=s1_vacio,
+        n_eventos_con_pasada_48h=1,
+    )
+    assert comp_seco["despues"]["falsas_alarmas"] == 9
+    assert comp_seco["despues"]["falsas_alarmas"] > 0
+
+
+def test_process_api_dimensiones_10m_desde_bbox_y_tabla_d012():
+    # Ventana ~5 km x 5 km en San Luis -> ~500x500 px a 10 m (no 256x256 fijo)
+    bbox_5km = (-65.5, -33.8, -65.446, -33.755)
+    w, h = s1.compute_process_api_dimensions(bbox_5km)
+    assert 450 <= w <= 550
+    assert 450 <= h <= 550
+    assert (w, h) != (256, 256)
+
+    # Tope declarado para bboxes enormes
+    w_big, h_big = s1.compute_process_api_dimensions((-66.0, -34.0, -65.0, -33.0))
+    assert max(w_big, h_big) == s1.CDSE_PROCESS_MAX_DIM_PX
+
+    quota = s1.estimate_cdse_quota_consumption(2500.0, bbox_wgs84=bbox_5km)
+    assert quota["width_px"] == w
+    assert quota["height_px"] == h
+    assert quota["tope_dim_px"] == s1.CDSE_PROCESS_MAX_DIM_PX
+
+    md = format_jrc_markdown_table(
+        [
+            {
+                "lote": "ventana_centroide",
+                "zona": "llanura_medanosa",
+                "umbral_d005_m": 0.79,
+                "modo": "preserve",
+                "status": "ok",
+                "sentinel1_estado": s1.SIN_DATO_SENTINEL1,
+                "celdas_evaluadas": 1000,
+                "aciertos": 10,
+                "aciertos_ha": 0.9,
+                "falsas_alarmas": 853,
+                "falsas_alarmas_ha": 76.8,
+                "omisiones": 1,
+                "omisiones_ha": 0.09,
+                "iou": 0.01,
+                "precision": 0.012,
+                "recall": 0.943,
+            }
+        ],
+        sentinel1_note=s1.SIN_DATO_SENTINEL1,
+    )
+    assert "Umbral D-012 (m)" in md
+    assert "Umbral D-005" not in md
+    assert s1.SIN_DATO_SENTINEL1 in md
+    assert "Aciertos antes (ha)" in md

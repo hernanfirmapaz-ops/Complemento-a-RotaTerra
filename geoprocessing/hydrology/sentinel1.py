@@ -57,6 +57,7 @@ CDSE_FREE_MONTHLY_PU = 10_000.0
 CDSE_MIN_PU_PER_REQUEST = 0.005
 CDSE_PU_BASE_PIXELS = 512 * 512
 CDSE_PU_MIN_AREA_FACTOR = 0.01
+CDSE_PROCESS_MAX_DIM_PX = 2500  # Tope máximo de píxeles por lado por solicitud en CDSE Process API
 
 SIN_DATO_SENTINEL1 = "sin dato Sentinel-1"
 
@@ -176,12 +177,38 @@ def get_cdse_access_token(
     return access_token, None
 
 
+def compute_process_api_dimensions(
+    bbox_wgs84: tuple[float, float, float, float],
+    *,
+    pixel_m: float = S1_PIXEL_SPACING_M,
+    max_dim_px: int = CDSE_PROCESS_MAX_DIM_PX,
+) -> tuple[int, int]:
+    """Calcula ``(width, height)`` desde el bbox WGS84 para obtener píxeles de ``pixel_m`` (con tope ``max_dim_px``)."""
+    min_lon, min_lat, max_lon, max_lat = (float(x) for x in bbox_wgs84)
+    mid_lat_rad = math.radians((min_lat + max_lat) / 2.0)
+    cos_lat = max(0.1, abs(math.cos(mid_lat_rad)))
+    width_m = max(float(pixel_m), abs(max_lon - min_lon) * 111_320.0 * cos_lat)
+    height_m = max(float(pixel_m), abs(max_lat - min_lat) * 110_574.0)
+
+    raw_w = max(1, int(math.ceil(width_m / float(pixel_m))))
+    raw_h = max(1, int(math.ceil(height_m / float(pixel_m))))
+    peak = max(raw_w, raw_h)
+    if peak > int(max_dim_px):
+        scale = float(max_dim_px) / float(peak)
+        raw_w = max(1, int(round(raw_w * scale)))
+        raw_h = max(1, int(round(raw_h * scale)))
+    return raw_w, raw_h
+
+
 def estimate_cdse_quota_consumption(
     area_ha: float,
     *,
     n_event_scenes: int = 1,
     n_dry_baseline_scenes: int | None = None,
     pixel_m: float = S1_PIXEL_SPACING_M,
+    bbox_wgs84: tuple[float, float, float, float] | None = None,
+    width_px: int | None = None,
+    height_px: int | None = None,
 ) -> dict[str, Any]:
     """Calcula el consumo por lote en SOLICITUDES y Processing Units (PU) contra el cupo gratuito CDSE."""
     n_dry = (
@@ -192,8 +219,20 @@ def estimate_cdse_quota_consumption(
     n_ev = max(0, int(n_event_scenes))
     solicitudes_totales = n_ev + max(0, n_dry)
 
-    area_m2 = max(0.0, float(area_ha)) * 10_000.0
-    n_pixels = area_m2 / max(1.0, float(pixel_m) ** 2)
+    if (width_px is None or height_px is None) and bbox_wgs84 is not None:
+        calc_w, calc_h = compute_process_api_dimensions(bbox_wgs84, pixel_m=pixel_m)
+        eff_w = int(width_px) if width_px is not None else calc_w
+        eff_h = int(height_px) if height_px is not None else calc_h
+    else:
+        eff_w = int(width_px) if width_px is not None else None
+        eff_h = int(height_px) if height_px is not None else None
+
+    if eff_w is not None and eff_h is not None:
+        n_pixels = float(max(1, eff_w) * max(1, eff_h))
+    else:
+        area_m2 = max(0.0, float(area_ha)) * 10_000.0
+        n_pixels = area_m2 / max(1.0, float(pixel_m) ** 2)
+
     area_factor = max(CDSE_PU_MIN_AREA_FACTOR, n_pixels / float(CDSE_PU_BASE_PIXELS))
 
     # 2 bandas (VV, VH; dataMask no cuenta), FLOAT32 (x2), orthorectify=true (x2), mínimo 0.005 PU
@@ -210,6 +249,9 @@ def estimate_cdse_quota_consumption(
 
     return {
         "area_ha": round(float(area_ha), 2),
+        "width_px": eff_w,
+        "height_px": eff_h,
+        "tope_dim_px": CDSE_PROCESS_MAX_DIM_PX,
         "n_escenas_evento": n_ev,
         "n_escenas_base_seca": max(0, n_dry),
         "solicitudes_process_api": solicitudes_totales,
@@ -460,14 +502,19 @@ def fetch_sentinel1_sigma0_process_api(
     scene_datetime_iso: str,
     out_tif: Path,
     *,
-    width_px: int = 256,
-    height_px: int = 256,
+    width_px: int | None = None,
+    height_px: int | None = None,
+    pixel_m: float = S1_PIXEL_SPACING_M,
     timeout_s: float = 60.0,
 ) -> tuple[Path | None, str | None]:
     """Descarga un recorte GeoTIFF (VV, VH, dataMask) calibrado en SIGMA0_ELLIPSOID vía CDSE Process API."""
     token, auth_err = get_cdse_access_token(timeout_s=min(20.0, timeout_s))
     if token is None:
         return None, auth_err
+
+    calc_w, calc_h = compute_process_api_dimensions(bbox_wgs84, pixel_m=pixel_m)
+    eff_w = int(width_px) if width_px is not None else calc_w
+    eff_h = int(height_px) if height_px is not None else calc_h
 
     dt = _parse_iso_utc(scene_datetime_iso)
     t_from = _format_iso_utc(dt - timedelta(minutes=30))
@@ -494,8 +541,8 @@ def fetch_sentinel1_sigma0_process_api(
             ],
         },
         "output": {
-            "width": int(width_px),
-            "height": int(height_px),
+            "width": eff_w,
+            "height": eff_h,
             "responses": [
                 {
                     "identifier": "default",
@@ -558,6 +605,7 @@ def evaluate_sentinel1_for_events(
         n_event_scenes=1,
         n_dry_baseline_scenes=n_dry_target,
         pixel_m=pixel_size_m,
+        bbox_wgs84=bbox_wgs84,
     )
 
     eventos_eval: list[dict[str, Any]] = []
