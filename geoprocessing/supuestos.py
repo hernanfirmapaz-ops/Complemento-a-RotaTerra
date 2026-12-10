@@ -1413,4 +1413,78 @@ SUPUESTO_ANEGAMIENTO_SUELO_GRUPO_D = Supuesto(
     editable=True,
 )
 
+# --- Evidencia radar Sentinel-1 post-tormenta para F_agua (Spec 036, Refs #41) ---
+SUPUESTO_S1_SIGMA0_VV_MAX_AGUA_DB = Supuesto(
+    clave="s1_sigma0_vv_max_agua_db",
+    valor=-15.0,
+    unidad="dB",
+    motivo="Umbral superior de retrodispersión σ⁰_VV (SIGMA0_ELLIPSOID con orthorectify=true sobre COPERNICUS_30) para detectar lámina de agua abierta (Spec 036).",
+    fuente_referencia="supuesto calibrable; valor inicial tomado de Sentinel Hub s1_flooding_visualisation (toDB(S1.VV) <= -15)",
+    editable=True,
+)
+
+SUPUESTO_S1_DELTA_VV_CAIDA_MIN_DB = Supuesto(
+    clave="s1_delta_vv_caida_min_db",
+    valor=-3.0,
+    unidad="dB",
+    motivo="Caída mínima de σ⁰_VV respecto a la mediana seca previa para distinguir agua efímera de médanos de arena seca oscura en SAR (Spec 036).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_S1_PENDIENTE_MAX_AGUA_PCT = Supuesto(
+    clave="s1_pendiente_max_agua_pct",
+    valor=5.0,
+    unidad="%",
+    motivo="Pendiente local máxima tolerada para clasificar agua en Sentinel-1; celdas más empinadas se descartan para evitar falsos positivos por sombra radar (Spec 036).",
+    fuente_referencia="supuesto calibrable; valor inicial tomado de UN-SPIDER Recommended Practice Flood Mapping (> 5 % slope)",
+    editable=True,
+)
+
+SUPUESTO_S1_VENTANA_HORAS = Supuesto(
+    clave="s1_ventana_horas",
+    valor=48.0,
+    unidad="h",
+    motivo="Semiancho de la ventana temporal (±48 h) respecto de la lluvia REM para buscar la pasada Sentinel-1 más cercana y detectar anegamientos efímeros post-tormenta (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_ESCENAS_BASE_SECA = Supuesto(
+    clave="s1_escenas_base_seca",
+    valor=3,
+    unidad="escenas",
+    motivo="Cantidad fija de escenas Sentinel-1 previas al evento usadas para calcular la mediana seca de referencia de σ⁰_VV (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_DIAS_BUSQUEDA_BASE_SECA = Supuesto(
+    clave="s1_dias_busqueda_base_seca",
+    valor=90,
+    unidad="días",
+    motivo="Horizonte máximo hacia atrás previo a la lluvia para reunir las escenas de línea base seca Sentinel-1 (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_VENTANA_SPECKLE_PX = Supuesto(
+    clave="s1_ventana_speckle_px",
+    valor=3,
+    unidad="px",
+    motivo="Tamaño de ventana de mediana espacial para atenuar el ruido speckle en la grilla Sentinel-1 de 10 m (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_AREA_MIN_AGUA_M2 = Supuesto(
+    clave="s1_area_min_agua_m2",
+    valor=900.0,
+    unidad="m²",
+    motivo="Superficie mínima conectada de agua en Sentinel-1 (equivalente a 1 celda de 30 × 30 m) para descartar píxeles aislados de ruido (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+
 

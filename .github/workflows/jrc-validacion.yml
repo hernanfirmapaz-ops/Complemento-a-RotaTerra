@@ -34,6 +34,9 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Calcular la matriz (con red)
+        env:
+          CDSE_CLIENT_ID: ${{ secrets.CDSE_CLIENT_ID }}
+          CDSE_CLIENT_SECRET: ${{ secrets.CDSE_CLIENT_SECRET }}
         run: |
           set -o pipefail
           python scripts/validar_bajos_jrc.py | tee resultado_jrc.md
