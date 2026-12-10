@@ -316,3 +316,87 @@ def test_sierra_aviso_fijo_en_api_y_observacion(tmp_path, monkeypatch):
     # También propagado a terrain.json
     terr_saved = json.loads((fdir / "terrain.json").read_text(encoding="utf-8"))
     assert any(aviso_esperado in w["message"] for w in terr_saved["quality"]["warnings"])
+
+    # Si terrain.json tenía el warning de sierra con mensaje viejo (ya sea con código legado o con el nuevo),
+    # después de correr hidrología estática se reemplaza por código zona_sierra_menor_precision y el mensaje nuevo D-012.
+    for old_code in ("zona_sierra_sin_validar", "zona_sierra_menor_precision"):
+        terr_old = json.loads((fdir / "terrain.json").read_text(encoding="utf-8"))
+        terr_old["quality"]["warnings"] = [
+            {"code": old_code, "level": "advertencia", "message": "Mensaje legado previo a D-012"}
+        ]
+        store.save_terrain(field_id, terr_old)
+
+        r_mig = client.post(f"/api/v1/fields/{field_id}/hydrology/static", json={})
+        assert r_mig.status_code == 200, r_mig.text
+        hydro_mig = r_mig.json()
+        assert hydro_mig["summary"]["aviso_zona"] == aviso_esperado
+        assert aviso_esperado in hydro_mig["warnings"]
+        assert "Mensaje legado previo a D-012" not in hydro_mig["warnings"]
+
+        terr_after = json.loads((fdir / "terrain.json").read_text(encoding="utf-8"))
+        sierra_warns = [
+            w for w in terr_after["quality"]["warnings"]
+            if w["code"] in ("zona_sierra_menor_precision", "zona_sierra_sin_validar")
+        ]
+        assert len(sierra_warns) == 1
+        assert sierra_warns[0]["code"] == "zona_sierra_menor_precision"
+        assert sierra_warns[0]["message"] == aviso_esperado
+
+    # Un lote de llanura no recibe aviso de sierra
+    field_llanura = "8877665544332211"
+    fdir_ll = store.field_dir(field_llanura)
+    fdir_ll.mkdir(parents=True, exist_ok=True)
+    z_ll = (420.0 - 0.002 * xx).astype("float32")
+    with rasterio.open(
+        fdir_ll / "dem_utm.tif",
+        "w",
+        driver="GTiff",
+        height=ny,
+        width=nx,
+        count=1,
+        dtype="float32",
+        crs="EPSG:32720",
+        transform=transform,
+    ) as dst:
+        dst.write(z_ll, 1)
+    store.save_field(
+        {
+            "id": field_llanura,
+            "name": "Lote Llanura Prueba",
+            "area_ha": 36.0,
+            "utm_epsg": 32720,
+            "centroid": [cx, cy],
+            "bbox": [minx, miny, maxx, maxy],
+            "geometry": {
+                "type": "Polygon",
+                "coordinates": [[[minx, miny], [maxx, miny], [maxx, maxy], [minx, maxy], [minx, miny]]],
+            },
+            "created_at": store.now_iso(),
+        }
+    )
+    store.save_terrain(
+        field_llanura,
+        {
+            "field_id": field_llanura,
+            "processed_at": store.now_iso(),
+            "source": {
+                "source_id": "copernicus_glo30",
+                "source_name": "Copernicus GLO-30",
+                "surface_type": "DSM",
+                "nominal_resolution_m": 30.0,
+                "vertical_datum": "EGM2008",
+                "vertical_accuracy_m": 4.0,
+            },
+            "quality": {
+                "pixel_size_m": 30.0,
+                "vertical_datum": "EGM2008",
+                "warnings": [],
+            },
+        },
+    )
+    r_ll = client.post(f"/api/v1/fields/{field_llanura}/hydrology/static", json={})
+    assert r_ll.status_code == 200, r_ll.text
+    hydro_ll = r_ll.json()
+    assert hydro_ll["summary"]["depression_threshold_d003"]["zona"] == "llanura_medanosa"
+    assert hydro_ll["summary"]["aviso_zona"] is None
+    assert aviso_esperado not in hydro_ll["warnings"]
