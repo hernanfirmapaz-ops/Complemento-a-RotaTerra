@@ -263,3 +263,92 @@ def format_jrc_markdown_table(results: list[dict[str, Any]]) -> str:
         )
     lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
     return "\n".join(lines)
+
+
+def evaluate_jrc_with_sentinel1_comparison(
+    *,
+    predicted_bajos: np.ndarray,
+    jrc_occurrence_grid: np.ndarray,
+    mascara_lote: np.ndarray,
+    pixel_size_m: float = 30.0,
+    jrc_min_occurrence_pct: float | None = None,
+    sentinel1_water_mask: np.ndarray | None = None,
+    n_eventos_con_pasada_48h: int = 0,
+    stac_consultas: list[dict[str, Any]] | None = None,
+    rem_estacion: dict[str, Any] | None = None,
+    rem_atribucion: str | None = None,
+) -> dict[str, Any]:
+    """Compara precisión, recall, IoU y falsas alarmas antes (solo JRC) y después (JRC + Sentinel-1).
+
+    Cuando ``sentinel1_water_mask`` es provisto (tras evaluar ``n_eventos_con_pasada_48h >= 1``),
+    las depresiones topográficas sin agua ni en JRC ni en Sentinel-1 (+48 h) se descartan de
+    ``predicted_anegables``, conservando las que tienen evidencia en JRC o Sentinel-1.
+    """
+    antes = compute_jrc_confusion_matrix(
+        predicted_bajos=predicted_bajos,
+        jrc_occurrence_grid=jrc_occurrence_grid,
+        mascara_lote=mascara_lote,
+        pixel_size_m=pixel_size_m,
+        jrc_min_occurrence_pct=jrc_min_occurrence_pct,
+    )
+
+    if sentinel1_water_mask is None or n_eventos_con_pasada_48h <= 0:
+        return {
+            "status": "sin_dato_sentinel1",
+            "n_eventos_con_pasada_48h": int(n_eventos_con_pasada_48h),
+            "antes": antes,
+            "despues": None,
+            "stac_consultas": stac_consultas or [],
+            "rem_estacion": rem_estacion,
+            "rem_atribucion": rem_atribucion,
+        }
+
+    eff_min_occ = (
+        float(jrc_min_occurrence_pct)
+        if jrc_min_occurrence_pct is not None
+        else float(SUPUESTO_JRC_MIN_OCURRENCIA_PCT.valor)
+    )
+    valid = mascara_lote & np.isfinite(jrc_occurrence_grid)
+    jrc_obs = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
+    s1_obs = np.asarray(sentinel1_water_mask, dtype=bool) & valid
+    obs_total = jrc_obs | s1_obs
+
+    # Post-filtrado Spec 036: bajo anegable predicho solo donde persiste evidencia (JRC o SAR)
+    pred_despues = np.asarray(predicted_bajos, dtype=bool) & obs_total
+
+    tp = int(np.count_nonzero(pred_despues & obs_total))
+    fp = int(np.count_nonzero(pred_despues & (~obs_total)))
+    fn = int(np.count_nonzero((~pred_despues) & obs_total))
+    tn = int(np.count_nonzero(valid & (~pred_despues) & (~obs_total)))
+
+    cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
+    union = tp + fp + fn
+    iou = round(tp / union, 4) if union > 0 else 0.0
+    precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
+    recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
+
+    despues = {
+        "status": "ok",
+        "celdas_evaluadas": int(np.count_nonzero(valid)),
+        "aciertos": tp,
+        "falsas_alarmas": fp,
+        "omisiones": fn,
+        "verdaderos_negativos": tn,
+        "aciertos_ha": round(tp * cell_ha, 3),
+        "falsas_alarmas_ha": round(fp * cell_ha, 3),
+        "omisiones_ha": round(fn * cell_ha, 3),
+        "iou": iou,
+        "precision": precision,
+        "recall": recall,
+        "jrc_min_occurrence_pct": eff_min_occ,
+    }
+
+    return {
+        "status": "ok",
+        "n_eventos_con_pasada_48h": int(n_eventos_con_pasada_48h),
+        "antes": antes,
+        "despues": despues,
+        "stac_consultas": stac_consultas or [],
+        "rem_estacion": rem_estacion,
+        "rem_atribucion": rem_atribucion,
+    }

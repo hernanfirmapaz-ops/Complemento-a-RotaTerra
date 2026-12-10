@@ -60,6 +60,7 @@ def evaluate_water_signal(
     jrc_occurrence_pct: float | None,
     sentinel1_water_detected: bool | None = None,
     gfm_or_s2_water_detected: bool | None = None,
+    sentinel1_note: str | None = None,
 ) -> dict[str, Any]:
     """Evalúa F_agua combinando JRC histórico y evidencia SAR Sentinel-1 / GFM-S2."""
     jrc_sat = max(1.0, float(SUPUESTO_ANEGAMIENTO_JRC_SATURACION_PCT.valor))
@@ -81,7 +82,7 @@ def evaluate_water_signal(
             "jrc_ocurrencia_pct": round(float(jrc_val), 2),
             "sentinel1_evento_agua": sentinel1_water_detected,
             "gfm_o_s2_agua": gfm_or_s2_water_detected,
-            "nota": "JRC + Sentinel-1 disponibles.",
+            "nota": sentinel1_note or "JRC + Sentinel-1 disponibles.",
         }
 
     if has_jrc and sentinel1_water_detected is None:
@@ -89,6 +90,7 @@ def evaluate_water_signal(
         if gfm_or_s2_water_detected is True:
             base = max(base, 1.0)
         score_max = max(base, sin_s1_techo)
+        s1_msg = sentinel1_note or NOTA_F_AGUA_PARCIAL_SIN_S1
         return {
             "senal": "F_agua",
             "estado": "parcial",
@@ -97,7 +99,7 @@ def evaluate_water_signal(
             "jrc_ocurrencia_pct": round(float(jrc_val), 2),
             "sentinel1_evento_agua": None,
             "gfm_o_s2_agua": gfm_or_s2_water_detected,
-            "nota": f"{NOTA_F_AGUA_PARCIAL_SIN_S1} (evaluada solo con JRC: {jrc_val:.1f}%).",
+            "nota": f"{s1_msg} (evaluada solo con JRC: {jrc_val:.1f}%).",
         }
 
     if not has_jrc and sentinel1_water_detected is not None:
@@ -115,6 +117,7 @@ def evaluate_water_signal(
             "nota": "F_agua parcial: sin JRC histórico (solo Sentinel-1).",
         }
 
+    s1_msg = sentinel1_note or NOTA_F_AGUA_PARCIAL_SIN_S1
     return {
         "senal": "F_agua",
         "estado": "sin dato",
@@ -123,7 +126,7 @@ def evaluate_water_signal(
         "jrc_ocurrencia_pct": None,
         "sentinel1_evento_agua": None,
         "gfm_o_s2_agua": gfm_or_s2_water_detected,
-        "nota": f"{NOTA_F_AGUA_PARCIAL_SIN_S1}; sin grilla JRC disponible.",
+        "nota": f"{s1_msg}; sin grilla JRC disponible.",
     }
 
 
@@ -267,6 +270,7 @@ def compute_ponding_probability(
     *,
     jrc_occurrence_pct: float | None,
     sentinel1_water_detected: bool | None = None,
+    sentinel1_note: str | None = None,
     gfm_or_s2_water_detected: bool | None = None,
     soil_group: str | None = None,
     limiting_layer: bool = False,
@@ -281,6 +285,7 @@ def compute_ponding_probability(
         jrc_occurrence_pct=jrc_occurrence_pct,
         sentinel1_water_detected=sentinel1_water_detected,
         gfm_or_s2_water_detected=gfm_or_s2_water_detected,
+        sentinel1_note=sentinel1_note,
     )
     f_suelo = evaluate_soil_signal(
         soil_group=soil_group,
