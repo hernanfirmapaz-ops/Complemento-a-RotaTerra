@@ -10,7 +10,14 @@ import {
 } from './WaterSurfaceMesh'
 import { RainSimulationSystem } from './RainSimulation'
 import { formatAmcLabel } from '../utils/formatters'
-import { REM_ATTRIBUTION } from '../constants/attributions'
+import { ESRI_WORLD_IMAGERY_ATTRIBUTION, REM_ATTRIBUTION } from '../constants/attributions'
+import {
+  computeWaterMeshDepths,
+  detectMobileLightMode,
+  elevationToSceneUnits,
+  resolveMaxPixelRatio,
+  resolveWaterSubdivision,
+} from './terrain3dUtils'
 
 /** Constantes visuales para renderizado temporal de cauces MFD (Spec 013 - visuales únicamente) */
 export const VISUAL_STREAM_MIN_ACCUM_HA = 3.0
@@ -251,7 +258,19 @@ export function TerrainDiorama3D({
   const [textureReady, setTextureReady] = useState<boolean>(false)
   const [is2DView, setIs2DView] = useState<boolean>(false)
   const [showViewSettings, setShowViewSettings] = useState<boolean>(false)
+  const [isMobileLightMode, setIsMobileLightMode] = useState<boolean>(() =>
+    detectMobileLightMode(),
+  )
   const satCanvasRef = useRef<HTMLCanvasElement | null>(null)
+
+  useEffect(() => {
+    const updateLightMode = () => {
+      setIsMobileLightMode(detectMobileLightMode())
+    }
+    updateLightMode()
+    window.addEventListener('resize', updateLightMode)
+    return () => window.removeEventListener('resize', updateLightMode)
+  }, [])
   const inspectRef = useRef(onPointInspect)
   inspectRef.current = onPointInspect
 
@@ -336,8 +355,8 @@ export function TerrainDiorama3D({
       return
     }
     renderer.setSize(widthPx, heightPx)
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
-    renderer.shadowMap.enabled = true
+    renderer.setPixelRatio(resolveMaxPixelRatio(isMobileLightMode))
+    renderer.shadowMap.enabled = !isMobileLightMode
     container.innerHTML = ''
     container.appendChild(renderer.domElement)
 
@@ -374,15 +393,9 @@ export function TerrainDiorama3D({
     const boxH = physH * scaleXY
 
     const zMin = mesh.z_min
-    const zMax = mesh.z_max
-    const zSpan = Math.max(1.0, zMax - zMin)
-    // Escala vertical de la maqueta: si el lote es de llanura (ej. 22 m en 2 km), damos un realce base
-    // digno de maqueta 3D multiplicado por el selector de exageración del usuario
-    const baseReliefUnits = Math.max(15.0, Math.min(32.0, zSpan * scaleXY * 4.5))
-    const zToUnits = (zv: number | null) => {
-      const val = zv === null ? zMin : zv
-      return ((val - zMin) / zSpan) * baseReliefUnits * (exaggeration / 2.0)
-    }
+    // Escala métrica real: 1× = relación física 1:1 entre metros horizontales y verticales
+    const zToUnits = (zv: number | null) =>
+      elevationToSceneUnits(zv, zMin, scaleXY, exaggeration)
 
     // Grilla z en unidades del modelo para interpolación rápida de partículas de agua
     const zGridUnits = new Float32Array(rows * cols)
@@ -665,29 +678,15 @@ export function TerrainDiorama3D({
       }
     }
 
-    // 3.5 Spec 013 (Etapa 1): Malla de agua 4x desacoplada y corte en umbral físico del motor
-    // La lámina de agua 3D se muestra cuando la capa activa es waterlogging / satellite_water o mientras llueve
+    // 3.5 Spec 013 + Spec 036: Malla de agua desacoplada (solo lámina física real, nunca sink_depth_m como laguna)
     const pondingThresholdM = mesh.ponding_threshold_m
     const shouldShowWaterMesh =
       overlayMode === 'waterlogging' ||
       overlayMode === 'satellite_water' ||
       isPlayingRain
 
-    const waterDepthArr = new Float32Array(rows * cols)
-    if (shouldShowWaterMesh) {
-      for (let r = 0; r < rows; r++) {
-        for (let c = 0; c < cols; c++) {
-          const idx = r * cols + c
-          let depth = 0
-          if (mesh.water_depth_m) {
-            depth = mesh.water_depth_m[idx] ?? 0
-          } else if (overlayMode === 'waterlogging' && mesh.sink_depth_m) {
-            depth = mesh.sink_depth_m[idx] ?? 0
-          }
-          waterDepthArr[idx] = depth
-        }
-      }
-    }
+    const waterDepthArr = computeWaterMeshDepths(mesh, shouldShowWaterMesh)
+    const waterSubdivision = resolveWaterSubdivision(isMobileLightMode)
 
     let waterMesh: THREE.Mesh | null = null
     let waterShaderMat: THREE.ShaderMaterial | null = null
@@ -699,7 +698,7 @@ export function TerrainDiorama3D({
         rows,
         cols,
         exaggeration,
-        subdivision: 4,
+        subdivision: waterSubdivision,
       })
 
       if (
@@ -1080,6 +1079,10 @@ export function TerrainDiorama3D({
         rainSystem.update(0.016, 0.0, false)
       }
 
+      if (isMobileLightMode) {
+        rainSystem.getSplashMesh().visible = false
+      }
+
       // Guardar orientación y posición actual de la cámara para que nunca se resetee al interactuar
       if (camera && controls) {
         cameraStateRef.current = {
@@ -1155,6 +1158,7 @@ export function TerrainDiorama3D({
     showContours,
     isPlayingRain,
     selectedPoint,
+    isMobileLightMode,
   ])
 
   const handleResetCamera = () => {
@@ -1238,7 +1242,12 @@ export function TerrainDiorama3D({
   }
 
   return (
-    <div className="diorama-wrapper">
+    <div
+      className="diorama-wrapper"
+      data-light-mode={isMobileLightMode ? 'true' : 'false'}
+      data-metric-scale-1x="1:1"
+      data-exaggeration={String(exaggeration)}
+    >
       <div ref={mountRef} className="diorama-canvas" />
 
       {/* Controles del visor (SDD-002 / Tarea 2.0: vertical en mobile, horizontal en desktop) */}
@@ -1335,6 +1344,7 @@ export function TerrainDiorama3D({
                   <option value={2}>2×</option>
                   <option value={2.5}>2,5×</option>
                   <option value={3.5}>3,5×</option>
+                  <option value={5}>5×</option>
                 </select>
               </div>
             </div>
@@ -1356,13 +1366,27 @@ export function TerrainDiorama3D({
             borderRadius: 4,
             marginBottom: 6,
             display: 'inline-block',
-            maxWidth: 240,
+            maxWidth: 260,
             lineHeight: 1.3,
           }}
           title="Regla de transparencia técnica Spec 013"
         >
           Bordes suavizados para visualización; resolución del cálculo:{' '}
-          {mesh?.pixel_size_m ? `${Math.round(mesh.pixel_size_m)} m` : '30 m'}
+          {mesh?.pixel_size_m ? `${Math.round(mesh.pixel_size_m)} m` : '30 m'} · Escala{' '}
+          {exaggeration}× {exaggeration === 1 ? '(métrica 1:1)' : ''}
+          {isMobileLightMode ? ' · Modo Liviano' : ''}
+        </div>
+        <div
+          className="diorama-imagery-attribution"
+          style={{
+            fontSize: 9,
+            color: 'var(--ink-3, #94a3b8)',
+            marginBottom: 4,
+            maxWidth: 260,
+            lineHeight: 1.25,
+          }}
+        >
+          {ESRI_WORLD_IMAGERY_ATTRIBUTION}
         </div>
         {overlayMode === 'waterlogging' && (
           <Legend
