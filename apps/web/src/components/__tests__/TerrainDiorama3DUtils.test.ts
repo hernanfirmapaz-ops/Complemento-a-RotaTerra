@@ -3,7 +3,9 @@ import {
   computeWaterMeshDepths,
   detectMobileLightMode,
   elevationToSceneUnits,
+  resolveDefaultExaggerationForZone,
   resolveMaxPixelRatio,
+  resolveTerrainZoneForExaggeration,
   resolveWaterSubdivision,
 } from '../terrain3dUtils';
 
@@ -60,5 +62,25 @@ describe('terrain3dUtils — visor 3D (#33)', () => {
 
     const hidden = computeWaterMeshDepths(meshConAgua, false);
     expect(Array.from(hidden)).toEqual([0, 0, 0, 0]);
+  });
+
+  it('selecciona exageración por defecto según zona D-010 (1× sierra, 2× piedemonte, 3,5× llanura)', () => {
+    expect(resolveDefaultExaggerationForZone('sierra')).toBe(1);
+    expect(resolveDefaultExaggerationForZone('piedemonte')).toBe(2);
+    expect(resolveDefaultExaggerationForZone('llanura_medanosa')).toBe(3.5);
+    expect(resolveDefaultExaggerationForZone('indeterminada')).toBe(2);
+    expect(resolveDefaultExaggerationForZone(null)).toBe(2);
+
+    expect(
+      resolveTerrainZoneForExaggeration('llanura_medanosa', [
+        { code: 'zona_sierra_menor_precision' },
+      ]),
+    ).toBe('llanura_medanosa');
+    expect(
+      resolveTerrainZoneForExaggeration(null, [
+        { code: 'zona_sierra_menor_precision' },
+      ]),
+    ).toBe('sierra');
+    expect(resolveTerrainZoneForExaggeration(null, [])).toBeNull();
   });
 });

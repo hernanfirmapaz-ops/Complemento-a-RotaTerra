@@ -1342,7 +1342,6 @@ export function TerrainDiorama3D({
                 >
                   <option value={1}>1×</option>
                   <option value={2}>2×</option>
-                  <option value={2.5}>2,5×</option>
                   <option value={3.5}>3,5×</option>
                   <option value={5}>5×</option>
                 </select>

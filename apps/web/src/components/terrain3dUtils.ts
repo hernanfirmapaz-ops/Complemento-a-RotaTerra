@@ -59,3 +59,48 @@ export function computeWaterMeshDepths(
   }
   return out
 }
+
+export type TerrainZoneD010 =
+  | 'sierra'
+  | 'piedemonte'
+  | 'llanura_medanosa'
+  | 'indeterminada'
+  | string
+  | null
+  | undefined
+
+/**
+ * Exageración vertical por defecto según zona D-010 (#33):
+ * - sierra: 1× (métrica real 1:1)
+ * - piedemonte: 2×
+ * - llanura_medanosa: 3,5×
+ * - indeterminada / sin dato: 2×
+ */
+export function resolveDefaultExaggerationForZone(zona: TerrainZoneD010): number {
+  const z = String(zona ?? '').trim().toLowerCase()
+  if (z === 'sierra') return 1
+  if (z === 'piedemonte') return 2
+  if (z === 'llanura_medanosa' || z === 'llanura') return 3.5
+  return 2
+}
+
+/**
+ * Resuelve la zona D-010 desde el resumen hidrológico o, si aún no corrió,
+ * desde las advertencias de terreno (p. ej. `zona_sierra_menor_precision`).
+ */
+export function resolveTerrainZoneForExaggeration(
+  hydrologyZona: unknown,
+  terrainWarnings?: Array<{ code?: string | null }> | null,
+): TerrainZoneD010 {
+  if (typeof hydrologyZona === 'string' && hydrologyZona.trim().length > 0) {
+    return hydrologyZona
+  }
+  const hasSierraWarning = Boolean(
+    terrainWarnings?.some(
+      (w) =>
+        w?.code === 'zona_sierra_menor_precision' ||
+        w?.code === 'zona_sierra_sin_validar',
+    ),
+  )
+  return hasSierraWarning ? 'sierra' : null
+}

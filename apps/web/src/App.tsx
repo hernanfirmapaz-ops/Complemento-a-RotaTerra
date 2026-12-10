@@ -46,6 +46,10 @@ import type {
   TerrainOut,
 } from './types/api'
 import type { AgronomistOverlayMode } from './components/TerrainDiorama3D'
+import {
+  resolveDefaultExaggerationForZone,
+  resolveTerrainZoneForExaggeration,
+} from './components/terrain3dUtils'
 import { Segmented } from './components/ui/Segmented'
 import { Button } from './components/ui/Button'
 import { BottomSheet, type BottomSheetSnap } from './components/ui/BottomSheet'
@@ -128,7 +132,15 @@ export function App() {
   const [dailyRainContext, setDailyRainContext] =
     useState<DailyRainfallContextOut | null>(null)
   const [selectedDailyDate, setSelectedDailyDate] = useState<string>('')
-  const [exaggeration, setExaggeration] = useState<number>(2.5)
+  const [exaggeration, setExaggeration] = useState<number>(2)
+  const [manualExaggerationFieldId, setManualExaggerationFieldId] = useState<
+    string | null
+  >(null)
+
+  const handleChangeExaggeration = (nextValue: number) => {
+    setManualExaggerationFieldId(activeFieldId ?? '__manual__')
+    setExaggeration(nextValue)
+  }
   const [selectedPoint, setSelectedPoint] = useState<PointOut | null>(null)
   const [ladderData, setLadderData] = useState<RainfallLadderOut | null>(null)
   const [loadingLadder, setLoadingLadder] = useState(false)
@@ -234,6 +246,20 @@ export function App() {
       .catch((err: Error) => setError(err.message))
       .finally(() => setBusy(null))
   }, [activeField?.id, activeField?.has_terrain, activeField?.has_hydrology])
+
+  // Exageración vertical por defecto según zona D-010 (sierra 1×, piedemonte 2×, llanura 3,5×),
+  // respetando la elección manual del usuario para el lote activo.
+  const activeTerrainZona = resolveTerrainZoneForExaggeration(
+    hydrology?.summary?.depression_threshold_d003?.zona,
+    terrain?.quality?.warnings,
+  )
+  useEffect(() => {
+    const currentFieldKey = activeField?.id ?? null
+    if (manualExaggerationFieldId === currentFieldKey && currentFieldKey !== null) {
+      return
+    }
+    setExaggeration(resolveDefaultExaggerationForZone(activeTerrainZona))
+  }, [activeField?.id, activeTerrainZona, manualExaggerationFieldId])
 
   // Escalera precalculada de lluvia (Issue #113 / Spec 031) en segundo plano
   useEffect(() => {
@@ -880,7 +906,7 @@ export function App() {
                   mesh={mesh}
                   overlayMode={dioramaOverlay}
                   exaggeration={exaggeration}
-                  onChangeExaggeration={setExaggeration}
+                  onChangeExaggeration={handleChangeExaggeration}
                   rainIntensityFactor={Math.min(1.8, Math.max(0.2, quickRainMm / 70.0))}
                   showBoundary={true}
                   showContours={false}
