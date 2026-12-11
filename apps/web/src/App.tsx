@@ -6,7 +6,9 @@ import {
   executeRunoffRun,
   exportGeoJsonUrl,
   exportReportUrl,
+  fetchMonteCarlo,
   fetchRainfallLadder,
+  runMonteCarlo,
   getAgronomicToolkit,
   getDailyRainfallContext,
   getFieldSoil,
@@ -144,6 +146,8 @@ export function App() {
   const [selectedPoint, setSelectedPoint] = useState<PointOut | null>(null)
   const [ladderData, setLadderData] = useState<RainfallLadderOut | null>(null)
   const [loadingLadder, setLoadingLadder] = useState(false)
+  const [monteCarlo, setMonteCarlo] = useState<import('./types/api').MonteCarloOut | null>(null)
+  const [mcLoading, setMcLoading] = useState(false)
 
   // Estados de carga y error
   const [busy, setBusy] = useState<string | null>(null)
@@ -260,6 +264,31 @@ export function App() {
     }
     setExaggeration(resolveDefaultExaggerationForZone(activeTerrainZona))
   }, [activeField?.id, activeTerrainZona, manualExaggerationFieldId])
+
+  const handleRunMonteCarlo = async () => {
+    if (!activeField?.id) return
+    setMcLoading(true)
+    try {
+      const res = await runMonteCarlo(activeField.id, {
+        precipitationMm: quickRainMm,
+      })
+      setMonteCarlo(res)
+    } catch (err) {
+      console.warn('Error running Monte Carlo:', err)
+    } finally {
+      setMcLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (!activeField?.id || !activeField.has_terrain) {
+      setMonteCarlo(null)
+      return
+    }
+    fetchMonteCarlo(activeField.id)
+      .then((res) => setMonteCarlo(res.status === 'no_calculado' ? null : res))
+      .catch(() => setMonteCarlo(null))
+  }, [activeField?.id, activeField?.has_terrain])
 
   // Escalera precalculada de lluvia (Issue #113 / Spec 031) en segundo plano
   useEffect(() => {
@@ -759,6 +788,9 @@ export function App() {
                 }
                 onActivateRun={handleActivateRun}
                 onSimulatePresets={handleSimulatePresets}
+                monteCarlo={monteCarlo}
+                onRunMonteCarlo={handleRunMonteCarlo}
+                mcLoading={mcLoading}
                 busy={Boolean(busy)}
               />
             )}
@@ -862,6 +894,9 @@ export function App() {
                   }
                   onActivateRun={handleActivateRun}
                   onSimulatePresets={handleSimulatePresets}
+                  monteCarlo={monteCarlo}
+                  onRunMonteCarlo={handleRunMonteCarlo}
+                  mcLoading={mcLoading}
                   busy={Boolean(busy)}
                 />
               )}

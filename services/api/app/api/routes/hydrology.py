@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from geoprocessing.rainfall.events import RainfallValidationError
@@ -315,5 +315,39 @@ def obtener_escalera_lluvia(
         ) from error
     except Exception as error:
         raise HTTPException(status_code=500, detail=f"Error al calcular la escalera de lluvia: {error}") from error
+
+
+@router.get("/monte-carlo")
+def obtener_monte_carlo(field_id: str):
+    """Retorna el último resultado o estado de la simulación Monte Carlo (#101)."""
+    try:
+        return hydrology.get_monte_carlo_status(field_id)
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+
+
+@router.post("/monte-carlo")
+def ejecutar_monte_carlo(
+    field_id: str,
+    background_tasks: BackgroundTasks,
+    n_realizations: int | None = Query(None, ge=2, le=500, description="Cantidad de realizaciones Monte Carlo"),
+    seed: int | None = Query(None, description="Semilla fija opcional para reproducibilidad"),
+    precipitation_mm: float = Query(80.0, ge=0.0, le=500.0, description="Lluvia de diseño (mm)"),
+    cn_ii_base: float = Query(78.0, gt=10.0, lt=100.0, description="CN base (AMC II)"),
+):
+    """Ejecuta simulación Monte Carlo (#101) o la agenda en segundo plano si supera 60 s."""
+    try:
+        return hydrology.run_or_schedule_monte_carlo(
+            field_id=field_id,
+            n_realizations=n_realizations,
+            seed=seed,
+            precipitation_mm=precipitation_mm,
+            cn_ii_base=cn_ii_base,
+            background_tasks=background_tasks,
+        )
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 

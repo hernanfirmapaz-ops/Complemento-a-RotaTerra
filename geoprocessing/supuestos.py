@@ -1522,5 +1522,41 @@ SUPUESTO_REM_DISTANCIA_MAX_KM = Supuesto(
     editable=True,
 )
 
+SUPUESTO_MC_N_REALIZACIONES = Supuesto(
+    clave="mc_n_realizaciones",
+    valor=50,
+    unidad="realizaciones",
+    motivo="Cantidad por defecto de realizaciones Monte Carlo para cuantificar bandas P10–P90 de incertidumbre del relieve y CN (#101).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_MC_RADIO_CORRELACION_ESPACIAL_M = Supuesto(
+    clave="mc_radio_correlacion_espacial_m",
+    valor=60.0,
+    unidad="m",
+    motivo="Longitud de correlación espacial del ruido gaussiano aplicado al DEM en Monte Carlo para reflejar errores regionales del relieve y no solo ruido blanco por píxel (#101).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_MC_UMBRAL_SEGUNDO_PLANO_S = Supuesto(
+    clave="mc_umbral_segundo_plano_s",
+    valor=60.0,
+    unidad="s",
+    motivo="Duración estimada a partir de la cual la simulación Monte Carlo pasa a ejecución en segundo plano para no bloquear la API (#101).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_MC_TIEMPO_REF_POR_40K_CELDAS_S = Supuesto(
+    clave="mc_tiempo_ref_por_40k_celdas_s",
+    valor=1.232,
+    unidad="s",
+    motivo="Tiempo medido por realización hidrológica completa (condition_dem + D8 + MFD + CN) sobre DEM 200×200 px (5×5 km @ 30 m: 6,16 s en 5 corridas → 61,6 s para N=50 y 246,4 s para N=200).",
+    fuente_referencia="medición local sobre DEM 200×200 (peor caso 5 km, #101)",
+    editable=True,
+)
+
 
 
