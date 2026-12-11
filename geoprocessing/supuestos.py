@@ -1486,5 +1486,23 @@ SUPUESTO_S1_AREA_MIN_AGUA_M2 = Supuesto(
     editable=True,
 )
 
+SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES = Supuesto(
+    clave="cdse_cupo_mensual_solicitudes",
+    valor=30000,
+    unidad="solicitudes/mes",
+    motivo="Cupo mensual configurable de solicitudes a CDSE Process API según plan de la cuenta (sobrescribible con variable de entorno CDSE_CUPO_SOLICITUDES_MES).",
+    fuente_referencia="supuesto configurable (cuenta CDSE del proyecto)",
+    editable=True,
+)
+
+SUPUESTO_CDSE_CUPO_MENSUAL_PU = Supuesto(
+    clave="cdse_cupo_mensual_pu",
+    valor=30000.0,
+    unidad="PU/mes",
+    motivo="Cupo mensual configurable de Processing Units (PU) en CDSE Process API según plan de la cuenta (sobrescribible con variable de entorno CDSE_CUPO_PU_MES).",
+    fuente_referencia="supuesto configurable (cuenta CDSE del proyecto)",
+    editable=True,
+)
+
 
 

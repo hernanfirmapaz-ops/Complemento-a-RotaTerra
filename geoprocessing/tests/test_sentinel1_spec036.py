@@ -15,8 +15,10 @@ from geoprocessing import supuestos
 from geoprocessing.hydrology import sentinel1 as s1
 from geoprocessing.hydrology.anegamiento import compute_ponding_probability
 from geoprocessing.hydrology.jrc_validation import (
+    evaluate_jrc_on_window,
     evaluate_jrc_with_sentinel1_comparison,
     format_jrc_markdown_table,
+    format_sentinel1_validation_details,
 )
 from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
 
@@ -42,12 +44,12 @@ def test_consumo_cuota_cdse_en_solicitudes_y_pu_con_minimo():
     lote_chico = s1.estimate_cdse_quota_consumption(10.0)
     assert lote_chico["solicitudes_process_api"] == 4  # 1 evento + 3 escenas base seca
     assert lote_chico["pu_por_solicitud"] >= 0.005
-    assert lote_chico["cuota_mensual_solicitudes"] == 10_000
+    assert lote_chico["cuota_mensual_solicitudes"] == int(supuestos.SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES.valor)
     assert lote_chico["factor_limitante"] == "solicitudes"
 
     lote_medio = s1.estimate_cdse_quota_consumption(150.0)
     assert lote_medio["solicitudes_process_api"] == 4
-    assert lote_medio["max_eventos_lote_mes_por_solicitudes"] == 2500
+    assert lote_medio["max_eventos_lote_mes_por_solicitudes"] == int(supuestos.SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES.valor) // 4
     assert lote_medio["factor_limitante"] == "solicitudes"
 
 
@@ -300,3 +302,147 @@ def test_process_api_dimensiones_10m_desde_bbox_y_tabla_d012():
     assert "Umbral D-005" not in md
     assert s1.SIN_DATO_SENTINEL1 in md
     assert "Aciertos antes (ha)" in md
+
+
+def test_cupo_cdse_configurable_y_evaluacion_ventana_jrc_s1_offline(monkeypatch, tmp_path: Path):
+    import json
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    # Cupo configurable (por defecto 30.000 según supuesto y sobrescribible por env)
+    q_default = s1.estimate_cdse_quota_consumption(2500.0)
+    assert q_default["cuota_mensual_solicitudes"] == 30000
+    assert q_default["cuota_mensual_pu"] == 30000.0
+
+    monkeypatch.setenv("CDSE_CUPO_SOLICITUDES_MES", "45000")
+    monkeypatch.setenv("CDSE_CUPO_PU_MES", "50000")
+    q_env = s1.estimate_cdse_quota_consumption(2500.0)
+    assert q_env["cuota_mensual_solicitudes"] == 45000
+    assert q_env["cuota_mensual_pu"] == 50000.0
+
+    # GeoTIFFs sintéticos (Copernicus + JRC) en WGS84 sobre llanura medanosa
+    cop_tif = tmp_path / "cop.tif"
+    jrc_tif = tmp_path / "jrc.tif"
+    gj_path = tmp_path / "ventana.geojson"
+    # Polígono ~1.5 km x 1.5 km
+    gj_path.write_text(
+        json.dumps(
+            {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "type": "Feature",
+                        "properties": {"name": "Ventana Sintética S1", "zona": "llanura_medanosa"},
+                        "geometry": {
+                            "type": "Polygon",
+                            "coordinates": [[
+                                [-65.52, -33.82],
+                                [-65.50, -33.82],
+                                [-65.50, -33.80],
+                                [-65.52, -33.80],
+                                [-65.52, -33.82],
+                            ]],
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    transform = from_origin(-65.54, -33.78, 0.0003, 0.0003)
+    dem_arr = np.full((200, 200), 400.0, dtype=np.float32)
+    # Depresión profunda >= 1.5 m en el centro (simula bajo topográfico)
+    dem_arr[90:110, 90:110] = 398.0
+    jrc_arr = np.zeros((200, 200), dtype=np.float32)
+    jrc_arr[90:100, 90:100] = 30.0  # mitad del bajo tiene agua persistente JRC
+
+    for path_tif, arr in ((cop_tif, dem_arr), (jrc_tif, jrc_arr)):
+        with rasterio.open(
+            path_tif,
+            "w",
+            driver="GTiff",
+            height=200,
+            width=200,
+            count=1,
+            dtype="float32",
+            crs="EPSG:4326",
+            transform=transform,
+        ) as dst:
+            dst.write(arr, 1)
+
+    # Caso 1: 0 eventos con pasada +48 h -> "sin dato Sentinel-1 (0 eventos con pasada +48 h)", nunca "ok"
+    res_0 = evaluate_jrc_on_window(
+        gj_path,
+        work_dir=tmp_path / "run0",
+        copernicus_tif=cop_tif,
+        jrc_tif=jrc_tif,
+        evaluate_sentinel1=True,
+        rain_events=[{"anio": 2024, "fecha": "2024-02-04", "precipitacion_mm": 68.0}],
+        rem_station={"id": 42, "nombre": "Villa Mercedes", "distancia_km": 12.3},
+        passes_loader=lambda bbox, s, e: ([], {"endpoint": s1.CDSE_STAC_SEARCH_URL, "payload": {"bbox": list(bbox)}, "status": "ok"}),
+    )
+    assert res_0["sentinel1_estado"] == f"{s1.SIN_DATO_SENTINEL1} (0 eventos con pasada +48 h)"
+    md_0 = format_jrc_markdown_table([res_0], sentinel1_note=s1.SIN_DATO_SENTINEL1)
+    assert "0 eventos con pasada +48 h" in md_0
+    assert "Falsas alarmas después" not in md_0
+
+    # Caso 2: 2 eventos REM con pasada +48 h y N=3 base seca -> métricas antes/después, CV efímera y detalle completo
+    def _mock_passes(bbox, start_iso, end_iso):
+        # Devuelve 1 escena post-lluvia (+12 h del fin de búsqueda - 36 h) y 3 previas secas
+        if "2024-02" in end_iso:
+            passes = [
+                {"id": "S1A_IW_GRDH_DRY1", "datetime": "2024-01-10T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_DRY2", "datetime": "2024-01-22T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_DRY3", "datetime": "2024-02-01T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_POST1", "datetime": "2024-02-05T09:00:00Z", "polarizations": ["VV", "VH"]},
+            ]
+        else:
+            passes = [
+                {"id": "S1A_IW_GRDH_DRY4", "datetime": "2025-01-10T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_DRY5", "datetime": "2025-01-22T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_DRY6", "datetime": "2025-02-01T09:00:00Z", "polarizations": ["VV", "VH"]},
+                {"id": "S1A_IW_GRDH_POST2", "datetime": "2025-02-05T09:00:00Z", "polarizations": ["VV", "VH"]},
+            ]
+        return passes, {"endpoint": s1.CDSE_STAC_SEARCH_URL, "payload": {"datetime": f"{start_iso}/{end_iso}"}, "status": "ok"}
+
+    def _mock_grid_loader(pass_info):
+        # Construir grilla compatible con la grilla UTM preparada
+        with rasterio.open(tmp_path / "run2" / "copernicus_utm.tif") as src:
+            shape = (src.height, src.width)
+        valid = np.ones(shape, dtype=bool)
+        if "DRY" in pass_info["id"]:
+            return np.full(shape, -10.0, dtype=float), valid, None
+        vv = np.full(shape, -10.0, dtype=float)
+        # Agua post-lluvia en el centro del tile (donde está la depresión)
+        h, w = shape
+        vv[h // 2 - 12 : h // 2 + 12, w // 2 - 12 : w // 2 + 12] = -20.0
+        return vv, valid, None
+
+    res_2 = evaluate_jrc_on_window(
+        gj_path,
+        work_dir=tmp_path / "run2",
+        copernicus_tif=cop_tif,
+        jrc_tif=jrc_tif,
+        evaluate_sentinel1=True,
+        rain_events=[
+            {"anio": 2024, "fecha": "2024-02-04", "precipitacion_mm": 68.0},
+            {"anio": 2025, "fecha": "2025-02-04", "precipitacion_mm": 72.0},
+        ],
+        rem_station={"id": 42, "nombre": "Villa Mercedes", "distancia_km": 12.3},
+        passes_loader=_mock_passes,
+        scene_grid_loader=_mock_grid_loader,
+    )
+    assert res_2["sentinel1_estado"].startswith("ok (2/2")
+    det = res_2["sentinel1_detalle"]
+    assert det["solicitudes_consumidas"] == 8  # 2 eventos * (1 post + 3 base seca)
+    assert det["validacion_cruzada_efimera"]["n_eventos_A"] == 1
+    assert det["validacion_cruzada_efimera"]["n_eventos_B"] == 1
+    assert det["despues"]["verdad"] == "solo_jrc"
+
+    md_2 = format_jrc_markdown_table([res_2], sentinel1_note=s1.SIN_DATO_SENTINEL1)
+    assert "Falsas alarmas después (ha)" in md_2
+    detalle_txt = format_sentinel1_validation_details([res_2])
+    assert "Estación REM #42" in detalle_txt
+    assert "Validación cruzada efímera" in detalle_txt
+    assert "Consultas STAC CDSE" in detalle_txt

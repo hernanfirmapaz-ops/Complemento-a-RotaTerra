@@ -29,6 +29,8 @@ import numpy as np
 
 from geoprocessing.rainfall.rem_sanluis import REM_ATTRIBUTION
 from geoprocessing.supuestos import (
+    SUPUESTO_CDSE_CUPO_MENSUAL_PU,
+    SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES,
     SUPUESTO_S1_AREA_MIN_AGUA_M2,
     SUPUESTO_S1_DELTA_VV_CAIDA_MIN_DB,
     SUPUESTO_S1_DIAS_BUSQUEDA_BASE_SECA,
@@ -52,12 +54,31 @@ S1_DEM_INSTANCE = "COPERNICUS_30"
 S1_POLARIZATIONS = ("VV", "VH")
 S1_PIXEL_SPACING_M = 10.0
 
-CDSE_FREE_MONTHLY_REQUESTS = 10_000
-CDSE_FREE_MONTHLY_PU = 10_000.0
 CDSE_MIN_PU_PER_REQUEST = 0.005
 CDSE_PU_BASE_PIXELS = 512 * 512
 CDSE_PU_MIN_AREA_FACTOR = 0.01
 CDSE_PROCESS_MAX_DIM_PX = 2500  # Tope máximo de píxeles por lado por solicitud en CDSE Process API
+
+
+def resolve_cdse_monthly_limits(
+    *,
+    monthly_requests_limit: int | None = None,
+    monthly_pu_limit: float | None = None,
+) -> tuple[int, float]:
+    """Resuelve los topes mensuales configurables de solicitudes y PU (env o supuestos)."""
+    if monthly_requests_limit is not None:
+        req_lim = max(1, int(monthly_requests_limit))
+    else:
+        env_req = os.environ.get("CDSE_CUPO_SOLICITUDES_MES", "").strip()
+        req_lim = max(1, int(env_req)) if env_req else int(SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES.valor)
+
+    if monthly_pu_limit is not None:
+        pu_lim = max(1.0, float(monthly_pu_limit))
+    else:
+        env_pu = os.environ.get("CDSE_CUPO_PU_MES", "").strip()
+        pu_lim = max(1.0, float(env_pu)) if env_pu else float(SUPUESTO_CDSE_CUPO_MENSUAL_PU.valor)
+
+    return req_lim, pu_lim
 
 SIN_DATO_SENTINEL1 = "sin dato Sentinel-1"
 
@@ -209,8 +230,14 @@ def estimate_cdse_quota_consumption(
     bbox_wgs84: tuple[float, float, float, float] | None = None,
     width_px: int | None = None,
     height_px: int | None = None,
+    monthly_requests_limit: int | None = None,
+    monthly_pu_limit: float | None = None,
 ) -> dict[str, Any]:
-    """Calcula el consumo por lote en SOLICITUDES y Processing Units (PU) contra el cupo gratuito CDSE."""
+    """Calcula el consumo por lote en SOLICITUDES y Processing Units (PU) contra el cupo configurable CDSE."""
+    req_limit, pu_limit = resolve_cdse_monthly_limits(
+        monthly_requests_limit=monthly_requests_limit,
+        monthly_pu_limit=monthly_pu_limit,
+    )
     n_dry = (
         int(n_dry_baseline_scenes)
         if n_dry_baseline_scenes is not None
@@ -243,8 +270,8 @@ def estimate_cdse_quota_consumption(
     pu_por_solicitud = round(max(CDSE_MIN_PU_PER_REQUEST, pu_raw), 4)
     pu_totales = round(pu_por_solicitud * solicitudes_totales, 4)
 
-    frac_req = solicitudes_totales / float(CDSE_FREE_MONTHLY_REQUESTS)
-    frac_pu = pu_totales / float(CDSE_FREE_MONTHLY_PU)
+    frac_req = solicitudes_totales / float(req_limit)
+    frac_pu = pu_totales / float(pu_limit)
     factor_limitante = "solicitudes" if frac_req >= frac_pu else "processing_units"
 
     return {
@@ -258,10 +285,10 @@ def estimate_cdse_quota_consumption(
         "pu_por_solicitud": pu_por_solicitud,
         "pu_minimo_por_solicitud": CDSE_MIN_PU_PER_REQUEST,
         "pu_totales": pu_totales,
-        "cuota_mensual_solicitudes": CDSE_FREE_MONTHLY_REQUESTS,
-        "cuota_mensual_pu": CDSE_FREE_MONTHLY_PU,
+        "cuota_mensual_solicitudes": req_limit,
+        "cuota_mensual_pu": pu_limit,
         "max_eventos_lote_mes_por_solicitudes": (
-            CDSE_FREE_MONTHLY_REQUESTS // solicitudes_totales if solicitudes_totales > 0 else None
+            req_limit // solicitudes_totales if solicitudes_totales > 0 else None
         ),
         "factor_limitante": factor_limitante,
     }
@@ -583,6 +610,81 @@ def fetch_sentinel1_sigma0_process_api(
     return out_tif, None
 
 
+def build_process_api_scene_grid_loader(
+    *,
+    bbox_wgs84: tuple[float, float, float, float],
+    target_shape: tuple[int, int],
+    target_transform: Any,
+    target_crs: Any,
+    work_dir: Path,
+    pixel_m: float = S1_PIXEL_SPACING_M,
+    timeout_s: float = 60.0,
+) -> tuple[Callable[[dict[str, Any]], tuple[np.ndarray | None, np.ndarray | None, str | None]], dict[str, int]]:
+    """Construye un cargador Process API que descarga SIGMA0_ELLIPSOID (VV lineal -> dB) y lo reproyecta a la grilla DEM."""
+    import rasterio
+    from rasterio.warp import Resampling, reproject
+
+    stats = {"solicitudes_ejecutadas": 0}
+    scene_cache: dict[str, tuple[np.ndarray | None, np.ndarray | None, str | None]] = {}
+
+    def _loader(pass_info: dict[str, Any]) -> tuple[np.ndarray | None, np.ndarray | None, str | None]:
+        scene_id = str(pass_info.get("id") or pass_info.get("datetime") or "scene")
+        if scene_id in scene_cache:
+            return scene_cache[scene_id]
+
+        safe_name = "".join(ch if ch.isalnum() or ch in ("-", "_") else "_" for ch in scene_id)
+        out_tif = work_dir / f"s1_{safe_name}.tif"
+        stats["solicitudes_ejecutadas"] += 1
+        tif_path, err = fetch_sentinel1_sigma0_process_api(
+            bbox_wgs84,
+            str(pass_info["datetime"]),
+            out_tif,
+            pixel_m=pixel_m,
+            timeout_s=timeout_s,
+        )
+        if tif_path is None:
+            res = (None, None, err or SIN_DATO_SENTINEL1)
+            scene_cache[scene_id] = res
+            return res
+
+        vv_dst = np.full(target_shape, np.nan, dtype=float)
+        mask_dst = np.zeros(target_shape, dtype=np.uint8)
+        with rasterio.open(tif_path) as src:
+            reproject(
+                source=rasterio.band(src, 1),
+                destination=vv_dst,
+                src_transform=src.transform,
+                src_crs=src.crs,
+                dst_transform=target_transform,
+                dst_crs=target_crs,
+                resampling=Resampling.bilinear,
+                dst_nodata=np.nan,
+            )
+            if src.count >= 3:
+                reproject(
+                    source=rasterio.band(src, 3),
+                    destination=mask_dst,
+                    src_transform=src.transform,
+                    src_crs=src.crs,
+                    dst_transform=target_transform,
+                    dst_crs=target_crs,
+                    resampling=Resampling.nearest,
+                    dst_nodata=0,
+                )
+            else:
+                mask_dst = np.isfinite(vv_dst).astype(np.uint8)
+
+        valid_mask = (mask_dst > 0) & np.isfinite(vv_dst) & (vv_dst > 0.0)
+        vv_db = np.full(target_shape, np.nan, dtype=float)
+        vv_db[valid_mask] = 10.0 * np.log10(np.maximum(vv_dst[valid_mask], 1e-12))
+
+        res = (vv_db, valid_mask, None)
+        scene_cache[scene_id] = res
+        return res
+
+    return _loader, stats
+
+
 def evaluate_sentinel1_for_events(
     *,
     bbox_wgs84: tuple[float, float, float, float],
@@ -610,8 +712,11 @@ def evaluate_sentinel1_for_events(
 
     eventos_eval: list[dict[str, Any]] = []
     stac_queries: list[dict[str, Any]] = []
+    event_water_masks: list[np.ndarray] = []
+    combined_water_mask: np.ndarray | None = None
     n_con_pasada_48h = 0
     n_con_pasada_post_48h = 0
+    n_escenas_cargadas = 0
     any_water_detected: bool | None = None
     motivos_sin_dato: list[str] = []
 
@@ -678,6 +783,7 @@ def evaluate_sentinel1_for_events(
             })
             continue
 
+        n_escenas_cargadas += 1
         vv_post_db, valid_post, err_post = scene_grid_loader(chosen)
         if vv_post_db is None or err_post is not None:
             motivo = err_post or SIN_DATO_SENTINEL1
@@ -694,6 +800,7 @@ def evaluate_sentinel1_for_events(
 
         dry_stacks: list[np.ndarray] = []
         for dp in dry_passes:
+            n_escenas_cargadas += 1
             vv_d, _, err_d = scene_grid_loader(dp)
             if vv_d is not None and err_d is None:
                 dry_stacks.append(vv_d)
@@ -707,6 +814,9 @@ def evaluate_sentinel1_for_events(
             pixel_size_m=pixel_size_m,
         )
         detected = bool(det["water_detected"])
+        ev_mask = np.asarray(det["water_mask"], dtype=bool)
+        event_water_masks.append(ev_mask)
+        combined_water_mask = ev_mask.copy() if combined_water_mask is None else (combined_water_mask | ev_mask)
         any_water_detected = detected if any_water_detected is None else (any_water_detected or detected)
         eventos_eval.append({
             "fecha_lluvia": ev.get("fecha"),
@@ -728,6 +838,7 @@ def evaluate_sentinel1_for_events(
         status = "sin_pasada_48h"
         nota = f"{SIN_DATO_SENTINEL1} (sin pasada en +48 h para los eventos consultados)"
 
+    pu_consumidos = round(n_escenas_cargadas * float(quota["pu_por_solicitud"]), 4)
     return {
         "status": status,
         "sentinel1_water_detected": any_water_detected,
@@ -738,9 +849,13 @@ def evaluate_sentinel1_for_events(
         "n_eventos_consultados": len(rain_events),
         "n_eventos_con_pasada_48h": n_con_pasada_48h,
         "n_eventos_con_pasada_post_48h": n_con_pasada_post_48h,
+        "solicitudes_consumidas": n_escenas_cargadas,
+        "pu_consumidos": pu_consumidos,
         "consumo_cuota": quota,
         "rem_estacion": rem_station,
         "rem_atribucion": REM_ATTRIBUTION,
         "stac_consultas": stac_queries,
         "eventos": eventos_eval,
+        "event_water_masks": event_water_masks,
+        "combined_water_mask": combined_water_mask,
     }

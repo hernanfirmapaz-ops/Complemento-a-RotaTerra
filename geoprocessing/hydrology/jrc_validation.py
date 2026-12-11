@@ -172,8 +172,13 @@ def evaluate_jrc_on_window(
     conditioning_mode: str = "preserve",
     copernicus_tif: Path | None = None,
     jrc_tif: Path | None = None,
+    evaluate_sentinel1: bool = False,
+    rain_events: list[dict[str, Any]] | None = None,
+    rem_station: dict[str, Any] | None = None,
+    passes_loader: Any = None,
+    scene_grid_loader: Any = None,
 ) -> dict[str, Any]:
-    """Evalúa una ventana de validación contra JRC (descargando Copernicus/JRC o usando GeoTIFFs locales)."""
+    """Evalúa una ventana de validación contra JRC (descargando Copernicus/JRC o usando GeoTIFFs locales) y opcionalmente Sentinel-1."""
     import tempfile
 
     import rasterio
@@ -182,9 +187,15 @@ def evaluate_jrc_on_window(
 
     from geoprocessing.dem import sources as dem_sources
     from geoprocessing.dem.prepare import prepare_dem
+    from geoprocessing.dem.terrain import slope_aspect
+    from geoprocessing.hydrology.sentinel1 import (
+        SIN_DATO_SENTINEL1,
+        build_process_api_scene_grid_loader,
+        evaluate_sentinel1_for_events,
+    )
     from geoprocessing.supuestos import get_depression_threshold_for_zone
 
-    lote_name, geom, epsg, _, bounds_wgs84, zona_prop = _load_validation_polygon(geojson_path)
+    lote_name, geom, epsg, (lon_c, lat_c), bounds_wgs84, zona_prop = _load_validation_polygon(geojson_path)
     minx, miny, maxx, maxy = bounds_wgs84
     bbox = (
         minx - JRC_WINDOW_FETCH_MARGIN_DEG,
@@ -212,6 +223,7 @@ def evaluate_jrc_on_window(
                 "motivo": f"Error de descarga o lectura del relieve: {exc}",
             }
         jrc_grid: np.ndarray | None = None
+        dem_utm: Dem | None = None
         if jrc_tif is not None:
             dem_utm = Dem.open(prep.path)
             jrc_grid = np.full(dem_utm.z.shape, np.nan, dtype=float)
@@ -226,13 +238,97 @@ def evaluate_jrc_on_window(
                     resampling=Resampling.nearest,
                     dst_nodata=np.nan,
                 )
-        return evaluate_jrc_on_lot(
+        res = evaluate_jrc_on_lot(
             geojson_path=geojson_path,
             dem_tif_path=prep.path,
             jrc_grid=jrc_grid,
             jrc_min_occurrence_pct=jrc_min_occurrence_pct,
             conditioning_mode=conditioning_mode,
         )
+        if not evaluate_sentinel1 or res.get("status") != "ok":
+            return res
+
+        dem_obj = dem_utm or Dem.open(prep.path)
+        mascara = field_mask(geom, epsg, dem_obj.transform, dem_obj.z.shape)
+        zona = res["zona"]
+        umbral_m = float(res["umbral_d005_m"])
+        _, sink_depth_m, _, _ = condition_dem(
+            dem=dem_obj,
+            mascara_lote=mascara,
+            mode=conditioning_mode,
+            terrain_zone=zona,
+        )
+        predicted_bajos = (
+            np.zeros_like(sink_depth_m, dtype=bool)
+            if conditioning_mode == "fill_all"
+            else (np.isfinite(sink_depth_m) & (sink_depth_m >= umbral_m))
+        )
+        slope_pct, _, _ = slope_aspect(dem_obj.z, dem_obj.pixel, dem_obj.pixel)
+
+        loader_stats: dict[str, int] | None = None
+        eff_loader = scene_grid_loader
+        if eff_loader is None:
+            eff_loader, loader_stats = build_process_api_scene_grid_loader(
+                bbox_wgs84=bounds_wgs84,
+                target_shape=dem_obj.z.shape,
+                target_transform=dem_obj.transform,
+                target_crs=dem_obj.crs,
+                work_dir=tmp_dir / "s1_scenes",
+            )
+
+        area_ha = float(np.count_nonzero(mascara)) * (float(dem_obj.pixel) ** 2) / 10_000.0
+        s1_eval = evaluate_sentinel1_for_events(
+            bbox_wgs84=bounds_wgs84,
+            area_ha=area_ha,
+            rain_events=rain_events or [],
+            rem_station=rem_station,
+            passes_loader=passes_loader,
+            scene_grid_loader=eff_loader,
+            slope_pct=slope_pct,
+            pixel_size_m=float(dem_obj.pixel),
+        )
+        if loader_stats is not None:
+            s1_eval["solicitudes_consumidas"] = int(loader_stats["solicitudes_ejecutadas"])
+            s1_eval["pu_consumidos"] = round(
+                int(loader_stats["solicitudes_ejecutadas"]) * float(s1_eval["consumo_cuota"]["pu_por_solicitud"]),
+                4,
+            )
+
+        eval_jrc_grid = jrc_grid if jrc_grid is not None else fetch_jrc_occurrence_grid(dem_obj)
+        comp = evaluate_jrc_with_sentinel1_comparison(
+            predicted_bajos=predicted_bajos,
+            jrc_occurrence_grid=eval_jrc_grid,
+            mascara_lote=mascara,
+            pixel_size_m=float(dem_obj.pixel),
+            jrc_min_occurrence_pct=jrc_min_occurrence_pct,
+            sentinel1_water_mask=s1_eval.get("combined_water_mask"),
+            sentinel1_event_masks=s1_eval.get("event_water_masks"),
+            n_eventos_con_pasada_48h=int(s1_eval.get("n_eventos_con_pasada_post_48h", 0)),
+            stac_consultas=s1_eval.get("stac_consultas"),
+            rem_estacion=rem_station,
+            rem_atribucion=s1_eval.get("rem_atribucion"),
+        )
+
+        n_post = int(s1_eval.get("n_eventos_con_pasada_post_48h", 0))
+        if n_post == 0:
+            s1_estado = f"{SIN_DATO_SENTINEL1} (0 eventos con pasada +48 h)"
+        elif comp.get("status") != "ok":
+            s1_estado = str(s1_eval.get("nota") or SIN_DATO_SENTINEL1)
+        else:
+            s1_estado = f"ok ({n_post}/{s1_eval['n_eventos_consultados']} eventos +48 h)"
+
+        res["sentinel1_estado"] = s1_estado
+        res["sentinel1_detalle"] = {
+            **comp,
+            "n_eventos_consultados": int(s1_eval.get("n_eventos_consultados", 0)),
+            "n_eventos_con_pasada_post_48h": n_post,
+            "solicitudes_consumidas": int(s1_eval.get("solicitudes_consumidas", 0)),
+            "pu_consumidos": float(s1_eval.get("pu_consumidos", 0.0)),
+            "consumo_cuota": s1_eval.get("consumo_cuota"),
+            "eventos": s1_eval.get("eventos") or [],
+            "centroide": {"lon": lon_c, "lat": lat_c},
+        }
+        return res
 
     if work_dir is not None:
         work_dir.mkdir(parents=True, exist_ok=True)
@@ -248,30 +344,111 @@ def format_jrc_markdown_table(
 ) -> str:
     """Formatea una tabla Markdown con aciertos, falsas alarmas y omisiones contra JRC."""
     include_s1 = sentinel1_note is not None or any("sentinel1_estado" in r for r in results)
+    has_despues = any(
+        isinstance(r.get("sentinel1_detalle"), dict) and r["sentinel1_detalle"].get("despues") is not None
+        for r in results
+    )
     s1_header = " Sentinel-1 |" if include_s1 else ""
     s1_align = " :--- |" if include_s1 else ""
     col_sfx = " antes" if include_s1 else ""
+    desp_header = (
+        " Falsas alarmas después (ha) | IoU después | Precisión después | Recall después |"
+        if has_despues
+        else ""
+    )
+    desp_align = " :---: | :---: | :---: | :---: |" if has_despues else ""
     lines = [
-        f"| Lote | Zona | Umbral D-012 (m) | Modo | Estado |{s1_header} Celdas | Aciertos{col_sfx} (ha) | Falsas alarmas{col_sfx} (ha) | Omisiones{col_sfx} (ha) | IoU | Precisión | Recall |",
-        f"| :--- | :--- | :---: | :--- | :--- |{s1_align} :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        f"| Lote | Zona | Umbral D-012 (m) | Modo | Estado |{s1_header} Celdas | Aciertos{col_sfx} (ha) | Falsas alarmas{col_sfx} (ha) | Omisiones{col_sfx} (ha) | IoU | Precisión | Recall |{desp_header}",
+        f"| :--- | :--- | :---: | :--- | :--- |{s1_align} :---: | :---: | :---: | :---: | :---: | :---: | :---: |{desp_align}",
     ]
     for r in results:
         s1_cell = f" {r.get('sentinel1_estado') or sentinel1_note or 'sin dato Sentinel-1'} |" if include_s1 else ""
         if r.get("status") != "ok":
+            desp_empty = " — | — | — | — |" if has_despues else ""
             lines.append(
-                f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | {r['status']} |{s1_cell} 0 | — | — | — | — | — | — |"
+                f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | {r['status']} |{s1_cell} 0 | — | — | — | — | — | — |{desp_empty}"
             )
             continue
         prec = f"{r['precision']:.3f}" if r.get("precision") is not None else "—"
         rec = f"{r['recall']:.3f}" if r.get("recall") is not None else "—"
+        desp_cells = ""
+        if has_despues:
+            det = (r.get("sentinel1_detalle") or {}).get("despues")
+            if isinstance(det, dict):
+                d_prec = f"{det['precision']:.3f}" if det.get("precision") is not None else "—"
+                d_rec = f"{det['recall']:.3f}" if det.get("recall") is not None else "—"
+                desp_cells = (
+                    f" {det['falsas_alarmas']} ({det['falsas_alarmas_ha']:.2f} ha) |"
+                    f" {det['iou']:.4f} | {d_prec} | {d_rec} |"
+                )
+            else:
+                desp_cells = " — | — | — | — |"
         lines.append(
             f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | ok |{s1_cell} "
             f"{r['celdas_evaluadas']} | {r['aciertos']} ({r['aciertos_ha']:.2f} ha) | "
             f"{r['falsas_alarmas']} ({r['falsas_alarmas_ha']:.2f} ha) | "
-            f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |"
+            f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |{desp_cells}"
         )
     lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
     return "\n".join(lines)
+
+
+def format_sentinel1_validation_details(results: list[dict[str, Any]]) -> str:
+    """Formatea el detalle por ventana de Sentinel-1 + REM + validación cruzada + STAC JSON (#41)."""
+    import json
+
+    blocks: list[str] = []
+    for r in results:
+        det = r.get("sentinel1_detalle")
+        if not isinstance(det, dict):
+            continue
+        est = det.get("rem_estacion") or {}
+        st_txt = (
+            f"Estación REM #{est.get('id', '—')} — {est.get('nombre', 'sin dato')}"
+            + (f" ({est['distancia_km']:.1f} km)" if isinstance(est.get("distancia_km"), (int, float)) else "")
+        )
+        cuota = det.get("consumo_cuota") or {}
+        sol_cons = det.get("solicitudes_consumidas", 0)
+        pu_cons = det.get("pu_consumidos", 0.0)
+        lim_sol = cuota.get("cuota_mensual_solicitudes", "—")
+        lim_pu = cuota.get("cuota_mensual_pu", "—")
+        antes = det.get("antes") or {}
+        despues = det.get("despues")
+        cv = det.get("validacion_cruzada_efimera") or {}
+
+        lines = [
+            f"### {r['lote']} (`{r['sentinel1_estado']}`)",
+            f"- **Lluvias REM (2019–2026):** {st_txt} · Atribución: {det.get('rem_atribucion') or 'Red de Estaciones Meteorológicas de San Luis (REM)'}",
+            f"- **Eventos REM consultados:** {det.get('n_eventos_consultados', 0)} · **Con pasada válida (+48 h):** {det.get('n_eventos_con_pasada_post_48h', 0)}",
+            f"- **Consumo CDSE:** {sol_cons} solicitudes (tope configurable: {lim_sol}/mes) · {pu_cons:.4f} PU (tope configurable: {lim_pu} PU/mes)",
+            f"- **Métricas antes (verdad = solo JRC):** falsas alarmas {antes.get('falsas_alarmas_ha', '—')} ha · IoU {antes.get('iou', '—')} · precisión {antes.get('precision', '—')} · recall {antes.get('recall', '—')}",
+        ]
+        if isinstance(despues, dict):
+            lines.append(
+                f"- **Métricas después (verdad = solo JRC):** falsas alarmas {despues.get('falsas_alarmas_ha', '—')} ha · IoU {despues.get('iou', '—')} · precisión {despues.get('precision', '—')} · recall {despues.get('recall', '—')}"
+            )
+        else:
+            lines.append("- **Métricas después (verdad = solo JRC):** sin dato Sentinel-1")
+
+        if cv.get("status") == "ok":
+            lines.append(
+                f"- **Validación cruzada efímera (S1 eventos A → S1 eventos B):** "
+                f"N_A={cv['n_eventos_A']}, N_B={cv['n_eventos_B']} · aciertos {cv['aciertos_ha']} ha · "
+                f"falsas alarmas {cv['falsas_alarmas_ha']} ha · omisiones {cv['omisiones_ha']} ha · "
+                f"IoU {cv['iou']} · precisión {cv['precision']} · recall {cv['recall']}"
+            )
+        else:
+            lines.append(
+                f"- **Validación cruzada efímera:** {cv.get('status', 'sin_dato')} "
+                f"(N_A={cv.get('n_eventos_A', 0)}, N_B={cv.get('n_eventos_B', 0)})"
+            )
+
+        stac_list = det.get("stac_consultas") or []
+        if stac_list:
+            lines.append("<details><summary>Consultas STAC CDSE (" + str(len(stac_list)) + ")</summary>\n\n```json\n" + json.dumps(stac_list, ensure_ascii=False, indent=2) + "\n```\n</details>")
+        blocks.append("\n".join(lines))
+
+    return "\n\n".join(blocks)
 
 
 def _compute_binary_confusion_metrics(
