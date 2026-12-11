@@ -21,11 +21,10 @@ from geoprocessing.hydrology.jrc_validation import (  # noqa: E402
 )
 from geoprocessing.hydrology.sentinel1 import SIN_DATO_SENTINEL1  # noqa: E402
 from geoprocessing.rainfall.rem_sanluis import (  # noqa: E402
-    extract_annual_maxima_from_records,
-    fetch_and_cache_rem_full_daily_series,
     find_nearest_rem_station,
-    load_rem_annual_maxima_station,
+    parse_rem_csv,
 )
+from geoprocessing.supuestos import SUPUESTO_S1_LLUVIA_MIN_MM  # noqa: E402
 
 
 def _centroid_from_geojson(gj_path: Path) -> tuple[float, float] | None:
@@ -51,40 +50,57 @@ def _centroid_from_geojson(gj_path: Path) -> tuple[float, float] | None:
     return ((min(lons) + max(lons)) / 2.0, (min(lats) + max(lats)) / 2.0)
 
 
-def _load_rem_extremes_2019_2026(lon: float, lat: float) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def _load_rem_events_2019_2026(
+    lon: float,
+    lat: float,
+    *,
+    rem_dir: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], str | None]:
+    """Carga todos los días con lluvia >= SUPUESTO_S1_LLUVIA_MIN_MM (2019–2026) desde data/rem_sanluis/ sin red."""
     station = find_nearest_rem_station(lon, lat)
     st_id = station["id"]
-    rows = load_rem_annual_maxima_station(st_id)
-    if not rows:
-        try:
-            records = fetch_and_cache_rem_full_daily_series(st_id)
-            if records:
-                rows = extract_annual_maxima_from_records(records)
-        except Exception:
-            rows = None
+    base_dir = rem_dir or (REPO_ROOT / "data" / "rem_sanluis")
+    candidates = sorted(base_dir.glob(f"rem_{st_id}_diaria_*.csv")) if base_dir.exists() else []
+    if not candidates:
+        return station, [], f"sin serie REM #{st_id} en el repo"
 
+    try:
+        records = parse_rem_csv(candidates[0].read_bytes())
+    except (OSError, ValueError) as exc:
+        return station, [], f"error leyendo serie REM #{st_id} ({type(exc).__name__})"
+
+    if not records:
+        return station, [], f"serie REM #{st_id} vacía en el repo"
+
+    min_mm = float(SUPUESTO_S1_LLUVIA_MIN_MM.valor)
     events: list[dict[str, Any]] = []
-    for r in rows or []:
-        anio = int(r.get("anio") or 0)
-        if 2019 <= anio <= 2026 and r.get("fecha"):
-            pp = r.get("precipitacion_mm")
-            if pp is None:
-                pp = r.get("precipitacion_maxima_diaria_mm")
+    for r in records:
+        d = str(r.get("date") or "")
+        if len(d) < 4:
+            continue
+        anio = int(d[:4])
+        pp = r.get("precipitation_mm")
+        if 2019 <= anio <= 2026 and pp is not None and float(pp) >= min_mm:
             events.append({
                 "anio": anio,
-                "fecha": str(r["fecha"]),
-                "precipitacion_mm": float(pp) if pp is not None else None,
+                "fecha": d,
+                "precipitacion_mm": float(pp),
             })
-    return station, events
+
+    if not events:
+        return station, [], f"0 días con lluvia >= {min_mm:.0f} mm en serie REM #{st_id} (2019–2026)"
+    return station, events, None
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Matriz de aciertos de bajos contra JRC Global Surface Water (#41).")
     parser.add_argument("--copernicus-tif", type=str, default=None, help="GeoTIFF local opcional de Copernicus GLO-30.")
     parser.add_argument("--jrc-tif", type=str, default=None, help="GeoTIFF local opcional de JRC Global Surface Water.")
+    parser.add_argument("--output-dir", type=str, default=None, help="Directorio donde guardar PNGs de desglose Sentinel-1.")
     args = parser.parse_args()
 
     has_cdse_creds = bool(os.environ.get("CDSE_CLIENT_ID", "").strip() and os.environ.get("CDSE_CLIENT_SECRET", "").strip())
+    out_dir = Path(args.output_dir) if args.output_dir else None
 
     lotes_dir = REPO_ROOT / "tests" / "fixtures" / "lotes"
     pares = [
@@ -104,9 +120,11 @@ def main() -> None:
         centroid = _centroid_from_geojson(ventana_llanura)
         rem_station: dict[str, Any] | None = None
         rain_events: list[dict[str, Any]] = []
+        rem_error: str | None = None
         if has_cdse_creds and centroid is not None:
-            rem_station, rain_events = _load_rem_extremes_2019_2026(centroid[0], centroid[1])
+            rem_station, rain_events, rem_error = _load_rem_events_2019_2026(centroid[0], centroid[1])
 
+        png_path = (out_dir / f"{ventana_llanura.stem}_s1_desglose.png") if out_dir else None
         r = evaluate_jrc_on_window(
             ventana_llanura,
             conditioning_mode="preserve",
@@ -115,6 +133,8 @@ def main() -> None:
             evaluate_sentinel1=has_cdse_creds,
             rain_events=rain_events,
             rem_station=rem_station,
+            rem_error=rem_error,
+            output_png_path=png_path,
         )
         if "sentinel1_estado" not in r:
             r["sentinel1_estado"] = SIN_DATO_SENTINEL1

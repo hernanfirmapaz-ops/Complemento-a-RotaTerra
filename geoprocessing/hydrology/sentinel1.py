@@ -714,6 +714,7 @@ def evaluate_sentinel1_for_events(
     stac_queries: list[dict[str, Any]] = []
     event_water_masks: list[np.ndarray] = []
     combined_water_mask: np.ndarray | None = None
+    combined_valid_mask: np.ndarray | None = None
     n_con_pasada_48h = 0
     n_con_pasada_post_48h = 0
     n_escenas_cargadas = 0
@@ -815,8 +816,10 @@ def evaluate_sentinel1_for_events(
         )
         detected = bool(det["water_detected"])
         ev_mask = np.asarray(det["water_mask"], dtype=bool)
+        ev_valid = np.asarray(valid_post, dtype=bool) if valid_post is not None else np.ones_like(ev_mask, dtype=bool)
         event_water_masks.append(ev_mask)
         combined_water_mask = ev_mask.copy() if combined_water_mask is None else (combined_water_mask | ev_mask)
+        combined_valid_mask = ev_valid.copy() if combined_valid_mask is None else (combined_valid_mask | ev_valid)
         any_water_detected = detected if any_water_detected is None else (any_water_detected or detected)
         eventos_eval.append({
             "fecha_lluvia": ev.get("fecha"),
@@ -858,4 +861,5 @@ def evaluate_sentinel1_for_events(
         "eventos": eventos_eval,
         "event_water_masks": event_water_masks,
         "combined_water_mask": combined_water_mask,
+        "combined_valid_mask": combined_valid_mask,
     }

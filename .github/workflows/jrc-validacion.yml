@@ -39,7 +39,15 @@ jobs:
           CDSE_CLIENT_SECRET: ${{ secrets.CDSE_CLIENT_SECRET }}
         run: |
           set -o pipefail
-          python scripts/validar_bajos_jrc.py | tee resultado_jrc.md
+          python scripts/validar_bajos_jrc.py --output-dir dist-jrc | tee resultado_jrc.md
+
+      - name: Subir PNGs de desglose Sentinel-1
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: jrc-s1-desglose-png
+          path: dist-jrc/*.png
+          if-no-files-found: ignore
 
       - name: Publicar resumen en el job
         if: always()

@@ -1504,5 +1504,23 @@ SUPUESTO_CDSE_CUPO_MENSUAL_PU = Supuesto(
     editable=True,
 )
 
+SUPUESTO_S1_LLUVIA_MIN_MM = Supuesto(
+    clave="s1_lluvia_min_mm",
+    valor=30.0,
+    unidad="mm",
+    motivo="Umbral mínimo de precipitación diaria REM para evaluar anegamiento post-lluvia con Sentinel-1 en el período 2019–2026 (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_REM_DISTANCIA_MAX_KM = Supuesto(
+    clave="rem_distancia_max_km",
+    valor=30.0,
+    unidad="km",
+    motivo="Distancia máxima de referencia entre el lote/ventana y la estación REM más cercana antes de emitir advertencia de lejanía (D-006 / Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 
 

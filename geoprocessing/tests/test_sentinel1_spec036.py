@@ -445,4 +445,82 @@ def test_cupo_cdse_configurable_y_evaluacion_ventana_jrc_s1_offline(monkeypatch,
     detalle_txt = format_sentinel1_validation_details([res_2])
     assert "Estación REM #42" in detalle_txt
     assert "Validación cruzada efímera" in detalle_txt
+    assert "mide consistencia entre eventos, no exactitud" in detalle_txt
     assert "Consultas STAC CDSE" in detalle_txt
+
+
+def test_rem_series_locales_30mm_desglose_tres_categorias_y_png(tmp_path: Path):
+    from scripts.validar_bajos_jrc import _load_rem_events_2019_2026
+
+    # Estaciones #13 (Justo Daract) y #5 (Batavia) existen localmente en data/rem_sanluis sin red
+    st13, ev13, err13 = _load_rem_events_2019_2026(-65.18, -33.86)
+    assert err13 is None
+    assert int(st13["id"]) == 13
+    assert len(ev13) >= 20
+    assert all(e["precipitacion_mm"] >= 30.0 and 2019 <= e["anio"] <= 2026 for e in ev13)
+
+    st5, ev5, err5 = _load_rem_events_2019_2026(-65.68, -34.78)
+    assert err5 is None
+    assert int(st5["id"]) == 5
+    assert len(ev5) >= 15
+
+    # Sin archivo en el repo -> motivo explícito, nunca silencio
+    _, ev_miss, err_miss = _load_rem_events_2019_2026(-65.18, -33.86, rem_dir=tmp_path)
+    assert ev_miss == []
+    assert err_miss == "sin serie REM #13 en el repo"
+
+    # Desglose en 3 categorías + PNG + advertencia por distancia > 30 km
+    mask = np.ones((10, 10), dtype=bool)
+    pred = np.zeros((10, 10), dtype=bool)
+    pred[1:3, 1:3] = True  # laguna JRC (4 px)
+    pred[4:6, 4:6] = True  # FP 1: S1 valid + no water -> descartada con evidencia (4 px)
+    pred[7:9, 1:3] = True  # FP 2: S1 no valid -> sigue sin evidencia (4 px, NO mejora)
+    pred[7:9, 7:9] = True  # FP 3: S1 valid + water -> sigue con agua S1 (4 px)
+
+    jrc = np.zeros((10, 10), dtype=float)
+    jrc[1:3, 1:3] = 30.0
+
+    s1_valid = np.ones((10, 10), dtype=bool)
+    s1_valid[7:9, 1:3] = False  # sin pasada válida en FP 2
+
+    s1_water = np.zeros((10, 10), dtype=bool)
+    s1_water[1:3, 1:3] = True
+    s1_water[7:9, 7:9] = True
+
+    png_out = tmp_path / "desglose.png"
+    comp = evaluate_jrc_with_sentinel1_comparison(
+        predicted_bajos=pred,
+        jrc_occurrence_grid=jrc,
+        mascara_lote=mask,
+        pixel_size_m=30.0,
+        sentinel1_water_mask=s1_water,
+        sentinel1_valid_mask=s1_valid,
+        n_eventos_con_pasada_48h=2,
+        rem_estacion={"id": 13, "name": "Justo Daract", "distance_km": 42.5},
+        output_png_path=png_out,
+    )
+    desg = comp["desglose_falsas_alarmas"]
+    assert desg["celdas_descartadas_con_evidencia"] == 4
+    assert desg["celdas_siguen_sin_evidencia"] == 4
+    assert desg["celdas_siguen_con_agua_s1"] == 4
+    # Las celdas sin evidencia NO se descartan: quedan FP 2 + FP 3 = 8 celdas
+    assert comp["despues"]["falsas_alarmas"] == 8
+    assert png_out.exists()
+    assert png_out.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+    detalle = format_sentinel1_validation_details([
+        {
+            "lote": "ventana_prueba",
+            "sentinel1_estado": "ok (2/2 eventos +48 h)",
+            "sentinel1_detalle": {
+                **comp,
+                "n_eventos_consultados": 2,
+                "n_eventos_con_pasada_post_48h": 2,
+                "solicitudes_consumidas": 8,
+                "pu_consumidos": 0.04,
+                "consumo_cuota": {"cuota_mensual_solicitudes": 30000, "cuota_mensual_pu": 30000.0},
+            },
+        }
+    ])
+    assert "Advertencia: supera tope calibrable de 30 km" in detalle
+    assert "no cuentan como mejora" in detalle
