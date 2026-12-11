@@ -79,3 +79,16 @@ Este archivo reúne los textos de atribución y términos de licencia exigidos p
 - **Fuente donde se leyó:**
   - `docs/registro-decisiones.md` (D-006)
   - Portal REM: http://clima.sanluis.gob.ar/
+
+---
+
+## 7. Esri World Imagery (textura satelital base del visor 2D/3D)
+
+- **Proveedor:** Esri, Vantor, Earthstar Geographics y la comunidad de usuarios GIS (endpoint público de teselas sin clave API; cuando no hay conexión se utiliza únicamente el respaldo procedural local generado a partir del relieve, pendiente y NDVI).
+- **Licencia:** Términos de uso de ArcGIS Online / Esri Master Agreement (*a verificar* texto literal completo de licencia).
+- **Texto textual de atribución** (campo `copyrightText` del servicio REST oficial leído el 09/12/2026):
+  > "Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community"
+- **Fuente donde se leyó:**
+  - Servicio REST oficial: https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer?f=pjson
+  - Endpoint de teselas usado: `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}`
+
