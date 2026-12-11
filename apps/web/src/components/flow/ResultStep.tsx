@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import type {
   AgronomicToolkitOut,
   HydrologyOut,
+  MonteCarloOut,
   RunoffRunOut,
   ScenarioComparisonOut,
   TerrainOut,
@@ -31,6 +32,9 @@ interface ResultStepProps {
   onCompareRuns?: (runAId: string, runBId: string) => Promise<ScenarioComparisonOut | null>
   onActivateRun?: (runId: string) => void
   onSimulatePresets?: () => Promise<void>
+  monteCarlo?: MonteCarloOut | null
+  onRunMonteCarlo?: () => void
+  mcLoading?: boolean
   busy: boolean
   className?: string
 }
@@ -50,9 +54,13 @@ export function ResultStep({
   onCompareRuns,
   onActivateRun,
   onSimulatePresets,
+  monteCarlo = null,
+  onRunMonteCarlo,
+  mcLoading = false,
   busy,
   className = '',
 }: ResultStepProps) {
+  const [showMcProbMap, setShowMcProbMap] = useState(false)
   const [showConfidenceDetails, setShowConfidenceDetails] = useState(false)
   const [showCompare, setShowCompare] = useState(false)
   const [compareA, setCompareA] = useState<string>('')
@@ -381,6 +389,116 @@ export function ResultStep({
               {probAneg.nota && (
                 <div style={{ color: '#475569', marginTop: '2px' }}>{probAneg.nota}</div>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Incertidumbre Monte Carlo (P10–P90, mapa de probabilidad opcional y explicación, #101) */}
+      {(monteCarlo || onRunMonteCarlo) && (
+        <div
+          className="monte-carlo-card"
+          style={{
+            margin: '10px 0 14px 0',
+            padding: '10px 12px',
+            borderRadius: '8px',
+            border: '1px solid var(--border, #e2e8f0)',
+            background: 'var(--surface-subtle, #f8fafc)',
+            fontSize: '12.5px',
+            lineHeight: 1.45,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <strong>Incertidumbre del relieve y CN (Monte Carlo)</strong>
+            {onRunMonteCarlo && (
+              <Button
+                variant="secondary"
+                onClick={onRunMonteCarlo}
+                disabled={mcLoading || monteCarlo?.status === 'running'}
+              >
+                {mcLoading || monteCarlo?.status === 'running'
+                  ? 'Calculando en segundo plano…'
+                  : monteCarlo?.status === 'ok'
+                    ? 'Recalcular P10–P90'
+                    : 'Calcular rango P10–P90'}
+              </Button>
+            )}
+          </div>
+
+          {monteCarlo?.status === 'ok' && (
+            <div style={{ marginTop: '8px' }}>
+              {monteCarlo.depresion_terreno_ha && (
+                <div>
+                  <strong>Área de bajos:</strong>{' '}
+                  {monteCarlo.depresion_terreno_ha.p50.toFixed(2).replace('.', ',')} ha{' '}
+                  <span className="mc-band-range">
+                    (P10–P90: {monteCarlo.depresion_terreno_ha.p10.toFixed(2).replace('.', ',')}–
+                    {monteCarlo.depresion_terreno_ha.p90.toFixed(2).replace('.', ',')} ha)
+                  </span>
+                </div>
+              )}
+              {monteCarlo.depresion_terreno_m3 && (
+                <div>
+                  <strong>Volumen retenido:</strong>{' '}
+                  {Math.round(monteCarlo.depresion_terreno_m3.p50).toLocaleString('es-AR')} m³{' '}
+                  <span className="mc-band-range">
+                    (P10–P90: {Math.round(monteCarlo.depresion_terreno_m3.p10).toLocaleString('es-AR')}–
+                    {Math.round(monteCarlo.depresion_terreno_m3.p90).toLocaleString('es-AR')} m³)
+                  </span>
+                </div>
+              )}
+              {monteCarlo.escorrentia_q_mm && (
+                <div>
+                  <strong>Escorrentía (CN D-008):</strong>{' '}
+                  {monteCarlo.escorrentia_q_mm.p50.toFixed(1).replace('.', ',')} mm{' '}
+                  <span className="mc-band-range">
+                    (P10–P90: {monteCarlo.escorrentia_q_mm.p10.toFixed(1).replace('.', ',')}–
+                    {monteCarlo.escorrentia_q_mm.p90.toFixed(1).replace('.', ',')} mm)
+                  </span>
+                </div>
+              )}
+
+              {Array.isArray(monteCarlo.probabilidad_retencion_pct) &&
+                monteCarlo.probabilidad_retencion_pct.length > 0 && (
+                  <div style={{ marginTop: '6px' }}>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={showMcProbMap}
+                        onChange={() => setShowMcProbMap((v) => !v)}
+                      />
+                      <span>Mapa de probabilidad opcional (0–100 %)</span>
+                    </label>
+                    {showMcProbMap && (
+                      <div
+                        className="mc-prob-map-summary"
+                        style={{
+                          marginTop: '6px',
+                          padding: '6px 8px',
+                          borderRadius: '6px',
+                          background: 'rgba(15, 23, 42, 0.05)',
+                          fontSize: '12px',
+                        }}
+                      >
+                        Grilla {monteCarlo.rows}×{monteCarlo.cols} · celdas con probabilidad ≥ 50 %:{' '}
+                        {monteCarlo.probabilidad_retencion_pct.filter((v) => v !== null && v >= 50).length} ·
+                        máxima observada:{' '}
+                        {Math.max(
+                          0,
+                          ...monteCarlo.probabilidad_retencion_pct.filter(
+                            (v): v is number => v !== null,
+                          ),
+                        ).toFixed(0)}{' '}
+                        %
+                      </div>
+                    )}
+                  </div>
+                )}
+
+              <p className="mc-explanation-text" style={{ margin: '6px 0 0 0', color: '#475569', fontSize: '12px' }}>
+                {monteCarlo.explicacion ??
+                  'Las bandas P10–P90 resumen la propagación de la incertidumbre vertical del relieve (D-012) y del rango CN AMC I–III (D-008): el 80 % de los escenarios plausibles caen en ese rango.'}
+              </p>
             </div>
           )}
         </div>

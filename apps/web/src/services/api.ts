@@ -13,6 +13,7 @@ import type {
   HydrologyOut,
   HydrologyRunIn,
   MeshOut,
+  MonteCarloOut,
   PointOut,
   ProfileOut,
   RainfallEventManualIn,
@@ -198,6 +199,34 @@ export async function fetchRainfallLadder(
   const qs = q.toString() ? `?${q.toString()}` : ''
   const res = await fetch(`${BASE}/fields/${fieldId}/hydrology/rainfall-ladder${qs}`)
   return check<RainfallLadderOut>(res)
+}
+
+export async function fetchMonteCarlo(fieldId: string): Promise<MonteCarloOut> {
+  const res = await fetch(`${BASE}/fields/${fieldId}/hydrology/monte-carlo`)
+  return check<MonteCarloOut>(res)
+}
+
+export async function runMonteCarlo(
+  fieldId: string,
+  params?: {
+    nRealizations?: number
+    seed?: number
+    precipitationMm?: number
+    cnIiBase?: number
+  },
+): Promise<MonteCarloOut> {
+  const q = new URLSearchParams()
+  if (params?.nRealizations) q.append('n_realizations', String(params.nRealizations))
+  if (params?.seed !== undefined) q.append('seed', String(params.seed))
+  if (params?.precipitationMm !== undefined) {
+    q.append('precipitation_mm', String(params.precipitationMm))
+  }
+  if (params?.cnIiBase !== undefined) q.append('cn_ii_base', String(params.cnIiBase))
+  const qs = q.toString() ? `?${q.toString()}` : ''
+  const res = await fetch(`${BASE}/fields/${fieldId}/hydrology/monte-carlo${qs}`, {
+    method: 'POST',
+  })
+  return check<MonteCarloOut>(res)
 }
 
 export async function listRainfallEvents(
