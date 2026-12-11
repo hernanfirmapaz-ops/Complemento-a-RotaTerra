@@ -125,6 +125,7 @@ def main() -> None:
             rem_station, rain_events, rem_error = _load_rem_events_2019_2026(centroid[0], centroid[1])
 
         png_path = (out_dir / f"{ventana_llanura.stem}_s1_desglose.png") if out_dir else None
+        hist_png_path = (out_dir / f"{ventana_llanura.stem}_s1_hist_vv.png") if out_dir else None
         r = evaluate_jrc_on_window(
             ventana_llanura,
             conditioning_mode="preserve",
@@ -135,6 +136,7 @@ def main() -> None:
             rem_station=rem_station,
             rem_error=rem_error,
             output_png_path=png_path,
+            output_hist_png_path=hist_png_path,
         )
         if "sentinel1_estado" not in r:
             r["sentinel1_estado"] = SIN_DATO_SENTINEL1

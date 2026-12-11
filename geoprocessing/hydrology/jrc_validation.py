@@ -14,8 +14,10 @@ from geoprocessing.dem.terrain import Dem
 from geoprocessing.hydrology.conditioning import condition_dem
 from geoprocessing.hydrology.flowpath import fetch_jrc_occurrence_grid
 from geoprocessing.supuestos import (
+    SUPUESTO_JRC_ALTA_OCURRENCIA_PCT,
     SUPUESTO_JRC_MIN_OCURRENCIA_PCT,
     SUPUESTO_REM_DISTANCIA_MAX_KM,
+    SUPUESTO_S1_VV_AGUA_PERMANENTE_DB,
     get_depression_threshold_for_zone,
 )
 
@@ -180,6 +182,7 @@ def evaluate_jrc_on_window(
     scene_grid_loader: Any = None,
     rem_error: str | None = None,
     output_png_path: Path | None = None,
+    output_hist_png_path: Path | None = None,
 ) -> dict[str, Any]:
     """Evalúa una ventana de validación contra JRC (descargando Copernicus/JRC o usando GeoTIFFs locales) y opcionalmente Sentinel-1."""
     import tempfile
@@ -327,12 +330,17 @@ def evaluate_jrc_on_window(
             jrc_min_occurrence_pct=jrc_min_occurrence_pct,
             sentinel1_water_mask=s1_eval.get("combined_water_mask"),
             sentinel1_valid_mask=s1_eval.get("combined_valid_mask"),
+            sentinel1_efimera_mask=s1_eval.get("combined_efimera_mask"),
+            sentinel1_permanente_mask=s1_eval.get("combined_permanente_mask"),
+            sentinel1_seco_oscuro_mask=s1_eval.get("combined_seco_oscuro_mask"),
+            vv_dry_median_db=s1_eval.get("vv_dry_median_db"),
             sentinel1_event_masks=s1_eval.get("event_water_masks"),
             n_eventos_con_pasada_48h=int(s1_eval.get("n_eventos_con_pasada_post_48h", 0)),
             stac_consultas=s1_eval.get("stac_consultas"),
             rem_estacion=rem_station,
             rem_atribucion=s1_eval.get("rem_atribucion"),
             output_png_path=output_png_path,
+            output_hist_png_path=output_hist_png_path,
         )
 
         n_post = int(s1_eval.get("n_eventos_con_pasada_post_48h", 0))
@@ -472,8 +480,37 @@ def format_sentinel1_validation_details(results: list[dict[str, Any]]) -> str:
                 f"{desglose['ha_siguen_sin_evidencia']:.2f} ha siguen como bajo sin evidencia S1 (no cuentan como mejora) · "
                 f"{desglose['ha_siguen_con_agua_s1']:.2f} ha siguen como bajo con agua vista por S1"
             )
+        clases_s1 = det.get("desglose_clases_s1")
+        if isinstance(clases_s1, dict):
+            lines.append(
+                "- **Desglose por clase Sentinel-1:** "
+                f"agua_permanente {clases_s1['ha_agua_permanente']:.2f} ha · "
+                f"agua_efimera {clases_s1['ha_agua_efimera']:.2f} ha · "
+                f"seco_oscuro (no agua) {clases_s1['ha_seco_oscuro']:.2f} ha"
+            )
+        rec_occ = det.get("recall_por_ocurrencia_jrc")
+        if isinstance(rec_occ, dict):
+            alta = rec_occ.get("alta_ocurrencia") or {}
+            baja = rec_occ.get("baja_ocurrencia") or {}
+            lines.append(
+                f"- **Recall por ocurrencia JRC (corte {rec_occ.get('corte_alta_pct', 50):.0f} %):** "
+                f"alta (lagunas, {alta.get('celdas', 0)} px) antes={alta.get('recall_antes', '—')} → después={alta.get('recall_despues', '—')} · "
+                f"baja ({baja.get('celdas', 0)} px) antes={baja.get('recall_antes', '—')} → después={baja.get('recall_despues', '—')}"
+            )
+        hist_vv = det.get("histograma_vv_seco")
+        if isinstance(hist_vv, dict) and (hist_vv.get("lagunas_jrc") or hist_vv.get("falsas_alarmas")):
+            lag = hist_vv.get("lagunas_jrc") or {}
+            fal = hist_vv.get("falsas_alarmas") or {}
+            umbral_h = hist_vv.get("umbral_agua_permanente_db", -18.0)
+            lines.append(
+                f"- **Histograma σ⁰_VV mediana seca (umbral {umbral_h:.1f} dB):** "
+                f"lagunas JRC (n={lag.get('n', 0)}): med={lag.get('mediana_db', '—')} dB (P10–P90: {lag.get('p10_db', '—')}..{lag.get('p90_db', '—')}, ≤{umbral_h:.0f} dB: {lag.get('pct_menor_igual_umbral', '—')} %) · "
+                f"falsas alarmas (n={fal.get('n', 0)}): med={fal.get('mediana_db', '—')} dB (P10–P90: {fal.get('p10_db', '—')}..{fal.get('p90_db', '—')}, ≤{umbral_h:.0f} dB: {fal.get('pct_menor_igual_umbral', '—')} %)"
+            )
         if det.get("png_desglose"):
             lines.append(f"- **PNG desglose:** `{Path(str(det['png_desglose'])).name}` (artefacto de la corrida)")
+        if det.get("png_histograma_vv"):
+            lines.append(f"- **PNG histograma σ⁰_VV:** `{Path(str(det['png_histograma_vv'])).name}` (artefacto de la corrida)")
 
         if cv.get("status") == "ok":
             lines.append(
@@ -528,34 +565,9 @@ def _compute_binary_confusion_metrics(
     }
 
 
-def write_sentinel1_breakdown_png(
-    out_path: Path,
-    *,
-    valid_mask: np.ndarray,
-    jrc_truth: np.ndarray,
-    fp_descartadas_evidencia: np.ndarray,
-    fp_sin_evidencia: np.ndarray,
-    fp_con_agua_s1: np.ndarray,
-    max_dim: int = 320,
-) -> Path:
-    """Genera un PNG compacto RGB con el desglose de falsas alarmas post Sentinel-1 (sin dependencias extra)."""
+def _write_rgb_png(out_path: Path, rgb: np.ndarray) -> Path:
     import struct
     import zlib
-
-    h, w = valid_mask.shape
-    rgb = np.full((h, w, 3), (30, 41, 59), dtype=np.uint8)
-    rgb[valid_mask] = (226, 232, 240)
-    rgb[jrc_truth] = (37, 99, 235)
-    rgb[fp_descartadas_evidencia] = (22, 163, 74)
-    rgb[fp_sin_evidencia] = (217, 119, 6)
-    rgb[fp_con_agua_s1] = (220, 38, 38)
-
-    scale = max(1, min(max_dim // max(1, h), max_dim // max(1, w)))
-    if scale > 1:
-        rgb = np.repeat(np.repeat(rgb, scale, axis=0), scale, axis=1)
-    elif max(h, w) > max_dim:
-        step = max(1, int(np.ceil(max(h, w) / float(max_dim))))
-        rgb = rgb[::step, ::step]
 
     ph, pw, _ = rgb.shape
     raw_rows = b"".join(b"\x00" + rgb[r].tobytes() for r in range(ph))
@@ -575,6 +587,89 @@ def write_sentinel1_breakdown_png(
     return out_path
 
 
+def write_sentinel1_breakdown_png(
+    out_path: Path,
+    *,
+    valid_mask: np.ndarray,
+    jrc_truth: np.ndarray,
+    fp_descartadas_evidencia: np.ndarray,
+    fp_sin_evidencia: np.ndarray,
+    fp_con_agua_s1: np.ndarray,
+    max_dim: int = 320,
+) -> Path:
+    """Genera un PNG compacto RGB con el desglose de falsas alarmas post Sentinel-1 (sin dependencias extra)."""
+    h, w = valid_mask.shape
+    rgb = np.full((h, w, 3), (30, 41, 59), dtype=np.uint8)
+    rgb[valid_mask] = (226, 232, 240)
+    rgb[jrc_truth] = (37, 99, 235)
+    rgb[fp_descartadas_evidencia] = (22, 163, 74)
+    rgb[fp_sin_evidencia] = (217, 119, 6)
+    rgb[fp_con_agua_s1] = (220, 38, 38)
+
+    scale = max(1, min(max_dim // max(1, h), max_dim // max(1, w)))
+    if scale > 1:
+        rgb = np.repeat(np.repeat(rgb, scale, axis=0), scale, axis=1)
+    elif max(h, w) > max_dim:
+        step = max(1, int(np.ceil(max(h, w) / float(max_dim))))
+        rgb = rgb[::step, ::step]
+
+    return _write_rgb_png(out_path, rgb)
+
+
+def write_s1_dry_histogram_png(
+    out_path: Path,
+    *,
+    vv_lagunas: np.ndarray,
+    vv_falsas_alarmas: np.ndarray,
+    threshold_db: float = -18.0,
+) -> Path:
+    """Genera un PNG compacto (360×200) comparando el histograma de σ⁰_VV seca en lagunas JRC vs falsas alarmas."""
+    width, height = 360, 200
+    rgb = np.full((height, width, 3), (15, 23, 42), dtype=np.uint8)
+    bins = np.linspace(-30.0, 0.0, 31)  # 30 bins de 1 dB
+
+    h_lag = np.histogram(vv_lagunas, bins=bins)[0].astype(float) if vv_lagunas.size > 0 else np.zeros(30)
+    h_fal = np.histogram(vv_falsas_alarmas, bins=bins)[0].astype(float) if vv_falsas_alarmas.size > 0 else np.zeros(30)
+    if h_lag.sum() > 0:
+        h_lag /= h_lag.sum()
+    if h_fal.sum() > 0:
+        h_fal /= h_fal.sum()
+
+    max_freq = max(1e-6, float(max(h_lag.max(), h_fal.max())))
+    plot_top, plot_bot = 16, height - 20
+    plot_h = plot_bot - plot_top
+    bin_w = (width - 24) // 30
+
+    for i in range(30):
+        x0 = 12 + i * bin_w
+        y_lag = int(round((h_lag[i] / max_freq) * plot_h))
+        y_fal = int(round((h_fal[i] / max_freq) * plot_h))
+        if y_fal > 0:
+            rgb[plot_bot - y_fal : plot_bot, x0 : x0 + max(1, bin_w // 2)] = (234, 88, 12)
+        if y_lag > 0:
+            rgb[plot_bot - y_lag : plot_bot, x0 + max(1, bin_w // 2) : x0 + bin_w - 1] = (59, 130, 246)
+
+    # Línea vertical en el umbral de agua permanente (-18 dB)
+    thr_pos = int(round(12 + ((threshold_db - (-30.0)) / 30.0) * (30 * bin_w)))
+    thr_pos = max(0, min(width - 2, thr_pos))
+    rgb[plot_top:plot_bot, thr_pos : thr_pos + 2] = (250, 204, 21)
+
+    return _write_rgb_png(out_path, rgb)
+
+
+def _vv_distribution_stats(vals: np.ndarray, threshold_db: float) -> dict[str, Any] | None:
+    clean = vals[np.isfinite(vals)]
+    if clean.size == 0:
+        return None
+    return {
+        "n": int(clean.size),
+        "mediana_db": round(float(np.median(clean)), 2),
+        "p10_db": round(float(np.percentile(clean, 10)), 2),
+        "p90_db": round(float(np.percentile(clean, 90)), 2),
+        "pct_menor_igual_umbral": round(float(np.count_nonzero(clean <= threshold_db)) * 100.0 / float(clean.size), 1),
+    }
+
+
 def evaluate_jrc_with_sentinel1_comparison(
     *,
     predicted_bajos: np.ndarray,
@@ -584,6 +679,10 @@ def evaluate_jrc_with_sentinel1_comparison(
     jrc_min_occurrence_pct: float | None = None,
     sentinel1_water_mask: np.ndarray | None = None,
     sentinel1_valid_mask: np.ndarray | None = None,
+    sentinel1_efimera_mask: np.ndarray | None = None,
+    sentinel1_permanente_mask: np.ndarray | None = None,
+    sentinel1_seco_oscuro_mask: np.ndarray | None = None,
+    vv_dry_median_db: np.ndarray | None = None,
     predicted_despues: np.ndarray | None = None,
     sentinel1_event_masks: list[np.ndarray] | None = None,
     n_eventos_con_pasada_48h: int = 0,
@@ -591,6 +690,7 @@ def evaluate_jrc_with_sentinel1_comparison(
     rem_estacion: dict[str, Any] | None = None,
     rem_atribucion: str | None = None,
     output_png_path: Path | None = None,
+    output_hist_png_path: Path | None = None,
 ) -> dict[str, Any]:
     """Compara precisión, recall, IoU y falsas alarmas antes y después de incorporar Sentinel-1 como entrada.
 
@@ -613,11 +713,15 @@ def evaluate_jrc_with_sentinel1_comparison(
             "antes": antes,
             "despues": None,
             "desglose_falsas_alarmas": None,
+            "desglose_clases_s1": None,
+            "recall_por_ocurrencia_jrc": None,
+            "histograma_vv_seco": None,
             "validacion_cruzada_efimera": None,
             "stac_consultas": stac_consultas or [],
             "rem_estacion": rem_estacion,
             "rem_atribucion": rem_atribucion,
             "png_desglose": None,
+            "png_histograma_vv": None,
         }
 
     eff_min_occ = (
@@ -625,9 +729,13 @@ def evaluate_jrc_with_sentinel1_comparison(
         if jrc_min_occurrence_pct is not None
         else float(SUPUESTO_JRC_MIN_OCURRENCIA_PCT.valor)
     )
+    eff_high_occ = float(SUPUESTO_JRC_ALTA_OCURRENCIA_PCT.valor)
+    eff_perm_db = float(SUPUESTO_S1_VV_AGUA_PERMANENTE_DB.valor)
+
     valid = mascara_lote & np.isfinite(jrc_occurrence_grid)
+    jrc_vals = np.asarray(jrc_occurrence_grid, dtype=float)
     # Verdad persistente: exclusivamente JRC
-    jrc_truth = (np.asarray(jrc_occurrence_grid, dtype=float) >= eff_min_occ) & valid
+    jrc_truth = (jrc_vals >= eff_min_occ) & valid
     s1_input = np.asarray(sentinel1_water_mask, dtype=bool) & valid
     s1_valid = (np.asarray(sentinel1_valid_mask, dtype=bool) & valid) if sentinel1_valid_mask is not None else valid
 
@@ -642,7 +750,8 @@ def evaluate_jrc_with_sentinel1_comparison(
     despues["jrc_min_occurrence_pct"] = eff_min_occ
     despues["verdad"] = "solo_jrc"
 
-    fp_antes_mask = np.asarray(predicted_bajos, dtype=bool) & (~jrc_truth) & valid
+    pred_b = np.asarray(predicted_bajos, dtype=bool) & valid
+    fp_antes_mask = pred_b & (~jrc_truth) & valid
     fp_descartadas_ev = fp_antes_mask & s1_valid & (~s1_input)
     fp_sin_ev = fp_antes_mask & (~s1_valid)
     fp_con_agua_s1 = fp_antes_mask & s1_valid & s1_input
@@ -655,6 +764,67 @@ def evaluate_jrc_with_sentinel1_comparison(
         "celdas_siguen_con_agua_s1": int(np.count_nonzero(fp_con_agua_s1)),
         "ha_siguen_con_agua_s1": round(int(np.count_nonzero(fp_con_agua_s1)) * cell_ha, 3),
     }
+
+    desglose_clases_s1 = {
+        "ha_agua_efimera": round(
+            int(np.count_nonzero(np.asarray(sentinel1_efimera_mask, dtype=bool) & valid)) * cell_ha, 3
+        )
+        if sentinel1_efimera_mask is not None
+        else 0.0,
+        "ha_agua_permanente": round(
+            int(np.count_nonzero(np.asarray(sentinel1_permanente_mask, dtype=bool) & valid)) * cell_ha, 3
+        )
+        if sentinel1_permanente_mask is not None
+        else 0.0,
+        "ha_seco_oscuro": round(
+            int(np.count_nonzero(np.asarray(sentinel1_seco_oscuro_mask, dtype=bool) & valid)) * cell_ha, 3
+        )
+        if sentinel1_seco_oscuro_mask is not None
+        else 0.0,
+    }
+
+    # Recall por separado para JRC alta (>= 50 %) y baja (min_occ .. < 50 %)
+    jrc_alta = (jrc_vals >= eff_high_occ) & valid
+    jrc_baja = (jrc_vals >= eff_min_occ) & (jrc_vals < eff_high_occ) & valid
+
+    def _recall_subset(sub: np.ndarray, p: np.ndarray) -> float | None:
+        n_sub = int(np.count_nonzero(sub))
+        return round(int(np.count_nonzero(p & sub)) / n_sub, 4) if n_sub > 0 else None
+
+    recall_por_ocurrencia = {
+        "corte_alta_pct": eff_high_occ,
+        "alta_ocurrencia": {
+            "celdas": int(np.count_nonzero(jrc_alta)),
+            "recall_antes": _recall_subset(jrc_alta, pred_b),
+            "recall_despues": _recall_subset(jrc_alta, pred_model),
+        },
+        "baja_ocurrencia": {
+            "celdas": int(np.count_nonzero(jrc_baja)),
+            "recall_antes": _recall_subset(jrc_baja, pred_b),
+            "recall_despues": _recall_subset(jrc_baja, pred_model),
+        },
+    }
+
+    hist_stats: dict[str, Any] | None = None
+    hist_png_written: str | None = None
+    if vv_dry_median_db is not None:
+        vv_arr = np.asarray(vv_dry_median_db, dtype=float)
+        vv_lag = vv_arr[jrc_truth]
+        vv_fal = vv_arr[fp_antes_mask]
+        hist_stats = {
+            "umbral_agua_permanente_db": eff_perm_db,
+            "lagunas_jrc": _vv_distribution_stats(vv_lag, eff_perm_db),
+            "falsas_alarmas": _vv_distribution_stats(vv_fal, eff_perm_db),
+        }
+        if output_hist_png_path is not None and (vv_lag.size > 0 or vv_fal.size > 0):
+            hist_png_written = str(
+                write_s1_dry_histogram_png(
+                    output_hist_png_path,
+                    vv_lagunas=vv_lag[np.isfinite(vv_lag)],
+                    vv_falsas_alarmas=vv_fal[np.isfinite(vv_fal)],
+                    threshold_db=eff_perm_db,
+                )
+            )
 
     png_written: str | None = None
     if output_png_path is not None:
@@ -699,9 +869,13 @@ def evaluate_jrc_with_sentinel1_comparison(
         "antes": antes,
         "despues": despues,
         "desglose_falsas_alarmas": desglose,
+        "desglose_clases_s1": desglose_clases_s1,
+        "recall_por_ocurrencia_jrc": recall_por_ocurrencia,
+        "histograma_vv_seco": hist_stats,
         "validacion_cruzada_efimera": cv_efimera,
         "stac_consultas": stac_consultas or [],
         "rem_estacion": rem_estacion,
         "rem_atribucion": rem_atribucion,
         "png_desglose": png_written,
+        "png_histograma_vv": hist_png_written,
     }

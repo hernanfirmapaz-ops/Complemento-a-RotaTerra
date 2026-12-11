@@ -1432,6 +1432,24 @@ SUPUESTO_S1_DELTA_VV_CAIDA_MIN_DB = Supuesto(
     editable=True,
 )
 
+SUPUESTO_S1_VV_AGUA_PERMANENTE_DB = Supuesto(
+    clave="s1_vv_agua_permanente_db",
+    valor=-18.0,
+    unidad="dB",
+    motivo="Umbral máximo de la mediana seca previa de σ⁰_VV para reconocer agua permanente (lagunas ya inundadas en la línea base sin caída Δ ≤ −3 dB) y separarla de arena seca oscura (Spec 036).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_JRC_ALTA_OCURRENCIA_PCT = Supuesto(
+    clave="jrc_alta_ocurrencia_pct",
+    valor=50.0,
+    unidad="%",
+    motivo="Corte de ocurrencia JRC para separar lagunas de ocurrencia alta (≥ 50 %) de bordes o bajos de ocurrencia baja al evaluar recall por separado (#41).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 SUPUESTO_S1_PENDIENTE_MAX_AGUA_PCT = Supuesto(
     clave="s1_pendiente_max_agua_pct",
     valor=5.0,
