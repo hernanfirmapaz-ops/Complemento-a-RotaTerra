@@ -1,4 +1,4 @@
-"""Calcula la matriz de aciertos de bajos contra JRC Global Surface Water en los 2 lotes de prueba (#41)."""
+"""Calcula la matriz de aciertos de bajos contra JRC Global Surface Water y Sentinel-1 (#41)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
@@ -16,16 +17,17 @@ from geoprocessing.hydrology.jrc_validation import (  # noqa: E402
     evaluate_jrc_on_lot,
     evaluate_jrc_on_window,
     format_jrc_markdown_table,
+    format_sentinel1_validation_details,
 )
-from geoprocessing.hydrology.sentinel1 import (  # noqa: E402
-    SIN_DATO_SENTINEL1,
-    compute_process_api_dimensions,
-    get_cdse_access_token,
-    search_sentinel1_passes,
+from geoprocessing.hydrology.sentinel1 import SIN_DATO_SENTINEL1  # noqa: E402
+from geoprocessing.rainfall.rem_sanluis import (  # noqa: E402
+    find_nearest_rem_station,
+    parse_rem_csv,
 )
+from geoprocessing.supuestos import SUPUESTO_S1_LLUVIA_MIN_MM  # noqa: E402
 
 
-def _bbox_from_geojson(gj_path: Path) -> tuple[float, float, float, float] | None:
+def _centroid_from_geojson(gj_path: Path) -> tuple[float, float] | None:
     data = json.loads(gj_path.read_text(encoding="utf-8"))
     coords: list[tuple[float, float]] = []
 
@@ -45,30 +47,60 @@ def _bbox_from_geojson(gj_path: Path) -> tuple[float, float, float, float] | Non
         return None
     lons = [c[0] for c in coords]
     lats = [c[1] for c in coords]
-    return (min(lons), min(lats), max(lons), max(lats))
+    return ((min(lons) + max(lons)) / 2.0, (min(lats) + max(lats)) / 2.0)
 
 
-def _check_sentinel1_for_window(gj_path: Path, has_cdse_creds: bool) -> str:
-    if not has_cdse_creds:
-        return SIN_DATO_SENTINEL1
-    token, err = get_cdse_access_token()
-    if token is None:
-        return err or SIN_DATO_SENTINEL1
-    bbox = _bbox_from_geojson(gj_path)
-    if bbox is None:
-        return SIN_DATO_SENTINEL1
-    w_px, h_px = compute_process_api_dimensions(bbox)
-    passes, _meta = search_sentinel1_passes(bbox, "2024-02-01T00:00:00Z", "2024-02-10T23:59:59Z")
-    return f"ok ({len(passes)} escenas STAC, {w_px}x{h_px} px)"
+def _load_rem_events_2019_2026(
+    lon: float,
+    lat: float,
+    *,
+    rem_dir: Path | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]], str | None]:
+    """Carga todos los días con lluvia >= SUPUESTO_S1_LLUVIA_MIN_MM (2019–2026) desde data/rem_sanluis/ sin red."""
+    station = find_nearest_rem_station(lon, lat)
+    st_id = station["id"]
+    base_dir = rem_dir or (REPO_ROOT / "data" / "rem_sanluis")
+    candidates = sorted(base_dir.glob(f"rem_{st_id}_diaria_*.csv")) if base_dir.exists() else []
+    if not candidates:
+        return station, [], f"sin serie REM #{st_id} en el repo"
+
+    try:
+        records = parse_rem_csv(candidates[0].read_bytes())
+    except (OSError, ValueError) as exc:
+        return station, [], f"error leyendo serie REM #{st_id} ({type(exc).__name__})"
+
+    if not records:
+        return station, [], f"serie REM #{st_id} vacía en el repo"
+
+    min_mm = float(SUPUESTO_S1_LLUVIA_MIN_MM.valor)
+    events: list[dict[str, Any]] = []
+    for r in records:
+        d = str(r.get("date") or "")
+        if len(d) < 4:
+            continue
+        anio = int(d[:4])
+        pp = r.get("precipitation_mm")
+        if 2019 <= anio <= 2026 and pp is not None and float(pp) >= min_mm:
+            events.append({
+                "anio": anio,
+                "fecha": d,
+                "precipitacion_mm": float(pp),
+            })
+
+    if not events:
+        return station, [], f"0 días con lluvia >= {min_mm:.0f} mm en serie REM #{st_id} (2019–2026)"
+    return station, events, None
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Matriz de aciertos de bajos contra JRC Global Surface Water (#41).")
     parser.add_argument("--copernicus-tif", type=str, default=None, help="GeoTIFF local opcional de Copernicus GLO-30.")
     parser.add_argument("--jrc-tif", type=str, default=None, help="GeoTIFF local opcional de JRC Global Surface Water.")
+    parser.add_argument("--output-dir", type=str, default=None, help="Directorio donde guardar PNGs de desglose Sentinel-1.")
     args = parser.parse_args()
 
     has_cdse_creds = bool(os.environ.get("CDSE_CLIENT_ID", "").strip() and os.environ.get("CDSE_CLIENT_SECRET", "").strip())
+    out_dir = Path(args.output_dir) if args.output_dir else None
 
     lotes_dir = REPO_ROOT / "tests" / "fixtures" / "lotes"
     pares = [
@@ -83,16 +115,36 @@ def main() -> None:
 
     for nombre_ventana in ("san_luis_llanura_jrc_5km.geojson", "san_luis_llanura_centroide_5km.geojson"):
         ventana_llanura = lotes_dir / nombre_ventana
-        if ventana_llanura.exists():
-            r = evaluate_jrc_on_window(
-                ventana_llanura,
-                conditioning_mode="preserve",
-                copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
-                jrc_tif=Path(args.jrc_tif) if args.jrc_tif else None,
-            )
-            r["sentinel1_estado"] = _check_sentinel1_for_window(ventana_llanura, has_cdse_creds)
-            results.append(r)
+        if not ventana_llanura.exists():
+            continue
+        centroid = _centroid_from_geojson(ventana_llanura)
+        rem_station: dict[str, Any] | None = None
+        rain_events: list[dict[str, Any]] = []
+        rem_error: str | None = None
+        if has_cdse_creds and centroid is not None:
+            rem_station, rain_events, rem_error = _load_rem_events_2019_2026(centroid[0], centroid[1])
+
+        png_path = (out_dir / f"{ventana_llanura.stem}_s1_desglose.png") if out_dir else None
+        r = evaluate_jrc_on_window(
+            ventana_llanura,
+            conditioning_mode="preserve",
+            copernicus_tif=Path(args.copernicus_tif) if args.copernicus_tif else None,
+            jrc_tif=Path(args.jrc_tif) if args.jrc_tif else None,
+            evaluate_sentinel1=has_cdse_creds,
+            rain_events=rain_events,
+            rem_station=rem_station,
+            rem_error=rem_error,
+            output_png_path=png_path,
+        )
+        if "sentinel1_estado" not in r:
+            r["sentinel1_estado"] = SIN_DATO_SENTINEL1
+        results.append(r)
+
     print(format_jrc_markdown_table(results, sentinel1_note=SIN_DATO_SENTINEL1))
+    detalles = format_sentinel1_validation_details(results)
+    if detalles:
+        print()
+        print(detalles)
 
 
 if __name__ == "__main__":

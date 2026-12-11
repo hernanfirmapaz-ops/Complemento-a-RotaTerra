@@ -1486,5 +1486,41 @@ SUPUESTO_S1_AREA_MIN_AGUA_M2 = Supuesto(
     editable=True,
 )
 
+SUPUESTO_CDSE_CUPO_MENSUAL_SOLICITUDES = Supuesto(
+    clave="cdse_cupo_mensual_solicitudes",
+    valor=30000,
+    unidad="solicitudes/mes",
+    motivo="Cupo mensual configurable de solicitudes a CDSE Process API según plan de la cuenta (sobrescribible con variable de entorno CDSE_CUPO_SOLICITUDES_MES).",
+    fuente_referencia="supuesto configurable (cuenta CDSE del proyecto)",
+    editable=True,
+)
+
+SUPUESTO_CDSE_CUPO_MENSUAL_PU = Supuesto(
+    clave="cdse_cupo_mensual_pu",
+    valor=30000.0,
+    unidad="PU/mes",
+    motivo="Cupo mensual configurable de Processing Units (PU) en CDSE Process API según plan de la cuenta (sobrescribible con variable de entorno CDSE_CUPO_PU_MES).",
+    fuente_referencia="supuesto configurable (cuenta CDSE del proyecto)",
+    editable=True,
+)
+
+SUPUESTO_S1_LLUVIA_MIN_MM = Supuesto(
+    clave="s1_lluvia_min_mm",
+    valor=30.0,
+    unidad="mm",
+    motivo="Umbral mínimo de precipitación diaria REM para evaluar anegamiento post-lluvia con Sentinel-1 en el período 2019–2026 (Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_REM_DISTANCIA_MAX_KM = Supuesto(
+    clave="rem_distancia_max_km",
+    valor=30.0,
+    unidad="km",
+    motivo="Distancia máxima de referencia entre el lote/ventana y la estación REM más cercana antes de emitir advertencia de lejanía (D-006 / Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 
 
