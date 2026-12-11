@@ -450,9 +450,24 @@ def test_cupo_cdse_configurable_y_evaluacion_ventana_jrc_s1_offline(monkeypatch,
 
 
 def test_rem_series_locales_30mm_desglose_tres_categorias_y_png(tmp_path: Path):
+    from geoprocessing.rainfall.rem_sanluis import parse_rem_csv
     from scripts.validar_bajos_jrc import _load_rem_events_2019_2026
 
-    # Estaciones #13 (Justo Daract) y #5 (Batavia) existen localmente en data/rem_sanluis sin red
+    # Verificar regla D-011 sobre CSV con temperaturas (0.00 con temp vacía -> None)
+    d011_csv = tmp_path / "rem_99_diaria_2019-2026.csv"
+    d011_csv.write_text(
+        "fecha,precip_mm,temp_max_c,temp_min_c\n"
+        "2024-02-01,0.0,28.0,14.0\n"
+        "2024-02-02,0.0,,\n"
+        "2024-02-03,42.5,25.0,15.0\n",
+        encoding="utf-8",
+    )
+    recs_d011 = parse_rem_csv(d011_csv.read_bytes())
+    assert recs_d011[0]["precipitation_mm"] == 0.0
+    assert recs_d011[1]["precipitation_mm"] is None  # cero falso D-011
+    assert recs_d011[2]["precipitation_mm"] == 42.5
+
+    # Estaciones #13 (Justo Daract) y #5 (Batavia) existen localmente en data/rem_sanluis sin red y con temperaturas
     st13, ev13, err13 = _load_rem_events_2019_2026(-65.18, -33.86)
     assert err13 is None
     assert int(st13["id"]) == 13
@@ -524,3 +539,80 @@ def test_rem_series_locales_30mm_desglose_tres_categorias_y_png(tmp_path: Path):
     ])
     assert "Advertencia: supera tope calibrable de 30 km" in detalle
     assert "no cuentan como mejora" in detalle
+
+
+def test_regla_tres_clases_laguna_permanente_arena_seca_y_bajo_efimero(tmp_path: Path):
+    shape = (12, 12)
+    valid = np.ones(shape, dtype=bool)
+    slope = np.full(shape, 1.0, dtype=float)
+
+    # 1. Laguna permanente: mediana seca -21 dB, post -20 dB (sin caída Δ <= -3 dB) -> detectada como agua_permanente
+    dry_perm = np.full(shape, -10.0, dtype=float)
+    post_perm = np.full(shape, -10.0, dtype=float)
+    dry_perm[2:6, 2:6] = -21.0
+    post_perm[2:6, 2:6] = -20.0
+    det_perm = s1.detect_sentinel1_water_mask(
+        post_perm, vv_dry_median_db=dry_perm, slope_pct=slope, valid_mask=valid, pixel_size_m=10.0
+    )
+    assert det_perm["water_detected"] is True
+    assert np.count_nonzero(det_perm["agua_permanente_mask"][2:6, 2:6]) >= 9
+    assert det_perm["agua_permanente_ha"] > 0
+
+    # 2. Arena seca oscura: mediana seca -16 dB (por encima de -18 dB), post -16 dB (sin caída) -> NO es agua
+    dry_sand = np.full(shape, -10.0, dtype=float)
+    post_sand = np.full(shape, -10.0, dtype=float)
+    dry_sand[2:6, 2:6] = -16.0
+    post_sand[2:6, 2:6] = -16.0
+    det_sand = s1.detect_sentinel1_water_mask(
+        post_sand, vv_dry_median_db=dry_sand, slope_pct=slope, valid_mask=valid, pixel_size_m=10.0
+    )
+    assert det_sand["water_detected"] is False
+    assert np.count_nonzero(det_sand["seco_oscuro_mask"][2:6, 2:6]) >= 9
+
+    # 3. Bajo efímero: mediana seca -10 dB, post -19 dB (Δ = -9 <= -3 dB) -> detectado como agua_efimera
+    dry_efi = np.full(shape, -10.0, dtype=float)
+    post_efi = np.full(shape, -10.0, dtype=float)
+    post_efi[2:6, 2:6] = -19.0
+    det_efi = s1.detect_sentinel1_water_mask(
+        post_efi, vv_dry_median_db=dry_efi, slope_pct=slope, valid_mask=valid, pixel_size_m=10.0
+    )
+    assert det_efi["water_detected"] is True
+    assert np.count_nonzero(det_efi["agua_efimera_mask"][2:6, 2:6]) >= 9
+
+    # 4. Recall por ocurrencia JRC (alta >= 50 % vs baja 10-50 %) + histograma VV PNG
+    jrc = np.zeros(shape, dtype=float)
+    jrc[2:4, 2:4] = 80.0  # alta ocurrencia (4 px)
+    jrc[6:8, 2:4] = 20.0  # baja ocurrencia (4 px)
+    pred = np.zeros(shape, dtype=bool)
+    pred[2:4, 2:4] = True
+    pred[6:8, 2:4] = True
+    pred[6:8, 6:8] = True  # falsa alarma
+    s1_w = np.zeros(shape, dtype=bool)
+    s1_w[2:4, 2:4] = True  # laguna permanente detectada
+    vv_dry_grid = np.full(shape, -12.0, dtype=float)
+    vv_dry_grid[2:4, 2:4] = -21.0
+    vv_dry_grid[6:8, 2:4] = -21.0
+    vv_dry_grid[6:8, 6:8] = -13.0
+
+    hist_png = tmp_path / "hist_vv.png"
+    comp = evaluate_jrc_with_sentinel1_comparison(
+        predicted_bajos=pred,
+        jrc_occurrence_grid=jrc,
+        mascara_lote=valid,
+        pixel_size_m=30.0,
+        sentinel1_water_mask=s1_w,
+        sentinel1_efimera_mask=np.zeros(shape, dtype=bool),
+        sentinel1_permanente_mask=s1_w,
+        sentinel1_seco_oscuro_mask=np.zeros(shape, dtype=bool),
+        vv_dry_median_db=vv_dry_grid,
+        n_eventos_con_pasada_48h=2,
+        output_hist_png_path=hist_png,
+    )
+    rec = comp["recall_por_ocurrencia_jrc"]
+    assert rec["alta_ocurrencia"]["recall_antes"] == 1.0
+    assert rec["alta_ocurrencia"]["recall_despues"] == 1.0
+    assert rec["baja_ocurrencia"]["recall_antes"] == 1.0
+    assert rec["baja_ocurrencia"]["recall_despues"] == 0.0
+    assert comp["histograma_vv_seco"]["lagunas_jrc"]["mediana_db"] == -21.0
+    assert comp["histograma_vv_seco"]["falsas_alarmas"]["mediana_db"] == -13.0
+    assert hist_png.exists() and hist_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"

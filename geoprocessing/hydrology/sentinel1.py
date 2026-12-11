@@ -39,6 +39,7 @@ from geoprocessing.supuestos import (
     SUPUESTO_S1_SIGMA0_VV_MAX_AGUA_DB,
     SUPUESTO_S1_VENTANA_HORAS,
     SUPUESTO_S1_VENTANA_SPECKLE_PX,
+    SUPUESTO_S1_VV_AGUA_PERMANENTE_DB,
 )
 
 logger = logging.getLogger(__name__)
@@ -471,11 +472,12 @@ def detect_sentinel1_water_mask(
     pixel_size_m: float = S1_PIXEL_SPACING_M,
     vv_max_agua_db: float | None = None,
     delta_vv_caida_min_db: float | None = None,
+    vv_agua_permanente_db: float | None = None,
     pendiente_max_pct: float | None = None,
     speckle_px: int | None = None,
     area_min_m2: float | None = None,
 ) -> dict[str, Any]:
-    """Detecta agua superficial en σ⁰_VV (dB) aplicando filtro de speckle, pendiente y caída multitemporal."""
+    """Detecta agua superficial en σ⁰_VV (dB) en 3 clases: agua_efimera, agua_permanente y seco_oscuro."""
     eff_vv_max = float(
         vv_max_agua_db if vv_max_agua_db is not None else SUPUESTO_S1_SIGMA0_VV_MAX_AGUA_DB.valor
     )
@@ -483,6 +485,11 @@ def detect_sentinel1_water_mask(
         delta_vv_caida_min_db
         if delta_vv_caida_min_db is not None
         else SUPUESTO_S1_DELTA_VV_CAIDA_MIN_DB.valor
+    )
+    eff_vv_perm = float(
+        vv_agua_permanente_db
+        if vv_agua_permanente_db is not None
+        else SUPUESTO_S1_VV_AGUA_PERMANENTE_DB.valor
     )
     eff_slope_max = float(
         pendiente_max_pct if pendiente_max_pct is not None else SUPUESTO_S1_PENDIENTE_MAX_AGUA_PCT.valor
@@ -498,28 +505,54 @@ def detect_sentinel1_water_mask(
         slope_arr = np.asarray(slope_pct, dtype=float)
         mask_valid = mask_valid & np.isfinite(slope_arr) & (slope_arr <= eff_slope_max)
 
-    water_raw = mask_valid & (post_filt <= eff_vv_max)
     if vv_dry_median_db is not None:
         dry_filt = _nan_median_speckle_filter(vv_dry_median_db, eff_speckle)
         delta_db = post_filt - dry_filt
-        water_raw = water_raw & np.isfinite(delta_db) & (delta_db <= eff_delta_min)
+        agua_efimera_raw = (
+            mask_valid & (post_filt <= eff_vv_max) & np.isfinite(delta_db) & (delta_db <= eff_delta_min)
+        )
+        agua_permanente_raw = (
+            mask_valid & (post_filt <= eff_vv_max) & np.isfinite(dry_filt) & (dry_filt <= eff_vv_perm)
+        )
+        water_raw = agua_efimera_raw | agua_permanente_raw
+        seco_oscuro_mask = (
+            mask_valid
+            & np.isfinite(dry_filt)
+            & (dry_filt <= eff_vv_max)
+            & (dry_filt > eff_vv_perm)
+            & (~water_raw)
+        )
+    else:
+        agua_efimera_raw = mask_valid & (post_filt <= eff_vv_max)
+        agua_permanente_raw = np.zeros_like(mask_valid, dtype=bool)
+        water_raw = agua_efimera_raw
+        seco_oscuro_mask = np.zeros_like(mask_valid, dtype=bool)
 
     cell_m2 = max(1.0, float(pixel_size_m) ** 2)
     min_cells = max(1, int(math.ceil(eff_area_min / cell_m2)))
     water_clean = _filter_connected_min_cells(water_raw, min_cells)
+    agua_efimera_mask = water_clean & agua_efimera_raw
+    agua_permanente_mask = water_clean & agua_permanente_raw & (~agua_efimera_raw)
 
     n_water_px = int(np.count_nonzero(water_clean))
     water_ha = round((n_water_px * cell_m2) / 10_000.0, 4)
     return {
         "water_mask": water_clean,
+        "agua_efimera_mask": agua_efimera_mask,
+        "agua_permanente_mask": agua_permanente_mask,
+        "seco_oscuro_mask": seco_oscuro_mask,
         "water_pixels": n_water_px,
         "water_area_ha": water_ha,
+        "agua_efimera_ha": round((int(np.count_nonzero(agua_efimera_mask)) * cell_m2) / 10_000.0, 4),
+        "agua_permanente_ha": round((int(np.count_nonzero(agua_permanente_mask)) * cell_m2) / 10_000.0, 4),
+        "seco_oscuro_ha": round((int(np.count_nonzero(seco_oscuro_mask)) * cell_m2) / 10_000.0, 4),
         "water_detected": n_water_px > 0,
         "backscatter_coeff": S1_BACKSCATTER_COEFF,
         "orthorectify": S1_ORTHORECTIFY,
         "dem_instance": S1_DEM_INSTANCE,
         "vv_max_agua_db": eff_vv_max,
         "delta_vv_caida_min_db": eff_delta_min,
+        "vv_agua_permanente_db": eff_vv_perm,
         "pendiente_max_agua_pct": eff_slope_max,
     }
 
@@ -715,6 +748,10 @@ def evaluate_sentinel1_for_events(
     event_water_masks: list[np.ndarray] = []
     combined_water_mask: np.ndarray | None = None
     combined_valid_mask: np.ndarray | None = None
+    combined_efimera_mask: np.ndarray | None = None
+    combined_permanente_mask: np.ndarray | None = None
+    combined_seco_oscuro_mask: np.ndarray | None = None
+    dry_median_samples: list[np.ndarray] = []
     n_con_pasada_48h = 0
     n_con_pasada_post_48h = 0
     n_escenas_cargadas = 0
@@ -817,9 +854,21 @@ def evaluate_sentinel1_for_events(
         detected = bool(det["water_detected"])
         ev_mask = np.asarray(det["water_mask"], dtype=bool)
         ev_valid = np.asarray(valid_post, dtype=bool) if valid_post is not None else np.ones_like(ev_mask, dtype=bool)
+        ev_efi = np.asarray(det["agua_efimera_mask"], dtype=bool)
+        ev_perm = np.asarray(det["agua_permanente_mask"], dtype=bool)
+        ev_seco = np.asarray(det["seco_oscuro_mask"], dtype=bool)
         event_water_masks.append(ev_mask)
         combined_water_mask = ev_mask.copy() if combined_water_mask is None else (combined_water_mask | ev_mask)
         combined_valid_mask = ev_valid.copy() if combined_valid_mask is None else (combined_valid_mask | ev_valid)
+        combined_efimera_mask = ev_efi.copy() if combined_efimera_mask is None else (combined_efimera_mask | ev_efi)
+        combined_permanente_mask = (
+            ev_perm.copy() if combined_permanente_mask is None else (combined_permanente_mask | ev_perm)
+        )
+        combined_seco_oscuro_mask = (
+            ev_seco.copy() if combined_seco_oscuro_mask is None else (combined_seco_oscuro_mask | ev_seco)
+        )
+        if vv_dry_med is not None:
+            dry_median_samples.append(vv_dry_med)
         any_water_detected = detected if any_water_detected is None else (any_water_detected or detected)
         eventos_eval.append({
             "fecha_lluvia": ev.get("fecha"),
@@ -862,4 +911,10 @@ def evaluate_sentinel1_for_events(
         "event_water_masks": event_water_masks,
         "combined_water_mask": combined_water_mask,
         "combined_valid_mask": combined_valid_mask,
+        "combined_efimera_mask": combined_efimera_mask,
+        "combined_permanente_mask": combined_permanente_mask,
+        "combined_seco_oscuro_mask": combined_seco_oscuro_mask,
+        "vv_dry_median_db": (
+            np.nanmedian(np.stack(dry_median_samples, axis=0), axis=0) if dry_median_samples else None
+        ),
     }
