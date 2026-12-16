@@ -616,3 +616,93 @@ def test_regla_tres_clases_laguna_permanente_arena_seca_y_bajo_efimero(tmp_path:
     assert comp["histograma_vv_seco"]["lagunas_jrc"]["mediana_db"] == -21.0
     assert comp["histograma_vv_seco"]["falsas_alarmas"]["mediana_db"] == -13.0
     assert hist_png.exists() and hist_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_sentinel1_como_evidencia_f_agua_brier_y_calibracion():
+    from geoprocessing.hydrology.anegamiento import compute_ponding_probability, evaluate_water_signal
+
+    # 1. agua_permanente -> sube probabilidad en F_agua
+    f_perm = evaluate_water_signal(
+        jrc_occurrence_pct=20.0,
+        sentinel1_water_detected=True,
+        sentinel1_evidence_class="agua_permanente",
+    )
+    f_solo_jrc = evaluate_water_signal(jrc_occurrence_pct=20.0, sentinel1_water_detected=None)
+    assert f_perm["score_min"] > f_solo_jrc["score_min"]
+
+    # 2. seco_oscuro visto en >= 2 lluvias -> baja probabilidad y conserva etiqueta
+    f_seco = evaluate_water_signal(
+        jrc_occurrence_pct=20.0,
+        sentinel1_water_detected=False,
+        sentinel1_evidence_class="seco_oscuro",
+        sentinel1_dry_rain_count=3,
+    )
+    assert f_seco["score_min"] < f_solo_jrc["score_min"]
+    assert f_seco["etiqueta_bajo"] == "bajo seco según Sentinel-1 (3 lluvias)"
+
+    # Con 1 sola lluvia (< 2) no aplica la reducción de >= N lluvias
+    f_seco_1 = evaluate_water_signal(
+        jrc_occurrence_pct=20.0,
+        sentinel1_water_detected=False,
+        sentinel1_evidence_class="seco_oscuro",
+        sentinel1_dry_rain_count=1,
+    )
+    assert f_seco_1["etiqueta_bajo"] is None
+
+    # 3. Sin imagen -> sin cambio ("sin dato Sentinel-1"), nunca "baja" por omisión
+    prob_sin = compute_ponding_probability(
+        jrc_occurrence_pct=20.0,
+        sentinel1_water_detected=None,
+        sentinel1_note=s1.SIN_DATO_SENTINEL1,
+        soil_group="A",
+    )
+    assert prob_sin["es_banda"] is True
+    assert s1.SIN_DATO_SENTINEL1 in prob_sin["senales"]["F_agua"]["nota"]
+
+    # 4. Brier score, curva de calibración y caída de prob. media en falsas alarmas sin eliminarlas
+    shape = (10, 10)
+    mask = np.ones(shape, dtype=bool)
+    pred = np.zeros(shape, dtype=bool)
+    pred[1:3, 1:3] = True  # laguna JRC
+    pred[6:9, 6:9] = True  # falsa alarma (9 px)
+    jrc = np.zeros(shape, dtype=float)
+    jrc[1:3, 1:3] = 40.0
+
+    s1_w = np.zeros(shape, dtype=bool)
+    s1_w[1:3, 1:3] = True
+    seco_cnt = np.zeros(shape, dtype=int)
+    seco_cnt[6:9, 6:9] = 3  # visto seco_oscuro en 3 lluvias
+
+    comp = evaluate_jrc_with_sentinel1_comparison(
+        predicted_bajos=pred,
+        jrc_occurrence_grid=jrc,
+        mascara_lote=mask,
+        pixel_size_m=30.0,
+        sentinel1_water_mask=s1_w,
+        sentinel1_seco_oscuro_mask=seco_cnt >= 2,
+        sentinel1_seco_oscuro_count_grid=seco_cnt,
+        n_eventos_con_pasada_48h=3,
+    )
+    bs = comp["brier_score"]
+    assert bs["despues"] < bs["antes"]
+    assert bs["falsas_alarmas_prob_media"]["delta"] < 0
+    assert bs["falsas_alarmas_prob_media"]["ha_etiquetadas_bajo_seco"] > 0
+    assert len(bs["curva_calibracion"]) == 5
+
+    txt = format_sentinel1_validation_details([
+        {
+            "lote": "centroide",
+            "sentinel1_estado": "ok (3/3 eventos +48 h)",
+            "sentinel1_detalle": {
+                **comp,
+                "n_eventos_consultados": 3,
+                "n_eventos_con_pasada_post_48h": 3,
+                "solicitudes_consumidas": 12,
+                "pu_consumidos": 0.06,
+                "consumo_cuota": {"cuota_mensual_solicitudes": 30000, "cuota_mensual_pu": 30000.0},
+            },
+        }
+    ])
+    assert "Brier antes=" in txt
+    assert "Curva de calibración" in txt
+    assert "bajo seco según Sentinel-1" in txt

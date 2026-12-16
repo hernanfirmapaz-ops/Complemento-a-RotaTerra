@@ -751,6 +751,10 @@ def evaluate_sentinel1_for_events(
     combined_efimera_mask: np.ndarray | None = None
     combined_permanente_mask: np.ndarray | None = None
     combined_seco_oscuro_mask: np.ndarray | None = None
+    seco_oscuro_count_grid: np.ndarray | None = None
+    permanente_count_grid: np.ndarray | None = None
+    efimera_count_grid: np.ndarray | None = None
+    valid_image_count_grid: np.ndarray | None = None
     dry_median_samples: list[np.ndarray] = []
     n_con_pasada_48h = 0
     n_con_pasada_post_48h = 0
@@ -867,6 +871,26 @@ def evaluate_sentinel1_for_events(
         combined_seco_oscuro_mask = (
             ev_seco.copy() if combined_seco_oscuro_mask is None else (combined_seco_oscuro_mask | ev_seco)
         )
+        seco_oscuro_count_grid = (
+            ev_seco.astype(np.int32)
+            if seco_oscuro_count_grid is None
+            else (seco_oscuro_count_grid + ev_seco.astype(np.int32))
+        )
+        permanente_count_grid = (
+            ev_perm.astype(np.int32)
+            if permanente_count_grid is None
+            else (permanente_count_grid + ev_perm.astype(np.int32))
+        )
+        efimera_count_grid = (
+            ev_efi.astype(np.int32)
+            if efimera_count_grid is None
+            else (efimera_count_grid + ev_efi.astype(np.int32))
+        )
+        valid_image_count_grid = (
+            ev_valid.astype(np.int32)
+            if valid_image_count_grid is None
+            else (valid_image_count_grid + ev_valid.astype(np.int32))
+        )
         if vv_dry_med is not None:
             dry_median_samples.append(vv_dry_med)
         any_water_detected = detected if any_water_detected is None else (any_water_detected or detected)
@@ -914,6 +938,10 @@ def evaluate_sentinel1_for_events(
         "combined_efimera_mask": combined_efimera_mask,
         "combined_permanente_mask": combined_permanente_mask,
         "combined_seco_oscuro_mask": combined_seco_oscuro_mask,
+        "seco_oscuro_count_grid": seco_oscuro_count_grid,
+        "permanente_count_grid": permanente_count_grid,
+        "efimera_count_grid": efimera_count_grid,
+        "valid_image_count_grid": valid_image_count_grid,
         "vv_dry_median_db": (
             np.nanmedian(np.stack(dry_median_samples, axis=0), axis=0) if dry_median_samples else None
         ),
