@@ -107,3 +107,75 @@ def test_monte_carlo_estimacion_regla_60s_segundo_plano():
     est_chico = estimate_monte_carlo_runtime_s(n_cells=2_500, n_realizations=10)
     assert est_chico["tiempo_estimado_total_s"] < 60.0
     assert est_chico["ejecutar_en_segundo_plano"] is False
+
+
+def test_monte_carlo_dos_lotes_cn_distinto_y_409_sin_corrida(monkeypatch, tmp_path):
+    import rasterio
+    from starlette.testclient import TestClient
+
+    from services.api.app.main import app
+    from services.api.app.services import store
+    from tests.e2e.fixtures import import_test_preset_field
+
+    dem, mask = _synthetic_dem_with_sink()
+    mc_cn65 = run_monte_carlo_uncertainty(
+        dem=dem,
+        mascara_lote=mask,
+        terrain_zone="llanura_medanosa",
+        cn_ii_base=65.0,
+        precipitation_mm=80.0,
+        n_realizations=6,
+        seed=7,
+    )
+    mc_cn88 = run_monte_carlo_uncertainty(
+        dem=dem,
+        mascara_lote=mask,
+        terrain_zone="llanura_medanosa",
+        cn_ii_base=88.0,
+        precipitation_mm=80.0,
+        n_realizations=6,
+        seed=7,
+    )
+    assert mc_cn65["escorrentia_q_mm"] != mc_cn88["escorrentia_q_mm"]
+    assert mc_cn88["escorrentia_q_mm"]["p50"] > mc_cn65["escorrentia_q_mm"]["p50"]
+
+    # Endpoint sin corrida hidrológica previa -> 409 sin default silencioso
+    monkeypatch.setenv("ROTATERRA_DATA_DIR", str(tmp_path / "runs"))
+    client = TestClient(app)
+    f = import_test_preset_field(client, "llanura")
+    field_id = f["id"]
+
+    # Guardar terreno y DEM mínimo en store
+    f_dir = store.field_dir(field_id)
+    with rasterio.open(
+        f_dir / "dem_utm.tif",
+        "w",
+        driver="GTiff",
+        height=dem.z.shape[0],
+        width=dem.z.shape[1],
+        count=1,
+        dtype="float32",
+        crs=dem.crs,
+        transform=dem.transform,
+    ) as dst:
+        dst.write(dem.z, 1)
+    store.save_terrain(field_id, {"field_id": field_id, "quality": {"warnings": []}})
+
+    r_409 = client.post(f"/api/v1/fields/{field_id}/hydrology/monte-carlo?n_realizations=4&seed=7")
+    assert r_409.status_code == 409
+    assert "CN II" in r_409.json()["detail"]
+
+    # Con corrida hidrológica (CN real = 65) -> usa 65, nunca 78 fijo
+    store.save_runoff_runs(
+        field_id,
+        [
+            {
+                "id": "run-1",
+                "is_active": True,
+                "cn_result": {"cn_ii_base": 65.0, "precipitation_mm": 80.0},
+            }
+        ],
+    )
+    r_ok = client.post(f"/api/v1/fields/{field_id}/hydrology/monte-carlo?n_realizations=4&seed=7")
+    assert r_ok.status_code == 200
+    assert r_ok.json()["cn_rango_d008"]["cn_ii_base"] == 65.0

@@ -1536,6 +1536,15 @@ SUPUESTO_MC_RADIO_CORRELACION_ESPACIAL_M = Supuesto(
     valor=60.0,
     unidad="m",
     motivo="Longitud de correlación espacial del ruido gaussiano aplicado al DEM en Monte Carlo para reflejar errores regionales del relieve y no solo ruido blanco por píxel (#101).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_MC_DISTRIBUCION_CN = Supuesto(
+    clave="mc_distribucion_cn",
+    valor="triangular_amc_i_ii_iii",
+    unidad="distribución",
+    motivo="Muestreo triangular del Número de Curva dentro del rango AMC I–III de D-008 con moda en AMC II para propagar incertidumbre hidrológica en Monte Carlo (#101).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )

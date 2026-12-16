@@ -2246,6 +2246,10 @@ def get_or_compute_rainfall_ladder(
     return ladder_dict
 
 
+class MonteCarloPreconditionError(ValueError):
+    """Error de precondición (409) cuando el lote no tiene corrida hidrológica previa para Monte Carlo."""
+
+
 def _monte_carlo_path(field_id: str):
     return store.field_dir(field_id) / "monte_carlo.json"
 
@@ -2327,11 +2331,11 @@ def run_or_schedule_monte_carlo(
     *,
     n_realizations: int | None = None,
     seed: int | None = None,
-    precipitation_mm: float = 80.0,
-    cn_ii_base: float = 78.0,
+    precipitation_mm: float | None = None,
+    cn_ii_base: float | None = None,
     background_tasks: Any = None,
 ) -> dict[str, Any]:
-    """Ejecuta Monte Carlo (#101) o lo agenda en segundo plano si la corrida estimada supera 60 s."""
+    """Ejecuta Monte Carlo (#101) usando el CN II real y lluvia de la última corrida hidrológica (409 si falta)."""
     import json
 
     from geoprocessing.hydrology.monte_carlo import estimate_monte_carlo_runtime_s
@@ -2341,6 +2345,24 @@ def run_or_schedule_monte_carlo(
     dem_path = store.field_dir(field_id) / "dem_utm.tif"
     if not dem_path.exists():
         raise store.NotFound("dem_utm.tif")
+
+    runs = store.list_runoff_runs(field_id)
+    active_run = next((r for r in runs if r.get("is_active")), None) or (runs[-1] if runs else None)
+    if active_run is None:
+        raise MonteCarloPreconditionError(
+            "El lote no tiene ninguna corrida hidrológica ejecutada. Corré primero una lluvia para obtener el CN II real del lote."
+        )
+    cn_res = active_run.get("cn_result") or {}
+    real_cn = cn_res.get("cn_ii_base")
+    real_pp = cn_res.get("precipitation_mm")
+    if real_cn is None or real_pp is None:
+        raise MonteCarloPreconditionError(
+            "La última corrida hidrológica no registra CN II o precipitación válidos para Monte Carlo."
+        )
+
+    eff_cn = float(cn_ii_base) if cn_ii_base is not None else float(real_cn)
+    eff_pp = float(precipitation_mm) if precipitation_mm is not None else float(real_pp)
+
     dem = Dem.open(dem_path)
     est = estimate_monte_carlo_runtime_s(dem.z.size, n_realizations)
 
@@ -2356,8 +2378,8 @@ def run_or_schedule_monte_carlo(
             field_id,
             n_realizations=n_realizations,
             seed=seed,
-            precipitation_mm=precipitation_mm,
-            cn_ii_base=cn_ii_base,
+            precipitation_mm=eff_pp,
+            cn_ii_base=eff_cn,
         )
         return running_doc
 
@@ -2365,7 +2387,7 @@ def run_or_schedule_monte_carlo(
         field_id,
         n_realizations=n_realizations,
         seed=seed,
-        precipitation_mm=precipitation_mm,
-        cn_ii_base=cn_ii_base,
+        precipitation_mm=eff_pp,
+        cn_ii_base=eff_cn,
     )
 

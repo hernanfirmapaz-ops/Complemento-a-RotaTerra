@@ -332,8 +332,8 @@ def ejecutar_monte_carlo(
     background_tasks: BackgroundTasks,
     n_realizations: int | None = Query(None, ge=2, le=500, description="Cantidad de realizaciones Monte Carlo"),
     seed: int | None = Query(None, description="Semilla fija opcional para reproducibilidad"),
-    precipitation_mm: float = Query(80.0, ge=0.0, le=500.0, description="Lluvia de diseño (mm)"),
-    cn_ii_base: float = Query(78.0, gt=10.0, lt=100.0, description="CN base (AMC II)"),
+    precipitation_mm: float | None = Query(None, ge=0.0, le=500.0, description="Lluvia del evento (si se omite usa la última corrida)"),
+    cn_ii_base: float | None = Query(None, gt=10.0, lt=100.0, description="CN II base (si se omite usa el de la última corrida)"),
 ):
     """Ejecuta simulación Monte Carlo (#101) o la agenda en segundo plano si supera 60 s."""
     try:
@@ -345,6 +345,8 @@ def ejecutar_monte_carlo(
             cn_ii_base=cn_ii_base,
             background_tasks=background_tasks,
         )
+    except hydrology.MonteCarloPreconditionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
     except store.NotFound as error:
         raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
     except ValueError as error:

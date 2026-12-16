@@ -270,7 +270,8 @@ export function App() {
     setMcLoading(true)
     try {
       const res = await runMonteCarlo(activeField.id, {
-        precipitationMm: quickRainMm,
+        precipitationMm: activeRun?.cn_result?.precipitation_mm ?? quickRainMm,
+        cnIiBase: activeRun?.cn_result?.cn_ii_base,
       })
       setMonteCarlo(res)
     } catch (err) {
