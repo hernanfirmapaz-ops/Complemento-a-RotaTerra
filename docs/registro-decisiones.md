@@ -301,7 +301,7 @@ En sierra la variante C sigue ganando en las tres métricas (NMAD 0,98 vs 1,03; 
 | Fuente | Alsina, Nosetto y Jobbágy (2020), *Ciencia del Suelo* 38(2), enviada por el autor a Hernán el 11/12/2026. |
 | Permiso y privacidad | Uso citado para calibración regional. **Sin redistribución en crudo**: el archivo Excel se lee exclusivamente desde la variable de entorno privada `NAPA_XLSX_PATH` (`.env` local) y nunca ingresa al repositorio ni completo ni filtrado, ni series ni coordenadas de pozos. |
 | Limpieza | Pozos con ≥ 12 mediciones y coordenadas válidas (`Lat`, `Long`). Las mediciones negativas (`Depth (m) < 0`) se conservan marcadas como `"agua en superficie"`, sin descartarlas. Región de análisis: latitud −36,6 a −33,0, longitud −65,5 a −63,3. |
-| Limitaciones | 1) No hay pozos en la provincia de San Luis (el pozo más cercano, Melideo, está a ~73 km de la ventana Sur). 2) La serie histórica cubre hasta 2019. |
+| Limitaciones | 1) No hay pozos en la provincia de San Luis (el pozo NAPA más cercano está a **73,3 km** del centroide de la ventana Sur `san_luis_llanura_jrc_5km.geojson` y **70,3 km** de su borde más cercano). 2) La serie histórica cubre hasta 2019. |
 | Uso en la app | Cuando se apruebe su conexión a `F_napa` en Spec 036, toda estimación basada en esta base llevará obligatoriamente la etiqueta visible `"extrapolado — pozo NAPA más cercano a X km"`. |
 | Criterio de reemplazo | Reemplazar o recalibrar `F_napa` localmente en cuanto ingresen las mediciones de los freatímetros del INTA en San Luis. |
 

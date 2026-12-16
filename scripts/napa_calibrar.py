@@ -4,14 +4,16 @@ Uso local (requiere ``NAPA_XLSX_PATH`` en entorno o ``.env``):
     python scripts/napa_calibrar.py --output-png dist-napa/napa_hand_ajuste.png
 
 Regla de privacidad:
-- Nunca imprime ni guarda coordenadas, series crudas ni nombres privados de pozos.
+- Nunca imprime ni guarda coordenadas, series temporales crudas ni nombres privados de pozos.
 - Solo emite agregados regionales (n, R², coeficientes a/b, residuos y verificación DEM de pares/transectas).
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import math
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -35,44 +37,102 @@ from geoprocessing.hydrology.napa import (  # noqa: E402
 from geoprocessing.rainfall.rem_sanluis import haversine_distance_km  # noqa: E402
 
 
+def _ensure_copernicus_1deg_tile(tile_name: str, cache_dir: Path) -> Path:
+    """Descarga y cachea localmente un único tile de 1° de Copernicus GLO-30 (D-001 + respaldo curl TLS)."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    tile_path = cache_dir / f"{tile_name}.tif"
+    if tile_path.exists() and tile_path.stat().st_size > 10_000:
+        return tile_path
+
+    # Parsear centro aproximado del tile (ej. S35_00_W065_00 -> lat in [-35, -34], lon in [-65, -64])
+    parts = tile_name.split("_")
+    lat_part, lon_part = parts[0], parts[2]
+    lat_n = -int(lat_part[1:]) if lat_part.startswith("S") else int(lat_part[1:])
+    lon_w = -int(lon_part[1:]) if lon_part.startswith("W") else int(lon_part[1:])
+    bbox_tile = (lon_w + 0.01, lat_n - 0.99, lon_w + 0.99, lat_n - 0.01)
+
+    try:
+        dem_sources.fetch_copernicus(bbox_tile, tile_path)
+        if tile_path.exists() and tile_path.stat().st_size > 10_000:
+            return tile_path
+    except dem_sources.DemSourceError:
+        pass
+
+    # Respaldo con curl.exe (usa almacén TLS nativo de Windows Schannel con verificación activa)
+    url = dem_sources.copernicus_tif_url(tile_name)
+    tmp_path = cache_dir / f"{tile_name}.tif.part"
+    subprocess.run(["curl.exe", "-fsSL", "--max-time", "120", "-o", str(tmp_path), url], check=True)
+    tmp_path.replace(tile_path)
+    return tile_path
+
+
 def _sample_dem_and_hand_at_wells(
     wells: list[dict[str, Any]],
     *,
     work_dir: Path,
-) -> list[dict[str, Any]]:
-    """Descarga Copernicus GLO-30 por celdas de ~0,25° y muestrea cota DEM y HAND en cada pozo."""
+    cache_dir: Path,
+) -> tuple[list[dict[str, Any]], int]:
+    """Usa solo los tiles de 1° que contienen pozos y muestrea cota DEM y HAND en ventanas locales."""
     import rasterio
     from pyproj import Transformer
     from rasterio.warp import Resampling, calculate_default_transform, reproject
+    from rasterio.windows import from_bounds
 
-    # Agrupar pozos en celdas de 0.25° para minimizar descargas Copernicus
+    # Identificar tiles de 1° únicos que contienen pozos
+    tile_names: set[str] = set()
+    for w in wells:
+        for t in dem_sources.copernicus_tiles((w["lon"], w["lat"], w["lon"], w["lat"])):
+            tile_names.add(t)
+
+    tile_files: dict[str, Path] = {}
+    for tname in sorted(tile_names):
+        try:
+            tile_files[tname] = _ensure_copernicus_1deg_tile(tname, cache_dir)
+        except Exception as exc:
+            print(f"Advertencia: tile {tname} omitido ({type(exc).__name__})", file=sys.stderr)
+
+    # Agrupar pozos en sub-bloques de 0,10° (~11 km) para calcular HAND local rápido y consistente
     buckets: dict[tuple[int, int], list[dict[str, Any]]] = {}
     for w in wells:
-        key = (int(math.floor(w["lat"] * 4.0)), int(math.floor(w["lon"] * 4.0)))
+        key = (int(math.floor(w["lat"] * 10.0)), int(math.floor(w["lon"] * 10.0)))
         buckets.setdefault(key, []).append(w)
 
     enriched: list[dict[str, Any]] = []
     for (ilat, ilon), group in sorted(buckets.items()):
         lats = [g["lat"] for g in group]
         lons = [g["lon"] for g in group]
-        bbox = (min(lons) - 0.03, min(lats) - 0.03, max(lons) + 0.03, max(lats) + 0.03)
-        raw_tif = work_dir / f"cop_{ilat}_{ilon}.tif"
-        utm_tif = work_dir / f"cop_utm_{ilat}_{ilon}.tif"
+        minx, miny, maxx, maxy = min(lons) - 0.025, min(lats) - 0.025, max(lons) + 0.025, max(lats) + 0.025
+        center_lon = sum(lons) / len(lons)
+        center_lat = sum(lats) / len(lats)
+        t_cands = dem_sources.copernicus_tiles((center_lon, center_lat, center_lon, center_lat))
+        tile_path = tile_files.get(t_cands[0]) if t_cands else None
+        if tile_path is None:
+            continue
+
+        epsg = utm_epsg(center_lon, center_lat)
+        dst_crs = f"EPSG:{epsg}"
+        utm_tif = work_dir / f"sub_{ilat}_{ilon}.tif"
         try:
-            dem_sources.fetch_copernicus(bbox, raw_tif)
-            epsg = utm_epsg(sum(lons) / len(lons), sum(lats) / len(lats))
-            dst_crs = f"EPSG:{epsg}"
-            with rasterio.open(raw_tif) as src:
+            with rasterio.open(tile_path) as src:
+                w_bounds = (
+                    max(src.bounds.left, minx),
+                    max(src.bounds.bottom, miny),
+                    min(src.bounds.right, maxx),
+                    min(src.bounds.top, maxy),
+                )
+                win = from_bounds(*w_bounds, transform=src.transform)
+                win_data = src.read(1, window=win)
+                win_transform = src.window_transform(win)
                 transform, width, height = calculate_default_transform(
-                    src.crs, dst_crs, src.width, src.height, *src.bounds, resolution=30.0
+                    src.crs, dst_crs, win_data.shape[1], win_data.shape[0], *w_bounds, resolution=30.0
                 )
                 profile = src.profile.copy()
                 profile.update(crs=dst_crs, transform=transform, width=width, height=height, nodata=np.nan)
                 with rasterio.open(utm_tif, "w", **profile) as dst:
                     reproject(
-                        source=rasterio.band(src, 1),
+                        source=win_data,
                         destination=rasterio.band(dst, 1),
-                        src_transform=src.transform,
+                        src_transform=win_transform,
                         src_crs=src.crs,
                         dst_transform=transform,
                         dst_crs=dst_crs,
@@ -91,9 +151,9 @@ def _sample_dem_and_hand_at_wells(
                     if math.isfinite(z_v) and math.isfinite(h_v):
                         enriched.append({**w, "dem_z_m": round(z_v, 2), "hand_m": round(h_v, 2)})
         except Exception as exc:
-            print(f"Advertencia: bloque ({ilat},{ilon}) omitido por error DEM ({type(exc).__name__})", file=sys.stderr)
+            print(f"Advertencia: sub-bloque ({ilat},{ilon}) omitido ({type(exc).__name__})", file=sys.stderr)
             continue
-    return enriched
+    return enriched, len(tile_files)
 
 
 def validate_pairs_and_transects_against_dem(
@@ -104,18 +164,20 @@ def validate_pairs_and_transects_against_dem(
         "Par INTA BE": [],
         "Par INTA GO": [],
         "Par INTA SJ": [],
-        "Transecta El Consuelo": [],
     }
     for w in wells_with_dem:
         st_u = str(w["station"]).strip().upper()
-        if st_u.startswith("BE"):
+        src_u = str(w.get("source") or "").strip().upper()
+        if st_u.startswith("BE-"):
             groups["Par INTA BE"].append(w)
-        elif st_u.startswith("GO"):
+        elif st_u.startswith("GO-"):
             groups["Par INTA GO"].append(w)
-        elif st_u.startswith("SJ"):
+        elif st_u.startswith("SJ-"):
             groups["Par INTA SJ"].append(w)
-        elif "CONSUELO" in st_u or st_u.startswith("EC"):
-            groups["Transecta El Consuelo"].append(w)
+        elif "CONSUELO" in src_u or "CONSUELO" in st_u:
+            # Transectas a1-a3, b1-b3, ..., f1-f3 o etiquetas El Consuelo 1-2-3
+            t_key = f"Transecta El Consuelo ({st_u[0]})" if len(st_u) >= 2 and st_u[1:].isdigit() else "Transecta El Consuelo"
+            groups.setdefault(t_key, []).append(w)
 
     summary: list[dict[str, Any]] = []
     for label, items in groups.items():
@@ -133,6 +195,15 @@ def validate_pairs_and_transects_against_dem(
             "grupo": label,
             "n_puntos": len(ordered),
             "status": "ok",
+            "puntos_ordenados_dem": [
+                {
+                    "etiqueta": p["station"],
+                    "dem_z_m": p["dem_z_m"],
+                    "hand_m": p["hand_m"],
+                    "p50_m": p["p50_m"],
+                }
+                for p in ordered
+            ],
             "bajo_dem_id": low_pt["station"],
             "loma_dem_id": high_pt["station"],
             "delta_z_m": delta_z,
@@ -143,6 +214,24 @@ def validate_pairs_and_transects_against_dem(
             "concordante_napa_mas_somera_en_bajo": delta_p50 > 0,
         })
     return summary
+
+
+def _compute_distance_to_south_window(wells: list[dict[str, Any]]) -> tuple[float | None, float | None]:
+    gj_path = REPO_ROOT / "tests" / "fixtures" / "lotes" / "san_luis_llanura_jrc_5km.geojson"
+    if not gj_path.exists() or not wells:
+        return None, None
+    data = json.loads(gj_path.read_text(encoding="utf-8"))
+    ring = data["features"][0]["geometry"]["coordinates"][0]
+    lons = [float(p[0]) for p in ring]
+    lats = [float(p[1]) for p in ring]
+    c_lon, c_lat = (min(lons) + max(lons)) / 2.0, (min(lats) + max(lats)) / 2.0
+    d_centroide = min(haversine_distance_km(c_lon, c_lat, w["lon"], w["lat"]) for w in wells)
+    d_borde = min(
+        haversine_distance_km(float(p[0]), float(p[1]), w["lon"], w["lat"])
+        for w in wells
+        for p in ring
+    )
+    return round(d_centroide, 1), round(d_borde, 1)
 
 
 def _write_aggregate_scatter_png(
@@ -190,6 +279,12 @@ def _write_aggregate_scatter_png(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Calibración regional privada NAPA vs HAND (sin datos crudos).")
     parser.add_argument("--output-png", type=str, default=None, help="PNG agregado opcional (sin coordenadas).")
+    parser.add_argument(
+        "--cache-dir",
+        type=str,
+        default=str(REPO_ROOT / "data" / "cache" / "copernicus_napa"),
+        help="Caché local de tiles 1° Copernicus GLO-30.",
+    )
     args = parser.parse_args()
 
     xlsx_path = resolve_napa_xlsx_path(read_dotenv=True)
@@ -203,18 +298,22 @@ def main() -> None:
     lt1_all = [w["pct_menor_1m"] for w in wells_reg]
     lt2_all = [w["pct_menor_2m"] for w in wells_reg]
 
-    # Distancia mínima a ventana Sur (sin imprimir coordenadas del pozo)
-    sur_lon, sur_lat = -65.34, -33.90
-    min_dist_km = min(
-        (haversine_distance_km(sur_lon, sur_lat, w["lon"], w["lat"]) for w in wells_reg),
-        default=None,
-    )
+    dist_centroide_km, dist_borde_km = _compute_distance_to_south_window(wells_reg)
+
+    with tempfile.TemporaryDirectory() as td:
+        enriched, n_tiles = _sample_dem_and_hand_at_wells(
+            wells_reg, work_dir=Path(td), cache_dir=Path(args.cache_dir)
+        )
+
+    fit = fit_p50_vs_hand([e["hand_m"] for e in enriched], [e["p50_m"] for e in enriched])
+    pairs = validate_pairs_and_transects_against_dem(enriched)
 
     print("## Calibración regional NAPA vs HAND (reporte agregado, sin datos crudos)")
     print(f"- Fuente: {parsed['citation']}")
     print(f"- Pozos limpios totales (≥ {parsed['min_mediciones']} mediciones con coords): {parsed['n_pozos_limpios']}")
     print(f"- Pozos en región (-36,6..-33,0 / -65,5..-63,3): {parsed['n_pozos_region']}")
     print(f"- Mediciones negativas marcadas como 'agua en superficie': {parsed['n_mediciones_agua_en_superficie']}")
+    print(f"- Tiles 1° Copernicus descargados/cacheados: {n_tiles}")
     if p50_all:
         print(
             f"- Resumen regional P50: P10={np.percentile(p50_all, 10):.2f} m · "
@@ -223,16 +322,12 @@ def main() -> None:
         print(
             f"- Tiempo promedio con napa somera: <1 m = {np.mean(lt1_all):.1f}% · <2 m = {np.mean(lt2_all):.1f}%"
         )
-    if min_dist_km is not None:
-        print(f"- Distancia mínima pozo NAPA a ventana Sur San Luis: {min_dist_km:.1f} km")
-
-    with tempfile.TemporaryDirectory() as td:
-        enriched = _sample_dem_and_hand_at_wells(wells_reg, work_dir=Path(td))
-
-    fit = fit_p50_vs_hand([e["hand_m"] for e in enriched], [e["p50_m"] for e in enriched])
+    if dist_centroide_km is not None:
+        print(
+            f"- Distancia mínima pozo NAPA a ventana Sur (`san_luis_llanura_jrc_5km.geojson`): "
+            f"{dist_centroide_km:.1f} km al centroide ({dist_borde_km:.1f} km al borde más cercano)"
+        )
     print(f"- Ajuste P50_m = a + b * HAND_m: {fit}")
-
-    pairs = validate_pairs_and_transects_against_dem(enriched)
     print("- Validación pares INTA y transectas (orden verificado por DEM/HAND):")
     for p in pairs:
         print(f"  - {p}")
