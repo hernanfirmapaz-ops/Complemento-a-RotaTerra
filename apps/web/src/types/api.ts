@@ -867,3 +867,29 @@ export interface RainfallLadderOut {
   from_cache?: boolean
 }
 
+export interface MonteCarloBandOut {
+  p10: number
+  p50: number
+  p90: number
+}
+
+export interface MonteCarloOut {
+  status: 'ok' | 'running' | 'no_calculado' | string
+  field_id?: string
+  n_realizaciones?: number
+  zona_terreno?: string
+  sigma_dem_m?: number
+  depresion_terreno_ha?: MonteCarloBandOut
+  depresion_terreno_m3?: MonteCarloBandOut
+  escorrentia_q_mm?: MonteCarloBandOut
+  volumen_escurrido_m3?: MonteCarloBandOut
+  rows?: number
+  cols?: number
+  probabilidad_retencion_pct?: (number | null)[]
+  explicacion?: string
+  estimacion?: {
+    tiempo_estimado_total_s?: number
+    ejecutar_en_segundo_plano?: boolean
+  }
+}
+
