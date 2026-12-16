@@ -2245,3 +2245,149 @@ def get_or_compute_rainfall_ladder(
     ladder_dict["return_periods_station"] = get_rem_return_periods(lon, lat)
     return ladder_dict
 
+
+class MonteCarloPreconditionError(ValueError):
+    """Error de precondición (409) cuando el lote no tiene corrida hidrológica previa para Monte Carlo."""
+
+
+def _monte_carlo_path(field_id: str):
+    return store.field_dir(field_id) / "monte_carlo.json"
+
+
+def get_monte_carlo_status(field_id: str) -> dict[str, Any]:
+    """Devuelve el último resultado o estado de Monte Carlo guardado para el lote (#101)."""
+    import json
+
+    store.load_field(field_id)
+    p = _monte_carlo_path(field_id)
+    if not p.exists():
+        return {"status": "no_calculado", "field_id": field_id}
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def _execute_and_save_monte_carlo(
+    field_id: str,
+    *,
+    n_realizations: int | None,
+    seed: int | None,
+    precipitation_mm: float,
+    cn_ii_base: float,
+) -> dict[str, Any]:
+    import json
+
+    from geoprocessing.crs import utm_epsg
+    from geoprocessing.dem.icesat2 import classify_dem_terrain_zone
+    from geoprocessing.hydrology.monte_carlo import (
+        estimate_monte_carlo_runtime_s,
+        run_monte_carlo_uncertainty,
+    )
+
+    field = store.load_field(field_id)
+    store.load_terrain(field_id)
+    dem_path = store.field_dir(field_id) / "dem_utm.tif"
+    if not dem_path.exists():
+        raise store.NotFound("dem_utm.tif")
+
+    dem = Dem.open(dem_path)
+    epsg = utm_epsg(*field["centroid"])
+    mascara = field_mask(field["geometry"], epsg, dem.transform, dem.z.shape)
+
+    zona: str | None = None
+    try:
+        hydro = store.load_hydrology(field_id)
+        zona = ((hydro.get("summary") or {}).get("depression_threshold_d003") or {}).get("zona")
+    except store.NotFound:
+        zona = None
+    if not zona:
+        zona, _ = classify_dem_terrain_zone(dem=dem, mascara_lote=mascara)
+
+    est = estimate_monte_carlo_runtime_s(dem.z.size, n_realizations)
+    mc_raw = run_monte_carlo_uncertainty(
+        dem=dem,
+        mascara_lote=mascara,
+        terrain_zone=zona,
+        cn_ii_base=cn_ii_base,
+        precipitation_mm=precipitation_mm,
+        n_realizations=n_realizations,
+        seed=seed,
+    )
+    prob_grid = mc_raw.pop("probabilidad_retencion_pct")
+    payload = {
+        **mc_raw,
+        "field_id": field_id,
+        "estimacion": est,
+        "rows": int(prob_grid.shape[0]),
+        "cols": int(prob_grid.shape[1]),
+        "probabilidad_retencion_pct": [
+            None if not np.isfinite(v) else float(v) for v in prob_grid.ravel()
+        ],
+    }
+    _monte_carlo_path(field_id).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return payload
+
+
+def run_or_schedule_monte_carlo(
+    field_id: str,
+    *,
+    n_realizations: int | None = None,
+    seed: int | None = None,
+    precipitation_mm: float | None = None,
+    cn_ii_base: float | None = None,
+    background_tasks: Any = None,
+) -> dict[str, Any]:
+    """Ejecuta Monte Carlo (#101) usando el CN II real y lluvia de la última corrida hidrológica (409 si falta)."""
+    import json
+
+    from geoprocessing.hydrology.monte_carlo import estimate_monte_carlo_runtime_s
+
+    store.load_field(field_id)
+    store.load_terrain(field_id)
+    dem_path = store.field_dir(field_id) / "dem_utm.tif"
+    if not dem_path.exists():
+        raise store.NotFound("dem_utm.tif")
+
+    runs = store.list_runoff_runs(field_id)
+    active_run = next((r for r in runs if r.get("is_active")), None) or (runs[-1] if runs else None)
+    if active_run is None:
+        raise MonteCarloPreconditionError(
+            "El lote no tiene ninguna corrida hidrológica ejecutada. Corré primero una lluvia para obtener el CN II real del lote."
+        )
+    cn_res = active_run.get("cn_result") or {}
+    real_cn = cn_res.get("cn_ii_base")
+    real_pp = cn_res.get("precipitation_mm")
+    if real_cn is None or real_pp is None:
+        raise MonteCarloPreconditionError(
+            "La última corrida hidrológica no registra CN II o precipitación válidos para Monte Carlo."
+        )
+
+    eff_cn = float(cn_ii_base) if cn_ii_base is not None else float(real_cn)
+    eff_pp = float(precipitation_mm) if precipitation_mm is not None else float(real_pp)
+
+    dem = Dem.open(dem_path)
+    est = estimate_monte_carlo_runtime_s(dem.z.size, n_realizations)
+
+    if est["ejecutar_en_segundo_plano"] and background_tasks is not None:
+        running_doc = {
+            "status": "running",
+            "field_id": field_id,
+            "estimacion": est,
+        }
+        _monte_carlo_path(field_id).write_text(json.dumps(running_doc, ensure_ascii=False), encoding="utf-8")
+        background_tasks.add_task(
+            _execute_and_save_monte_carlo,
+            field_id,
+            n_realizations=n_realizations,
+            seed=seed,
+            precipitation_mm=eff_pp,
+            cn_ii_base=eff_cn,
+        )
+        return running_doc
+
+    return _execute_and_save_monte_carlo(
+        field_id,
+        n_realizations=n_realizations,
+        seed=seed,
+        precipitation_mm=eff_pp,
+        cn_ii_base=eff_cn,
+    )
+
