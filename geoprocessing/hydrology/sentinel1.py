@@ -900,6 +900,8 @@ def evaluate_sentinel1_for_events(
             "status": "ok",
             "water_detected": detected,
             "water_area_ha": det["water_area_ha"],
+            "agua_permanente_ha": det["agua_permanente_ha"],
+            "agua_efimera_ha": det["agua_efimera_ha"],
             "pasada_elegida": chosen,
             "n_base_seca": len(dry_stacks),
         })
@@ -945,4 +947,60 @@ def evaluate_sentinel1_for_events(
         "vv_dry_median_db": (
             np.nanmedian(np.stack(dry_median_samples, axis=0), axis=0) if dry_median_samples else None
         ),
+    }
+
+
+S1_CAPA_INFORMATIVA_NOTA = (
+    "Observación satelital, no validada en campo; no modifica la probabilidad de anegamiento"
+)
+
+
+def is_s1_informative_layer_enabled() -> bool:
+    """Feature flag ``S1_CAPA_INFORMATIVA`` (por defecto apagada)."""
+    return os.environ.get("S1_CAPA_INFORMATIVA", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def build_sentinel1_informative_layer(
+    s1_eval: dict[str, Any] | None,
+    *,
+    force_enable: bool = False,
+) -> dict[str, Any]:
+    """Construye la capa informativa aparte 'Agua vista por Sentinel-1' sin alterar métricas del lote (D-014)."""
+    if not (force_enable or is_s1_informative_layer_enabled()):
+        return {
+            "habilitada": False,
+            "titulo": "Agua vista por Sentinel-1",
+            "nota": "Capa informativa Sentinel-1 desactivada (S1_CAPA_INFORMATIVA apagada).",
+        }
+
+    if not s1_eval or s1_eval.get("status") != "ok":
+        return {
+            "habilitada": True,
+            "status": "sin_dato",
+            "titulo": "Agua vista por Sentinel-1",
+            "nota": S1_CAPA_INFORMATIVA_NOTA,
+        }
+
+    eventos_ok = [e for e in (s1_eval.get("eventos") or []) if e.get("status") == "ok"]
+    ultimo = eventos_ok[-1] if eventos_ok else {}
+    pasada = ultimo.get("pasada_elegida") or {}
+    rem_st = s1_eval.get("rem_estacion") or {}
+
+    return {
+        "habilitada": True,
+        "status": "ok",
+        "titulo": "Agua vista por Sentinel-1",
+        "fecha_pasada": pasada.get("datetime"),
+        "lluvia_rem": {
+            "estacion": rem_st.get("name") or rem_st.get("nombre"),
+            "estacion_id": rem_st.get("id"),
+            "mm": ultimo.get("precipitacion_mm"),
+            "fecha": ultimo.get("fecha_lluvia"),
+            "distancia_km": rem_st.get("distance_km") if rem_st.get("distance_km") is not None else rem_st.get("distancia_km"),
+        },
+        "clases": {
+            "agua_permanente_ha": round(float(ultimo.get("agua_permanente_ha") or 0.0), 4),
+            "agua_efimera_ha": round(float(ultimo.get("agua_efimera_ha") or 0.0), 4),
+        },
+        "nota": S1_CAPA_INFORMATIVA_NOTA,
     }

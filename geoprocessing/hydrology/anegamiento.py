@@ -34,9 +34,6 @@ from geoprocessing.supuestos import (
     SUPUESTO_ANEGAMIENTO_UMBRAL_BAJA_MAX,
     SUPUESTO_ANEGAMIENTO_UMBRAL_MEDIA_MAX,
     SUPUESTO_JRC_MIN_OCURRENCIA_PCT,
-    SUPUESTO_S1_DELTA_PROB_AGUA_PERMANENTE,
-    SUPUESTO_S1_DELTA_PROB_SECO_OSCURO,
-    SUPUESTO_S1_MIN_LLUVIAS_SECO_OSCURO,
 )
 
 NOTA_F_AGUA_PARCIAL_SIN_S1 = "F_agua parcial: sin Sentinel-1"
@@ -64,60 +61,14 @@ def evaluate_water_signal(
     sentinel1_water_detected: bool | None = None,
     gfm_or_s2_water_detected: bool | None = None,
     sentinel1_note: str | None = None,
-    *,
-    sentinel1_evidence_class: str | None = None,
-    sentinel1_dry_rain_count: int = 0,
 ) -> dict[str, Any]:
-    """Evalúa F_agua combinando JRC histórico y evidencia SAR Sentinel-1 (sin filtrar ni eliminar bajos)."""
+    """Evalúa F_agua combinando JRC histórico y evidencia SAR Sentinel-1 / GFM-S2."""
     jrc_sat = max(1.0, float(SUPUESTO_ANEGAMIENTO_JRC_SATURACION_PCT.valor))
     sin_s1_techo = float(SUPUESTO_ANEGAMIENTO_F_AGUA_SIN_S1_TECHO.valor)
-    min_dry_rains = int(SUPUESTO_S1_MIN_LLUVIAS_SECO_OSCURO.valor)
-    delta_perm = float(SUPUESTO_S1_DELTA_PROB_AGUA_PERMANENTE.valor)
-    delta_seco = float(SUPUESTO_S1_DELTA_PROB_SECO_OSCURO.valor)
 
     has_jrc = jrc_occurrence_pct is not None and np.isfinite(float(jrc_occurrence_pct))
     jrc_val = max(0.0, float(jrc_occurrence_pct)) if has_jrc else None
     jrc_score = _clamp01(jrc_val / jrc_sat) if jrc_val is not None else None
-
-    # Etiqueta y ajuste de evidencia Sentinel-1 (evidencia, nunca filtro)
-    etiqueta_bajo: str | None = None
-    if sentinel1_evidence_class == "agua_permanente":
-        etiqueta_bajo = "agua permanente según Sentinel-1"
-    elif sentinel1_evidence_class == "agua_efimera":
-        etiqueta_bajo = "agua efímera según Sentinel-1"
-    elif sentinel1_evidence_class == "seco_oscuro" and int(sentinel1_dry_rain_count) >= min_dry_rains:
-        etiqueta_bajo = f"bajo seco según Sentinel-1 ({int(sentinel1_dry_rain_count)} lluvias)"
-
-    if has_jrc and sentinel1_evidence_class == "agua_permanente":
-        boosted = _clamp01(float(jrc_score) + delta_perm)
-        return {
-            "senal": "F_agua",
-            "estado": "completo",
-            "score_min": round(boosted, 4),
-            "score_max": round(boosted, 4),
-            "jrc_ocurrencia_pct": round(float(jrc_val), 2),
-            "sentinel1_evento_agua": True,
-            "sentinel1_clase": "agua_permanente",
-            "etiqueta_bajo": etiqueta_bajo,
-            "gfm_o_s2_agua": gfm_or_s2_water_detected,
-            "nota": sentinel1_note or f"JRC + Sentinel-1 ({etiqueta_bajo}).",
-        }
-
-    if has_jrc and sentinel1_evidence_class == "seco_oscuro" and int(sentinel1_dry_rain_count) >= min_dry_rains:
-        reduced = _clamp01(float(jrc_score) + delta_seco)
-        return {
-            "senal": "F_agua",
-            "estado": "completo",
-            "score_min": round(reduced, 4),
-            "score_max": round(reduced, 4),
-            "jrc_ocurrencia_pct": round(float(jrc_val), 2),
-            "sentinel1_evento_agua": False,
-            "sentinel1_clase": "seco_oscuro",
-            "sentinel1_lluvias_seco": int(sentinel1_dry_rain_count),
-            "etiqueta_bajo": etiqueta_bajo,
-            "gfm_o_s2_agua": gfm_or_s2_water_detected,
-            "nota": sentinel1_note or f"{etiqueta_bajo}: probabilidad reducida, bajo conservado.",
-        }
 
     if has_jrc and sentinel1_water_detected is not None:
         s1_score = 1.0 if sentinel1_water_detected else 0.0
@@ -130,8 +81,6 @@ def evaluate_water_signal(
             "score_max": round(combined, 4),
             "jrc_ocurrencia_pct": round(float(jrc_val), 2),
             "sentinel1_evento_agua": sentinel1_water_detected,
-            "sentinel1_clase": sentinel1_evidence_class,
-            "etiqueta_bajo": etiqueta_bajo,
             "gfm_o_s2_agua": gfm_or_s2_water_detected,
             "nota": sentinel1_note or "JRC + Sentinel-1 disponibles.",
         }
@@ -149,7 +98,6 @@ def evaluate_water_signal(
             "score_max": round(_clamp01(score_max), 4),
             "jrc_ocurrencia_pct": round(float(jrc_val), 2),
             "sentinel1_evento_agua": None,
-            "etiqueta_bajo": None,
             "gfm_o_s2_agua": gfm_or_s2_water_detected,
             "nota": f"{s1_msg} (evaluada solo con JRC: {jrc_val:.1f}%).",
         }
@@ -323,8 +271,6 @@ def compute_ponding_probability(
     jrc_occurrence_pct: float | None,
     sentinel1_water_detected: bool | None = None,
     sentinel1_note: str | None = None,
-    sentinel1_evidence_class: str | None = None,
-    sentinel1_dry_rain_count: int = 0,
     gfm_or_s2_water_detected: bool | None = None,
     soil_group: str | None = None,
     limiting_layer: bool = False,
@@ -340,8 +286,6 @@ def compute_ponding_probability(
         sentinel1_water_detected=sentinel1_water_detected,
         gfm_or_s2_water_detected=gfm_or_s2_water_detected,
         sentinel1_note=sentinel1_note,
-        sentinel1_evidence_class=sentinel1_evidence_class,
-        sentinel1_dry_rain_count=sentinel1_dry_rain_count,
     )
     f_suelo = evaluate_soil_signal(
         soil_group=soil_group,

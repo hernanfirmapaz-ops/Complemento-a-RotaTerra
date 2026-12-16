@@ -618,46 +618,50 @@ def test_regla_tres_clases_laguna_permanente_arena_seca_y_bajo_efimero(tmp_path:
     assert hist_png.exists() and hist_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_sentinel1_como_evidencia_f_agua_brier_y_calibracion():
+def test_sentinel1_como_evidencia_f_agua_brier_y_calibracion(monkeypatch):
     from geoprocessing.hydrology.anegamiento import compute_ponding_probability, evaluate_water_signal
 
-    # 1. agua_permanente -> sube probabilidad en F_agua
-    f_perm = evaluate_water_signal(
-        jrc_occurrence_pct=20.0,
-        sentinel1_water_detected=True,
-        sentinel1_evidence_class="agua_permanente",
-    )
-    f_solo_jrc = evaluate_water_signal(jrc_occurrence_pct=20.0, sentinel1_water_detected=None)
-    assert f_perm["score_min"] > f_solo_jrc["score_min"]
+    # D-014: F_agua y probabilidad de anegamiento son IDÉNTICAS con y sin capa informativa Sentinel-1
+    f_sin_s1 = evaluate_water_signal(jrc_occurrence_pct=20.0, sentinel1_water_detected=None)
+    p_sin_s1 = compute_ponding_probability(jrc_occurrence_pct=20.0, sentinel1_water_detected=None, soil_group="A")
+    assert f_sin_s1["score_min"] == 0.8
+    assert p_sin_s1["es_banda"] is True
 
-    # 2. seco_oscuro visto en >= 2 lluvias -> baja probabilidad y conserva etiqueta
-    f_seco = evaluate_water_signal(
-        jrc_occurrence_pct=20.0,
-        sentinel1_water_detected=False,
-        sentinel1_evidence_class="seco_oscuro",
-        sentinel1_dry_rain_count=3,
-    )
-    assert f_seco["score_min"] < f_solo_jrc["score_min"]
-    assert f_seco["etiqueta_bajo"] == "bajo seco según Sentinel-1 (3 lluvias)"
+    # Capa informativa detrás de S1_CAPA_INFORMATIVA (apagada por defecto)
+    monkeypatch.delenv("S1_CAPA_INFORMATIVA", raising=False)
+    assert s1.is_s1_informative_layer_enabled() is False
+    capa_off = s1.build_sentinel1_informative_layer({"status": "ok", "eventos": []})
+    assert capa_off["habilitada"] is False
 
-    # Con 1 sola lluvia (< 2) no aplica la reducción de >= N lluvias
-    f_seco_1 = evaluate_water_signal(
-        jrc_occurrence_pct=20.0,
-        sentinel1_water_detected=False,
-        sentinel1_evidence_class="seco_oscuro",
-        sentinel1_dry_rain_count=1,
-    )
-    assert f_seco_1["etiqueta_bajo"] is None
-
-    # 3. Sin imagen -> sin cambio ("sin dato Sentinel-1"), nunca "baja" por omisión
-    prob_sin = compute_ponding_probability(
-        jrc_occurrence_pct=20.0,
-        sentinel1_water_detected=None,
-        sentinel1_note=s1.SIN_DATO_SENTINEL1,
-        soil_group="A",
-    )
-    assert prob_sin["es_banda"] is True
-    assert s1.SIN_DATO_SENTINEL1 in prob_sin["senales"]["F_agua"]["nota"]
+    monkeypatch.setenv("S1_CAPA_INFORMATIVA", "1")
+    assert s1.is_s1_informative_layer_enabled() is True
+    capa_on = s1.build_sentinel1_informative_layer({
+        "status": "ok",
+        "rem_estacion": {"id": 5, "name": "Batavia", "distance_km": 18.4},
+        "eventos": [
+            {
+                "status": "ok",
+                "fecha_lluvia": "2024-02-04",
+                "precipitacion_mm": 68.0,
+                "agua_permanente_ha": 12.5,
+                "agua_efimera_ha": 3.2,
+                "pasada_elegida": {"datetime": "2024-02-05T09:00:00Z"},
+            }
+        ],
+    })
+    assert capa_on["habilitada"] is True
+    assert capa_on["titulo"] == "Agua vista por Sentinel-1"
+    assert capa_on["fecha_pasada"] == "2024-02-05T09:00:00Z"
+    assert capa_on["lluvia_rem"]["estacion"] == "Batavia"
+    assert capa_on["lluvia_rem"]["mm"] == 68.0
+    assert capa_on["lluvia_rem"]["distancia_km"] == 18.4
+    assert capa_on["clases"]["agua_permanente_ha"] == 12.5
+    assert capa_on["clases"]["agua_efimera_ha"] == 3.2
+    assert capa_on["nota"] == "Observación satelital, no validada en campo; no modifica la probabilidad de anegamiento"
+    # La probabilidad del lote no cambia con la capa informativa activa
+    p_con_capa = compute_ponding_probability(jrc_occurrence_pct=20.0, sentinel1_water_detected=None, soil_group="A")
+    assert p_con_capa["prob_min"] == p_sin_s1["prob_min"]
+    assert p_con_capa["prob_max"] == p_sin_s1["prob_max"]
 
     # 4. Brier score, curva de calibración y caída de prob. media en falsas alarmas sin eliminarlas
     shape = (10, 10)
