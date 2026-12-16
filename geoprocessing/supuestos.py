@@ -1587,3 +1587,20 @@ SUPUESTO_MC_TIEMPO_REF_POR_40K_CELDAS_S = Supuesto(
 
 
 
+SUPUESTO_NAPA_MIN_MEDICIONES = Supuesto(
+    clave="napa_min_mediciones",
+    valor=12,
+    unidad="mediciones",
+    motivo="Cantidad mínima de mediciones temporales por pozo en la base NAPA para calcular percentiles P10/P50/P90 y ajuste HAND (#40).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA = Supuesto(
+    clave="napa_hand_umbral_cauce_ha",
+    valor=50.0,
+    unidad="ha",
+    motivo="Área de aporte mínima para definir celdas de drenaje al calcular HAND (Height Above Nearest Drainage) en la calibración regional NAPA (#40).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
