@@ -751,6 +751,10 @@ def evaluate_sentinel1_for_events(
     combined_efimera_mask: np.ndarray | None = None
     combined_permanente_mask: np.ndarray | None = None
     combined_seco_oscuro_mask: np.ndarray | None = None
+    seco_oscuro_count_grid: np.ndarray | None = None
+    permanente_count_grid: np.ndarray | None = None
+    efimera_count_grid: np.ndarray | None = None
+    valid_image_count_grid: np.ndarray | None = None
     dry_median_samples: list[np.ndarray] = []
     n_con_pasada_48h = 0
     n_con_pasada_post_48h = 0
@@ -867,6 +871,26 @@ def evaluate_sentinel1_for_events(
         combined_seco_oscuro_mask = (
             ev_seco.copy() if combined_seco_oscuro_mask is None else (combined_seco_oscuro_mask | ev_seco)
         )
+        seco_oscuro_count_grid = (
+            ev_seco.astype(np.int32)
+            if seco_oscuro_count_grid is None
+            else (seco_oscuro_count_grid + ev_seco.astype(np.int32))
+        )
+        permanente_count_grid = (
+            ev_perm.astype(np.int32)
+            if permanente_count_grid is None
+            else (permanente_count_grid + ev_perm.astype(np.int32))
+        )
+        efimera_count_grid = (
+            ev_efi.astype(np.int32)
+            if efimera_count_grid is None
+            else (efimera_count_grid + ev_efi.astype(np.int32))
+        )
+        valid_image_count_grid = (
+            ev_valid.astype(np.int32)
+            if valid_image_count_grid is None
+            else (valid_image_count_grid + ev_valid.astype(np.int32))
+        )
         if vv_dry_med is not None:
             dry_median_samples.append(vv_dry_med)
         any_water_detected = detected if any_water_detected is None else (any_water_detected or detected)
@@ -876,6 +900,8 @@ def evaluate_sentinel1_for_events(
             "status": "ok",
             "water_detected": detected,
             "water_area_ha": det["water_area_ha"],
+            "agua_permanente_ha": det["agua_permanente_ha"],
+            "agua_efimera_ha": det["agua_efimera_ha"],
             "pasada_elegida": chosen,
             "n_base_seca": len(dry_stacks),
         })
@@ -914,7 +940,67 @@ def evaluate_sentinel1_for_events(
         "combined_efimera_mask": combined_efimera_mask,
         "combined_permanente_mask": combined_permanente_mask,
         "combined_seco_oscuro_mask": combined_seco_oscuro_mask,
+        "seco_oscuro_count_grid": seco_oscuro_count_grid,
+        "permanente_count_grid": permanente_count_grid,
+        "efimera_count_grid": efimera_count_grid,
+        "valid_image_count_grid": valid_image_count_grid,
         "vv_dry_median_db": (
             np.nanmedian(np.stack(dry_median_samples, axis=0), axis=0) if dry_median_samples else None
         ),
+    }
+
+
+S1_CAPA_INFORMATIVA_NOTA = (
+    "Observación satelital, no validada en campo; no modifica la probabilidad de anegamiento"
+)
+
+
+def is_s1_informative_layer_enabled() -> bool:
+    """Feature flag ``S1_CAPA_INFORMATIVA`` (por defecto apagada)."""
+    return os.environ.get("S1_CAPA_INFORMATIVA", "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def build_sentinel1_informative_layer(
+    s1_eval: dict[str, Any] | None,
+    *,
+    force_enable: bool = False,
+) -> dict[str, Any]:
+    """Construye la capa informativa aparte 'Agua vista por Sentinel-1' sin alterar métricas del lote (D-014)."""
+    if not (force_enable or is_s1_informative_layer_enabled()):
+        return {
+            "habilitada": False,
+            "titulo": "Agua vista por Sentinel-1",
+            "nota": "Capa informativa Sentinel-1 desactivada (S1_CAPA_INFORMATIVA apagada).",
+        }
+
+    if not s1_eval or s1_eval.get("status") != "ok":
+        return {
+            "habilitada": True,
+            "status": "sin_dato",
+            "titulo": "Agua vista por Sentinel-1",
+            "nota": S1_CAPA_INFORMATIVA_NOTA,
+        }
+
+    eventos_ok = [e for e in (s1_eval.get("eventos") or []) if e.get("status") == "ok"]
+    ultimo = eventos_ok[-1] if eventos_ok else {}
+    pasada = ultimo.get("pasada_elegida") or {}
+    rem_st = s1_eval.get("rem_estacion") or {}
+
+    return {
+        "habilitada": True,
+        "status": "ok",
+        "titulo": "Agua vista por Sentinel-1",
+        "fecha_pasada": pasada.get("datetime"),
+        "lluvia_rem": {
+            "estacion": rem_st.get("name") or rem_st.get("nombre"),
+            "estacion_id": rem_st.get("id"),
+            "mm": ultimo.get("precipitacion_mm"),
+            "fecha": ultimo.get("fecha_lluvia"),
+            "distancia_km": rem_st.get("distance_km") if rem_st.get("distance_km") is not None else rem_st.get("distancia_km"),
+        },
+        "clases": {
+            "agua_permanente_ha": round(float(ultimo.get("agua_permanente_ha") or 0.0), 4),
+            "agua_efimera_ha": round(float(ultimo.get("agua_efimera_ha") or 0.0), 4),
+        },
+        "nota": S1_CAPA_INFORMATIVA_NOTA,
     }
