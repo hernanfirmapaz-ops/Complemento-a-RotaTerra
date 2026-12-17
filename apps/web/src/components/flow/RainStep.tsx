@@ -51,6 +51,16 @@ export function RainStep({
     { value: '130', label: 'Crítico 130 mm', sublabel: 'Lluvia severa' },
   ]
 
+  const idfData = ladderData?.return_periods_station?.idf ?? null
+  const idfKeys = ['T2', 'T5', 'T10', 'T25', 'T50'] as const
+  const activeIdfKey = idfData
+    ? idfKeys.find((k) => {
+        const q = idfData.quantiles_24h?.[k]
+        return q && Math.abs(Math.round(q.mm) - Math.round(stormMm)) <= 1
+      }) ?? null
+    : null
+  const activeIdfQuantile = activeIdfKey && idfData ? idfData.quantiles_24h?.[activeIdfKey] ?? null : null
+
   return (
     <div className={`rain-step ${className}`}>
       <div className="step-header">
@@ -80,6 +90,88 @@ export function RainStep({
           disabled={busy}
         />
       </div>
+
+      {idfData && (
+        <div
+          className="rain-idf-block"
+          data-testid="idf-return-period-selector"
+          style={{
+            marginTop: '0.75rem',
+            padding: '0.65rem 0.75rem',
+            borderRadius: '0.5rem',
+            border: '1px solid #e2e8f0',
+            backgroundColor: '#f8fafc',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#1e293b' }}>
+              Lluvia de diseño IDF (24 h) · {idfData.station_name} ({idfData.distance_km} km)
+            </span>
+            <span style={{ fontSize: '0.75rem', color: '#475569' }}>
+              {idfData.n_local_years} años completos
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+            {idfKeys.map((tKey) => {
+              const q = idfData.quantiles_24h?.[tKey]
+              if (!q) return null
+              const isSelected = activeIdfKey === tKey
+              const roundedMm = Math.min(150, Math.max(5, Math.round(q.mm)))
+              return (
+                <button
+                  key={tKey}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onSelectMm(roundedMm)}
+                  data-testid={`idf-btn-${tKey}`}
+                  style={{
+                    padding: '0.35rem 0.55rem',
+                    fontSize: '0.78rem',
+                    borderRadius: '0.375rem',
+                    border: isSelected ? '1.5px solid #0284c7' : '1px solid #cbd5e1',
+                    backgroundColor: isSelected ? '#e0f2fe' : '#ffffff',
+                    color: '#0f172a',
+                    cursor: busy ? 'not-allowed' : 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.3rem',
+                  }}
+                >
+                  <strong>{tKey}</strong>
+                  <span>{q.mm.toFixed(1)} mm</span>
+                  {q.extrapolado && (
+                    <span
+                      style={{
+                        fontSize: '0.68rem',
+                        padding: '0.05rem 0.3rem',
+                        borderRadius: '0.25rem',
+                        backgroundColor: '#fef3c7',
+                        color: '#92400e',
+                        fontWeight: 600,
+                      }}
+                    >
+                      extrapolado
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          {activeIdfQuantile && (
+            <div style={{ marginTop: '0.45rem', fontSize: '0.76rem', color: '#334155' }}>
+              <span>
+                IC 95 %: {activeIdfQuantile.ic_95_mm[0].toFixed(1)}–{activeIdfQuantile.ic_95_mm[1].toFixed(1)} mm
+                {' '}({activeIdfQuantile.intensidad_mm_h.toFixed(2)} mm/h)
+              </span>
+              {activeIdfQuantile.extrapolado && (
+                <span style={{ marginLeft: '0.45rem', color: '#92400e', fontWeight: 600 }}>
+                  · extrapolado (T &gt; 2·n={2 * idfData.n_local_years} años)
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Más opciones técnicas plegadas */}
       <div className="rain-advanced-details">

@@ -1631,3 +1631,49 @@ SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA = Supuesto(
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
+
+# --- Curvas IDF (Intensidad-Duración-Frecuencia) REM San Luis (#81) ---
+SUPUESTO_REM_MIN_HORAS_DIA = Supuesto(
+    clave="rem_min_horas_dia",
+    valor=20,
+    unidad="horas/día",
+    motivo="Mínimo de horas registradas en un día para considerarlo válido al extraer máximos horarios y diarios REM (relevamiento REM del 02/12, #81).",
+    fuente_referencia="relevamiento REM 02/12 (#81)",
+    editable=True,
+)
+
+SUPUESTO_IDF_DURACIONES_HORAS = Supuesto(
+    clave="idf_duraciones_horas",
+    valor=(1, 2, 3, 6, 12, 24),
+    unidad="horas",
+    motivo="Duraciones estándar de tormenta para construir curvas IDF horarias a partir de registros pphora de la REM (#81).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_IDF_PERIODOS_RETORNO = Supuesto(
+    clave="idf_periodos_retorno",
+    valor=(2, 5, 10, 25, 50),
+    unidad="años",
+    motivo="Períodos de retorno de diseño (T2, T5, T10, T25, T50) expuestos en la API y en el selector de lluvia (#81).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_IDF_FACTOR_MAX_T_REGISTRO = Supuesto(
+    clave="idf_factor_max_t_registro",
+    valor=2,
+    unidad="adimensional (T / n_años)",
+    motivo="Regla de extrapolación: todo período de retorno T > 2·n años de registro completo se etiqueta explícitamente como 'extrapolado' (#81).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_IDF_Z_IC95 = Supuesto(
+    clave="idf_z_ic95",
+    valor=1.95996,
+    unidad="adimensional",
+    motivo="Cuantil normal bilateral para intervalo de confianza del 95 % en el ajuste Gumbel (#81).",
+    fuente_referencia="distribución normal estándar (α = 0,05)",
+    editable=False,
+)
