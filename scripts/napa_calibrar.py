@@ -30,7 +30,9 @@ from geoprocessing.dem import sources as dem_sources  # noqa: E402
 from geoprocessing.dem.terrain import Dem  # noqa: E402
 from geoprocessing.hydrology.napa import (  # noqa: E402
     cluster_wells_by_site,
+    compute_global_pixel_key,
     compute_hand_grid,
+    compute_within_site_pairs,
     fit_p50_vs_hand,
     fit_within_site_hand,
     parse_napa_workbook,
@@ -156,7 +158,7 @@ def _sample_dem_and_hand_at_wells(
                             **w,
                             "dem_z_m": round(z_v, 2),
                             "hand_m": round(h_v, 2),
-                            "dem_pixel_key": (dst_crs, r_i, c_i),
+                            "dem_pixel_key": compute_global_pixel_key(w["lon"], w["lat"], dst_crs=dst_crs),
                         })
         except Exception as exc:
             print(f"Advertencia: sub-bloque ({ilat},{ilon}) omitido ({type(exc).__name__})", file=sys.stderr)
@@ -318,6 +320,7 @@ def main() -> None:
     pares_excluidos = [p for s in sites for p in s["pares_mismo_pixel"]]
     fit_within_p50 = fit_within_site_hand(sites, y_key="p50_m")
     fit_within_1m = fit_within_site_hand(sites, y_key="pct_menor_1m")
+    within_pairs = compute_within_site_pairs(sites)
     pairs = validate_pairs_and_transects_against_dem(enriched)
 
     sigma_llanura = float(SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor)
@@ -344,9 +347,10 @@ def main() -> None:
         )
     print(f"- Ajuste global P50_m = a + b * HAND_m: {fit}")
     print(f"- Clústeres de sitio (≤ 5 km): {len(sites)} totales · sitios con ≥2 pozos distintos: {fit_within_p50.get('n_sitios', 0)}")
-    print(f"- Pares excluidos por caer en el mismo píxel 30 m ({len(pares_excluidos)}): {pares_excluidos}")
+    print(f"- Grupos/pares promediados por caer en el mismo píxel global 30 m ({len(pares_excluidos)}): {pares_excluidos}")
     print(f"- Modelo con efecto de sitio P50 = a_sitio + b·HAND: {fit_within_p50}")
     print(f"- Modelo con efecto de sitio %<1m = a_sitio + b·HAND: {fit_within_1m}")
+    print(f"- Análisis por pares (misma transecta o ≤ 1 km): {within_pairs}")
     print(f"- Referencia error DEM D-012 llanura (σ={sigma_llanura:.2f} m, √2·σ={sigma_diff:.2f} m):")
     print("- Validación pares INTA y transectas (orden verificado por DEM/HAND):")
     for p in pairs:

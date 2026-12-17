@@ -430,12 +430,27 @@ def _haversine_km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
     return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
+def compute_global_pixel_key(
+    lon: float,
+    lat: float,
+    *,
+    dst_crs: str = "EPSG:32720",
+    pixel_size_m: float = 30.0,
+) -> tuple[str, int, int]:
+    """Clave global de píxel de 30 m en grilla proyectada común (evita colisiones por recorte local)."""
+    from pyproj import Transformer
+
+    tr = Transformer.from_crs("EPSG:4326", dst_crs, always_xy=True)
+    x_u, y_u = tr.transform(lon, lat)
+    return (dst_crs, math.floor(x_u / pixel_size_m), math.floor(y_u / pixel_size_m))
+
+
 def cluster_wells_by_site(
     wells: list[dict[str, Any]],
     *,
     max_dist_km: float | None = None,
 ) -> list[dict[str, Any]]:
-    """Agrupa pozos por cercanía (<= ``max_dist_km``, 5 km) y excluye pares en el mismo píxel 30 m."""
+    """Agrupa pozos por cercanía (<= ``max_dist_km``, 5 km) y promedia los que comparten píxel 30 m."""
     eff_dist = float(max_dist_km if max_dist_km is not None else SUPUESTO_NAPA_RADIO_SITIO_KM.valor)
     n = len(wells)
     visited = [False] * n
@@ -458,18 +473,31 @@ def cluster_wells_by_site(
                         visited[j] = True
                         queue.append(j)
 
-        # Detectar y excluir pares en el mismo píxel de 30 m (no distinguibles por HAND/DEM)
-        seen_pixels: dict[tuple[Any, ...], str] = {}
-        distinct_wells: list[dict[str, Any]] = []
-        same_pixel_pairs: list[str] = []
+        # Agrupar pozos que caen realmente en el mismo píxel global de 30 m y promediar su P50
+        by_pixel: dict[tuple[Any, ...], list[dict[str, Any]]] = {}
+        no_pixel: list[dict[str, Any]] = []
         for w in comp:
             px_key = w.get("dem_pixel_key")
-            if px_key is not None and px_key in seen_pixels:
-                same_pixel_pairs.append(f"{seen_pixels[px_key]} / {w['station']}")
+            if px_key is None:
+                no_pixel.append(w)
+            else:
+                by_pixel.setdefault(px_key, []).append(w)
+
+        distinct_wells: list[dict[str, Any]] = list(no_pixel)
+        same_pixel_pairs: list[str] = []
+        for px_key, grp in by_pixel.items():
+            if len(grp) == 1:
+                distinct_wells.append(grp[0])
                 continue
-            if px_key is not None:
-                seen_pixels[px_key] = str(w["station"])
-            distinct_wells.append(w)
+            same_pixel_pairs.append(" / ".join(str(g["station"]) for g in grp))
+            merged = dict(grp[0])
+            merged["station"] = " + ".join(str(g["station"]) for g in grp)
+            merged["p50_m"] = round(sum(float(g["p50_m"]) for g in grp) / len(grp), 3)
+            for opt_k in ("pct_menor_1m", "pct_menor_2m", "hand_m", "dem_z_m"):
+                vals = [float(g[opt_k]) for g in grp if g.get(opt_k) is not None]
+                if vals:
+                    merged[opt_k] = round(sum(vals) / len(vals), 3)
+            distinct_wells.append(merged)
 
         sources = sorted({str(w.get("source") or "").strip() for w in comp if w.get("source")})
         clusters.append({
@@ -481,6 +509,72 @@ def cluster_wells_by_site(
             "wells": distinct_wells,
         })
     return clusters
+
+
+def _transect_group_key(w: dict[str, Any]) -> str | None:
+    st_u = str(w.get("station") or "").strip().upper()
+    src_u = str(w.get("source") or "").strip().upper()
+    for prefix in ("BE-", "GO-", "SJ-"):
+        if st_u.startswith(prefix):
+            return prefix
+    if "CONSUELO" in src_u or "CONSUELO" in st_u:
+        if len(st_u) >= 2 and st_u[1:].isdigit():
+            return f"CONSUELO_{st_u[0]}"
+    return None
+
+
+def compute_within_site_pairs(
+    sites: list[dict[str, Any]],
+    *,
+    max_pair_dist_km: float = 1.0,
+) -> dict[str, Any]:
+    """Calcula ΔP50 vs ΔHAND solo en pares de una misma transecta o separados por <= 1 km."""
+    pair_rows: list[dict[str, Any]] = []
+    for site in sites:
+        ws = [w for w in site.get("wells", []) if w.get("hand_m") is not None and w.get("p50_m") is not None]
+        for idx_a in range(len(ws)):
+            for idx_b in range(idx_a + 1, len(ws)):
+                wa, wb = ws[idx_a], ws[idx_b]
+                dist_km = _haversine_km(wa["lon"], wa["lat"], wb["lon"], wb["lat"])
+                ta, tb = _transect_group_key(wa), _transect_group_key(wb)
+                same_transect = (ta is not None and ta == tb)
+                if not same_transect and dist_km > max_pair_dist_km:
+                    continue
+                ha, hb = float(wa["hand_m"]), float(wb["hand_m"])
+                if abs(hb - ha) <= 1e-6:
+                    continue
+                if ha < hb:
+                    low_w, high_w = wa, wb
+                else:
+                    low_w, high_w = wb, wa
+                d_hand = float(high_w["hand_m"]) - float(low_w["hand_m"])
+                d_p50 = float(high_w["p50_m"]) - float(low_w["p50_m"])
+                pair_rows.append({
+                    "bajo": str(low_w["station"]),
+                    "loma": str(high_w["station"]),
+                    "dist_km": round(dist_km, 3),
+                    "misma_transecta": same_transect,
+                    "delta_hand_m": round(d_hand, 2),
+                    "delta_p50_m": round(d_p50, 3),
+                    "delta_p50_por_m_hand": round(d_p50 / d_hand, 3),
+                })
+
+    if not pair_rows:
+        return {"status": "insuficiente", "n_pares": 0}
+
+    slopes = sorted(p["delta_p50_por_m_hand"] for p in pair_rows)
+    deltas = sorted(p["delta_p50_m"] for p in pair_rows)
+    concordantes = sum(1 for p in pair_rows if p["delta_p50_m"] > 0)
+    return {
+        "status": "ok",
+        "n_pares": len(pair_rows),
+        "pares_concordantes": concordantes,
+        "pct_concordantes": round(100.0 * concordantes / len(pair_rows), 1),
+        "mediana_delta_p50_por_m_hand": round(float(np.median(slopes)), 3),
+        "rango_delta_p50_por_m_hand": [slopes[0], slopes[-1]],
+        "mediana_delta_p50_m": round(float(np.median(deltas)), 3),
+        "rango_delta_p50_m": [deltas[0], deltas[-1]],
+    }
 
 
 def fit_within_site_hand(
