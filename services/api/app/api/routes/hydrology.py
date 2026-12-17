@@ -333,6 +333,66 @@ def obtener_curvas_idf(field_id: str):
         raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
 
 
+@router.get("/wind-erosion")
+def obtener_erosion_eolica(
+    field_id: str,
+    crop_code: str = Query("soja_maiz_sd_buena", description="Código de cultivo/manejo para cobertura mínima recomendada"),
+    ndvi: float | None = Query(None, description="NDVI medio del lote (solo cobertura verde)"),
+    ndti: float | None = Query(None, description="NDTI medio del lote (rastrojo seco SWIR)"),
+    declared_cover_pct: float | None = Query(None, description="Cobertura declarada (%) si no hay NDTI"),
+):
+    """Evalúa el riesgo de erosión eólica RWEQ del lote y cobertura mínima recomendada (#93)."""
+    import json
+    import math
+
+    try:
+        field = store.load_field(field_id)
+        lon, lat = field.get("centroid", (-65.5046, -33.6786))
+        area_ha = float(field.get("area_ha") or 50.0)
+        field_length_m = max(50.0, math.sqrt(area_ha * 10000.0))
+
+        soil_path = store.field_dir(field_id) / "soil.json"
+        sand, silt, clay, om = 75.0, 15.0, 10.0, None
+        if soil_path.exists():
+            soil = json.loads(soil_path.read_text(encoding="utf-8"))
+            sand = float(soil.get("sand_pct") or sand)
+            silt = float(soil.get("silt_pct") or silt)
+            clay = float(soil.get("clay_pct") or clay)
+            om = float(soil["om_pct"]) if soil.get("om_pct") is not None else None
+
+        from geoprocessing.agronomy.erosion_eolica import (
+            compute_field_wind_erosion,
+            fetch_nasa_power_hourly_wind,
+        )
+
+        wind_data = fetch_nasa_power_hourly_wind(lon, lat, "20240801", "20240930")
+        if wind_data is None:
+            return {
+                "status": "sin_datos_viento",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "nota": "No se pudo consultar viento horario NASA POWER (~55 km).",
+            }
+
+        res = compute_field_wind_erosion(
+            sand_pct=sand,
+            silt_pct=silt,
+            clay_pct=clay,
+            om_pct=om,
+            hourly_ws10m_ms=wind_data["hourly_ws10m_ms"],
+            field_length_m=field_length_m,
+            ndvi=ndvi,
+            ndti=ndti,
+            declared_cover_pct=declared_cover_pct,
+            crop_code=crop_code,
+            wind_source_label=wind_data["fuente"],
+            wind_resolution_label=wind_data["resolucion"],
+        )
+        return {"field_id": field_id, **res}
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+
+
 @router.get("/monte-carlo")
 def obtener_monte_carlo(field_id: str):
     """Retorna el último resultado o estado de la simulación Monte Carlo (#101)."""
