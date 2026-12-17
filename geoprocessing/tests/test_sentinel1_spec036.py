@@ -616,3 +616,97 @@ def test_regla_tres_clases_laguna_permanente_arena_seca_y_bajo_efimero(tmp_path:
     assert comp["histograma_vv_seco"]["lagunas_jrc"]["mediana_db"] == -21.0
     assert comp["histograma_vv_seco"]["falsas_alarmas"]["mediana_db"] == -13.0
     assert hist_png.exists() and hist_png.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_sentinel1_como_evidencia_f_agua_brier_y_calibracion(monkeypatch):
+    from geoprocessing.hydrology.anegamiento import compute_ponding_probability, evaluate_water_signal
+
+    # D-014: F_agua y probabilidad de anegamiento son IDÉNTICAS con y sin capa informativa Sentinel-1
+    f_sin_s1 = evaluate_water_signal(jrc_occurrence_pct=20.0, sentinel1_water_detected=None)
+    p_sin_s1 = compute_ponding_probability(jrc_occurrence_pct=20.0, sentinel1_water_detected=None, soil_group="A")
+    assert f_sin_s1["score_min"] == 0.8
+    assert p_sin_s1["es_banda"] is True
+
+    # Capa informativa detrás de S1_CAPA_INFORMATIVA (apagada por defecto)
+    monkeypatch.delenv("S1_CAPA_INFORMATIVA", raising=False)
+    assert s1.is_s1_informative_layer_enabled() is False
+    capa_off = s1.build_sentinel1_informative_layer({"status": "ok", "eventos": []})
+    assert capa_off["habilitada"] is False
+
+    monkeypatch.setenv("S1_CAPA_INFORMATIVA", "1")
+    assert s1.is_s1_informative_layer_enabled() is True
+    capa_on = s1.build_sentinel1_informative_layer({
+        "status": "ok",
+        "rem_estacion": {"id": 5, "name": "Batavia", "distance_km": 18.4},
+        "eventos": [
+            {
+                "status": "ok",
+                "fecha_lluvia": "2024-02-04",
+                "precipitacion_mm": 68.0,
+                "agua_permanente_ha": 12.5,
+                "agua_efimera_ha": 3.2,
+                "pasada_elegida": {"datetime": "2024-02-05T09:00:00Z"},
+            }
+        ],
+    })
+    assert capa_on["habilitada"] is True
+    assert capa_on["titulo"] == "Agua vista por Sentinel-1"
+    assert capa_on["fecha_pasada"] == "2024-02-05T09:00:00Z"
+    assert capa_on["lluvia_rem"]["estacion"] == "Batavia"
+    assert capa_on["lluvia_rem"]["mm"] == 68.0
+    assert capa_on["lluvia_rem"]["distancia_km"] == 18.4
+    assert capa_on["clases"]["agua_permanente_ha"] == 12.5
+    assert capa_on["clases"]["agua_efimera_ha"] == 3.2
+    assert capa_on["nota"] == "Observación satelital, no validada en campo; no modifica la probabilidad de anegamiento"
+    # La probabilidad del lote no cambia con la capa informativa activa
+    p_con_capa = compute_ponding_probability(jrc_occurrence_pct=20.0, sentinel1_water_detected=None, soil_group="A")
+    assert p_con_capa["prob_min"] == p_sin_s1["prob_min"]
+    assert p_con_capa["prob_max"] == p_sin_s1["prob_max"]
+
+    # 4. Brier score, curva de calibración y caída de prob. media en falsas alarmas sin eliminarlas
+    shape = (10, 10)
+    mask = np.ones(shape, dtype=bool)
+    pred = np.zeros(shape, dtype=bool)
+    pred[1:3, 1:3] = True  # laguna JRC
+    pred[6:9, 6:9] = True  # falsa alarma (9 px)
+    jrc = np.zeros(shape, dtype=float)
+    jrc[1:3, 1:3] = 40.0
+
+    s1_w = np.zeros(shape, dtype=bool)
+    s1_w[1:3, 1:3] = True
+    seco_cnt = np.zeros(shape, dtype=int)
+    seco_cnt[6:9, 6:9] = 3  # visto seco_oscuro en 3 lluvias
+
+    comp = evaluate_jrc_with_sentinel1_comparison(
+        predicted_bajos=pred,
+        jrc_occurrence_grid=jrc,
+        mascara_lote=mask,
+        pixel_size_m=30.0,
+        sentinel1_water_mask=s1_w,
+        sentinel1_seco_oscuro_mask=seco_cnt >= 2,
+        sentinel1_seco_oscuro_count_grid=seco_cnt,
+        n_eventos_con_pasada_48h=3,
+    )
+    bs = comp["brier_score"]
+    assert bs["despues"] < bs["antes"]
+    assert bs["falsas_alarmas_prob_media"]["delta"] < 0
+    assert bs["falsas_alarmas_prob_media"]["ha_etiquetadas_bajo_seco"] > 0
+    assert len(bs["curva_calibracion"]) == 5
+
+    txt = format_sentinel1_validation_details([
+        {
+            "lote": "centroide",
+            "sentinel1_estado": "ok (3/3 eventos +48 h)",
+            "sentinel1_detalle": {
+                **comp,
+                "n_eventos_consultados": 3,
+                "n_eventos_con_pasada_post_48h": 3,
+                "solicitudes_consumidas": 12,
+                "pu_consumidos": 0.06,
+                "consumo_cuota": {"cuota_mensual_solicitudes": 30000, "cuota_mensual_pu": 30000.0},
+            },
+        }
+    ])
+    assert "Brier antes=" in txt
+    assert "Curva de calibración" in txt
+    assert "bajo seco según Sentinel-1" in txt
