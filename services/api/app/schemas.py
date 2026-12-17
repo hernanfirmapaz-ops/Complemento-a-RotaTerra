@@ -746,6 +746,8 @@ class ReturnPeriodsStationOut(BaseModel):
     method: str
     milimetros: dict[str, float]
     source_citation: str | None = None
+    attribution: str | None = None
+    idf: dict[str, Any] | None = None
 
 
 class RainfallLadderOut(BaseModel):

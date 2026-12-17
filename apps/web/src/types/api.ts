@@ -833,6 +833,35 @@ export interface RainfallLadderStepOut {
   soil_loss_t_ha_yr: number | null
 }
 
+export interface IdfQuantileOut {
+  return_period_years: number
+  mm: number
+  ic_95_mm: [number, number]
+  intensidad_mm_h: number
+  ic_95_mm_h: [number, number]
+  extrapolado: boolean
+  metodo?: string
+}
+
+export interface IdfStationOut {
+  station_id: number
+  station_name: string
+  distance_km: number
+  method: string
+  n_local_years: number
+  complete_years: number[]
+  milimetros_24h: Record<string, number>
+  quantiles_24h: Record<string, IdfQuantileOut>
+  factor_24h_vs_diario?: {
+    n_anios: number
+    media: number | null
+    mediana: number | null
+    min: number | null
+    max: number | null
+  }
+  attribution?: string | null
+}
+
 export interface ReturnPeriodsStationOut {
   station_id: number
   station_name: string
@@ -840,6 +869,7 @@ export interface ReturnPeriodsStationOut {
   method: string
   milimetros: {
     T2?: number
+    T5?: number
     T10?: number
     T25?: number
     T50?: number
@@ -847,6 +877,7 @@ export interface ReturnPeriodsStationOut {
   }
   attribution?: string | null
   source_citation?: string | null
+  idf?: IdfStationOut | null
 }
 
 export interface RainfallLadderOut {

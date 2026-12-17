@@ -586,6 +586,73 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText(/0.*ha anegadas \(—\)/i)).toBeInTheDocument()
       expect(screen.getByText(/Sin umbral crítico de saturación evidente/i)).toBeInTheDocument()
     })
+
+    it('muestra selector IDF T2..T50 con estación, distancia, IC 95 % y etiqueta extrapolado (#81)', () => {
+      const onSelectMm = vi.fn()
+      const mockLadderWithIdf: any = {
+        field_id: 'field-idf',
+        status: 'ready',
+        parameters: { soil_id: 'B', amc: 'medium', cover_type: 'soja_maiz_sd_buena', cn_base: 70 },
+        benchmark_timing_ms: 20.0,
+        step_size_mm: 10,
+        critical_ponding_threshold_mm: null,
+        ladder: [
+          { precipitation_mm: 10, ponded_area_ha: 0.0, ponded_area_pct: 0.0, outflow_volume_m3: 0.0, soil_loss_t_ha_yr: null },
+          { precipitation_mm: 80, ponded_area_ha: 1.5, ponded_area_pct: 1.0, outflow_volume_m3: 4500.0, soil_loss_t_ha_yr: null },
+        ],
+        return_periods_station: {
+          station_id: 13,
+          station_name: 'Justo Daract',
+          distance_km: 18.2,
+          method: 'IDF horaria REM',
+          milimetros: { T2: 65.1, T5: 80.5, T10: 90.8, T25: 103.5, T50: 113.0 },
+          idf: {
+            station_id: 13,
+            station_name: 'Justo Daract',
+            distance_km: 18.2,
+            method: 'IDF horaria REM',
+            n_local_years: 8,
+            complete_years: [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026],
+            milimetros_24h: { T2: 65.1, T5: 80.5, T10: 90.8, T25: 103.5, T50: 113.0 },
+            quantiles_24h: {
+              T2: { return_period_years: 2, mm: 65.1, ic_95_mm: [52.0, 78.2], intensidad_mm_h: 2.71, ic_95_mm_h: [2.17, 3.26], extrapolado: false },
+              T5: { return_period_years: 5, mm: 80.5, ic_95_mm: [61.0, 100.0], intensidad_mm_h: 3.35, ic_95_mm_h: [2.54, 4.17], extrapolado: false },
+              T10: { return_period_years: 10, mm: 90.8, ic_95_mm: [66.5, 115.1], intensidad_mm_h: 3.78, ic_95_mm_h: [2.77, 4.80], extrapolado: false },
+              T25: { return_period_years: 25, mm: 103.5, ic_95_mm: [74.0, 133.0], intensidad_mm_h: 4.31, ic_95_mm_h: [3.08, 5.54], extrapolado: true },
+              T50: { return_period_years: 50, mm: 113.0, ic_95_mm: [79.0, 147.0], intensidad_mm_h: 4.71, ic_95_mm_h: [3.29, 6.13], extrapolado: true },
+            },
+          },
+        },
+      }
+
+      render(
+        <RainStep
+          stormMm={80}
+          onSelectMm={onSelectMm}
+          amc="medium"
+          onChangeAmc={vi.fn()}
+          coverCode="soja_maiz_sd_buena"
+          onChangeCoverCode={vi.fn()}
+          dailyRainContext={null}
+          selectedDate=""
+          onChangeSelectedDate={vi.fn()}
+          onSimulateDailyDate={vi.fn()}
+          onSimulate={vi.fn()}
+          onBack={vi.fn()}
+          busy={false}
+          ladderData={mockLadderWithIdf}
+        />,
+      )
+
+      const selector = screen.getByTestId('idf-return-period-selector')
+      expect(selector).toBeInTheDocument()
+      expect(selector).toHaveTextContent('Justo Daract (18.2 km)')
+      expect(selector).toHaveTextContent('IC 95 %: 61.0–100.0 mm')
+      expect(screen.getAllByText('extrapolado').length).toBe(2)
+
+      fireEvent.click(screen.getByTestId('idf-btn-T10'))
+      expect(onSelectMm).toHaveBeenCalledWith(91)
+    })
   })
 
   describe('Paso 3: ResultStep (presentación de resultados y métricas)', () => {

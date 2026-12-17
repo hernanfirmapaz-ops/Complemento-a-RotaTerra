@@ -317,6 +317,22 @@ def obtener_escalera_lluvia(
         raise HTTPException(status_code=500, detail=f"Error al calcular la escalera de lluvia: {error}") from error
 
 
+@router.get("/idf")
+def obtener_curvas_idf(field_id: str):
+    """Retorna las curvas IDF horarias y de 24 h (T2..T50 con IC 95 % y etiqueta extrapolado) para el lote (#81)."""
+    try:
+        field = store.load_field(field_id)
+        lon, lat = field.get("centroid", (-65.5046, -33.6786))
+        from geoprocessing.rainfall.idf import get_rem_idf_for_location
+
+        idf = get_rem_idf_for_location(lon, lat)
+        if idf is None:
+            return {"status": "sin_datos", "field_id": field_id, "idf": None}
+        return {"status": "ok", "field_id": field_id, "idf": idf}
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+
+
 @router.get("/monte-carlo")
 def obtener_monte_carlo(field_id: str):
     """Retorna el último resultado o estado de la simulación Monte Carlo (#101)."""
