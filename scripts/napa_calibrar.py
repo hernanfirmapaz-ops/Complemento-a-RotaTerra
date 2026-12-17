@@ -13,7 +13,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -43,7 +42,7 @@ from geoprocessing.supuestos import SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M  # noqa: E
 
 
 def _ensure_copernicus_1deg_tile(tile_name: str, cache_dir: Path) -> Path:
-    """Descarga y cachea localmente un único tile de 1° de Copernicus GLO-30 (D-001 + respaldo curl TLS)."""
+    """Descarga y cachea localmente un único tile de 1° de Copernicus GLO-30 usando el mismo flujo D-001."""
     cache_dir.mkdir(parents=True, exist_ok=True)
     tile_path = cache_dir / f"{tile_name}.tif"
     if tile_path.exists() and tile_path.stat().st_size > 10_000:
@@ -56,18 +55,7 @@ def _ensure_copernicus_1deg_tile(tile_name: str, cache_dir: Path) -> Path:
     lon_w = -int(lon_part[1:]) if lon_part.startswith("W") else int(lon_part[1:])
     bbox_tile = (lon_w + 0.01, lat_n - 0.99, lon_w + 0.99, lat_n - 0.01)
 
-    try:
-        dem_sources.fetch_copernicus(bbox_tile, tile_path)
-        if tile_path.exists() and tile_path.stat().st_size > 10_000:
-            return tile_path
-    except dem_sources.DemSourceError:
-        pass
-
-    # Respaldo con curl.exe (usa almacén TLS nativo de Windows Schannel con verificación activa)
-    url = dem_sources.copernicus_tif_url(tile_name)
-    tmp_path = cache_dir / f"{tile_name}.tif.part"
-    subprocess.run(["curl.exe", "-fsSL", "--max-time", "120", "-o", str(tmp_path), url], check=True)
-    tmp_path.replace(tile_path)
+    dem_sources.fetch_copernicus(bbox_tile, tile_path)
     return tile_path
 
 

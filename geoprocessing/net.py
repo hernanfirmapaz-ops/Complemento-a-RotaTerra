@@ -9,7 +9,9 @@ su parámetro `opener`. La verificación TLS nunca se desactiva.
 from __future__ import annotations
 
 import io
+import os
 import ssl
+import sys
 import threading
 
 import httpx
@@ -22,12 +24,34 @@ _lock = threading.Lock()
 
 
 def ssl_context() -> ssl.SSLContext | bool:
+    """Construye un SSLContext con verificación TLS siempre activa y soporte para el almacén del SO."""
+    ca_bundle = os.environ.get("SSL_CERT_FILE", "").strip() or os.environ.get("REQUESTS_CA_BUNDLE", "").strip()
+    if ca_bundle and os.path.isfile(ca_bundle):
+        return ssl.create_default_context(cafile=ca_bundle)
+
     try:
         import truststore
 
+        truststore.inject_into_ssl()
         return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    except ImportError:  # sin truststore se usa el bundle de certifi (verificación activa igual)
-        return True
+    except ImportError:
+        pass
+
+    if sys.platform == "win32" and hasattr(ssl, "enum_certificates"):
+        ctx = ssl.create_default_context()
+        pem_certs: list[str] = []
+        for store_name in ("ROOT", "CA"):
+            try:
+                for der, enc, _trust in ssl.enum_certificates(store_name):
+                    if enc == "x509_asn":
+                        pem_certs.append(ssl.DER_cert_to_PEM_cert(der))
+            except OSError:
+                continue
+        if pem_certs:
+            ctx.load_verify_locations(cadata="\n".join(pem_certs))
+        return ctx
+
+    return ssl.create_default_context()
 
 
 def client() -> httpx.Client:

@@ -307,6 +307,19 @@ En sierra la variante C sigue ganando en las tres métricas (NMAD 0,98 vs 1,03; 
 
 ---
 
+## D-014 · Sentinel-1 no se integra al modelo hasta tener verdad de campo (#41)
+
+| Campo | Contenido |
+|---|---|
+| Fecha | 2026-12-16 |
+| Estado | Vigente |
+| Motivo | Al evaluar Sentinel-1 como evidencia modificadora de `F_agua` contra JRC en #201, la calibración empeoró en ambas ventanas de prueba: en la ventana Sur el Brier score subió de **0,0108 → 0,0213**, y en la ventana centroide de **0,0117 → 0,1106** (Sentinel-1 ve agua en **49,67 ha** donde JRC no ve nada y elevaba la probabilidad media de **0,55 → 0,71**). Esas 49,67 ha pueden ser anegamiento efímero real que JRC mensual no capta o arena húmeda/oscura mal clasificada: sin verdad de campo no es posible distinguirlos. |
+| Decisión | **Sentinel-1 no se integra al modelo ni modifica `F_agua`, la probabilidad de anegamiento ni ninguna métrica del lote hasta contar con verdad de campo.** |
+| Capa informativa | Se conserva el cálculo de Brier/calibración en `jrc_validation.py` para evaluaciones futuras, y la salida de Sentinel-1 queda disponible únicamente como capa informativa separada (`"Agua vista por Sentinel-1"`, clases `agua_permanente` / `agua_efimera`, fecha de pasada y lluvia REM asociada) detrás de la variable de entorno `S1_CAPA_INFORMATIVA` (apagada por defecto) con la nota obligatoria: *"Observación satelital, no validada en campo; no modifica la probabilidad de anegamiento"*. |
+| Cambiaría si | Se dispone de verdad de campo (relevamientos de anegamiento real o freatímetros/muestreos) que permita separar encharcamiento efímero real de arena oscura y recalibrar los umbrales. |
+
+---
+
 ## Decisiones previas ya implementadas (resumen)
 
 | Tema | Decisión | PR |

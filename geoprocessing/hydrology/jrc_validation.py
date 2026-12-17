@@ -17,6 +17,9 @@ from geoprocessing.supuestos import (
     SUPUESTO_JRC_ALTA_OCURRENCIA_PCT,
     SUPUESTO_JRC_MIN_OCURRENCIA_PCT,
     SUPUESTO_REM_DISTANCIA_MAX_KM,
+    SUPUESTO_S1_DELTA_PROB_AGUA_PERMANENTE,
+    SUPUESTO_S1_DELTA_PROB_SECO_OSCURO,
+    SUPUESTO_S1_MIN_LLUVIAS_SECO_OSCURO,
     SUPUESTO_S1_VV_AGUA_PERMANENTE_DB,
     get_depression_threshold_for_zone,
 )
@@ -333,6 +336,7 @@ def evaluate_jrc_on_window(
             sentinel1_efimera_mask=s1_eval.get("combined_efimera_mask"),
             sentinel1_permanente_mask=s1_eval.get("combined_permanente_mask"),
             sentinel1_seco_oscuro_mask=s1_eval.get("combined_seco_oscuro_mask"),
+            sentinel1_seco_oscuro_count_grid=s1_eval.get("seco_oscuro_count_grid"),
             vv_dry_median_db=s1_eval.get("vv_dry_median_db"),
             sentinel1_event_masks=s1_eval.get("event_water_masks"),
             n_eventos_con_pasada_48h=int(s1_eval.get("n_eventos_con_pasada_post_48h", 0)),
@@ -507,6 +511,30 @@ def format_sentinel1_validation_details(results: list[dict[str, Any]]) -> str:
                 f"lagunas JRC (n={lag.get('n', 0)}): med={lag.get('mediana_db', '—')} dB (P10–P90: {lag.get('p10_db', '—')}..{lag.get('p90_db', '—')}, ≤{umbral_h:.0f} dB: {lag.get('pct_menor_igual_umbral', '—')} %) · "
                 f"falsas alarmas (n={fal.get('n', 0)}): med={fal.get('mediana_db', '—')} dB (P10–P90: {fal.get('p10_db', '—')}..{fal.get('p90_db', '—')}, ≤{umbral_h:.0f} dB: {fal.get('pct_menor_igual_umbral', '—')} %)"
             )
+        if det.get("brier_score"):
+            bs = det["brier_score"]
+            lines.append(
+                f"- **Calibración probabilística (S1 como evidencia, verdad = solo JRC):** "
+                f"Brier antes={bs['antes']} → después={bs['despues']} · "
+                f"corte ≥ {bs['umbral_corte_prob']:.2f}: "
+                f"precisión={bs['precision_despues']} · recall={bs['recall_despues']}"
+            )
+            fp_prob = bs.get("falsas_alarmas_prob_media")
+            if isinstance(fp_prob, dict):
+                lines.append(
+                    f"- **Impacto en falsas alarmas (sin eliminarlas):** "
+                    f"prob. media antes={fp_prob['antes']} → después={fp_prob['despues']} "
+                    f"(Δ={fp_prob['delta']:+.3f}) · etiquetadas \"bajo seco según Sentinel-1 (≥{fp_prob['min_lluvias']} lluvias)\": "
+                    f"{fp_prob['ha_etiquetadas_bajo_seco']:.2f} ha"
+                )
+            curva = bs.get("curva_calibracion") or []
+            if curva:
+                bins_txt = " | ".join(
+                    f"[{b['bin']}]: n={b['n']}, pred={b['prob_media']}, jrc={b['frecuencia_jrc']}"
+                    for b in curva
+                    if b["n"] > 0
+                )
+                lines.append(f"- **Curva de calibración (prob. vs JRC):** {bins_txt}")
         if det.get("png_desglose"):
             lines.append(f"- **PNG desglose:** `{Path(str(det['png_desglose'])).name}` (artefacto de la corrida)")
         if det.get("png_histograma_vv"):
@@ -682,6 +710,7 @@ def evaluate_jrc_with_sentinel1_comparison(
     sentinel1_efimera_mask: np.ndarray | None = None,
     sentinel1_permanente_mask: np.ndarray | None = None,
     sentinel1_seco_oscuro_mask: np.ndarray | None = None,
+    sentinel1_seco_oscuro_count_grid: np.ndarray | None = None,
     vv_dry_median_db: np.ndarray | None = None,
     predicted_despues: np.ndarray | None = None,
     sentinel1_event_masks: list[np.ndarray] | None = None,
@@ -863,11 +892,72 @@ def evaluate_jrc_with_sentinel1_comparison(
             "n_eventos_B": 0,
         }
 
+    # Calibración probabilística (S1 como evidencia, nunca filtro) + Brier score vs JRC
+    min_lluvias_seco = int(SUPUESTO_S1_MIN_LLUVIAS_SECO_OSCURO.valor)
+    delta_perm = float(SUPUESTO_S1_DELTA_PROB_AGUA_PERMANENTE.valor)
+    delta_seco = float(SUPUESTO_S1_DELTA_PROB_SECO_OSCURO.valor)
+    prob_antes = np.where(pred_b, 0.55, 0.05)
+    prob_despues = prob_antes.copy()
+
+    if sentinel1_seco_oscuro_count_grid is not None:
+        seco_n_mask = (np.asarray(sentinel1_seco_oscuro_count_grid, dtype=int) >= min_lluvias_seco) & s1_valid & (~s1_input)
+    elif sentinel1_seco_oscuro_mask is not None:
+        seco_n_mask = np.asarray(sentinel1_seco_oscuro_mask, dtype=bool) & s1_valid & (~s1_input)
+    else:
+        seco_n_mask = np.zeros_like(valid, dtype=bool)
+
+    prob_despues = np.where(s1_input & s1_valid, np.clip(prob_antes + delta_perm, 0.0, 1.0), prob_despues)
+    prob_despues = np.where(seco_n_mask, np.clip(prob_antes + delta_seco, 0.0, 1.0), prob_despues)
+
+    y_true = jrc_truth[valid].astype(float)
+    p_ant_v = prob_antes[valid]
+    p_des_v = prob_despues[valid]
+    brier_antes = round(float(np.mean((p_ant_v - y_true) ** 2)), 4) if y_true.size > 0 else None
+    brier_despues = round(float(np.mean((p_des_v - y_true) ** 2)), 4) if y_true.size > 0 else None
+
+    corte_prob = 0.50
+    ev_corte_metrics = _compute_binary_confusion_metrics(prob_despues >= corte_prob, jrc_truth, valid, cell_ha)
+
+    curva_cal: list[dict[str, Any]] = []
+    for lo, hi in ((0.0, 0.2), (0.2, 0.4), (0.4, 0.6), (0.6, 0.8), (0.8, 1.01)):
+        in_bin = (p_des_v >= lo) & (p_des_v < hi)
+        n_b = int(np.count_nonzero(in_bin))
+        curva_cal.append({
+            "bin": f"{lo:.1f}-{min(1.0, hi):.1f}",
+            "n": n_b,
+            "prob_media": round(float(np.mean(p_des_v[in_bin])), 3) if n_b > 0 else None,
+            "frecuencia_jrc": round(float(np.mean(y_true[in_bin])), 3) if n_b > 0 else None,
+        })
+
+    fp_prob_antes = round(float(np.mean(prob_antes[fp_antes_mask])), 4) if np.any(fp_antes_mask) else None
+    fp_prob_despues = round(float(np.mean(prob_despues[fp_antes_mask])), 4) if np.any(fp_antes_mask) else None
+    fp_prob_delta = (
+        round(fp_prob_despues - fp_prob_antes, 4)
+        if (fp_prob_antes is not None and fp_prob_despues is not None)
+        else None
+    )
+    brier_report = {
+        "antes": brier_antes,
+        "despues": brier_despues,
+        "umbral_corte_prob": corte_prob,
+        "precision_despues": ev_corte_metrics["precision"],
+        "recall_despues": ev_corte_metrics["recall"],
+        "curva_calibracion": curva_cal,
+        "falsas_alarmas_prob_media": {
+            "antes": fp_prob_antes,
+            "despues": fp_prob_despues,
+            "delta": fp_prob_delta,
+            "min_lluvias": min_lluvias_seco,
+            "ha_etiquetadas_bajo_seco": round(int(np.count_nonzero(fp_antes_mask & seco_n_mask)) * cell_ha, 3),
+        },
+    }
+
     return {
         "status": "ok",
         "n_eventos_con_pasada_48h": int(n_eventos_con_pasada_48h),
         "antes": antes,
         "despues": despues,
+        "brier_score": brier_report,
         "desglose_falsas_alarmas": desglose,
         "desglose_clases_s1": desglose_clases_s1,
         "recall_por_ocurrencia_jrc": recall_por_ocurrencia,

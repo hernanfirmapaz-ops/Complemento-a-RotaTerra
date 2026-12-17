@@ -13,6 +13,7 @@ capturas/
 
 # Datos de corridas locales (no subir a Git)
 data/runs/
+data/cache/
 
 # Variables de entorno locales
 .env

@@ -2239,10 +2239,29 @@ def get_or_compute_rainfall_ladder(
     ladder_dict["parameters"]["used_default_amc"] = used_default_amc
     ladder_dict["parameters"]["used_default_cover"] = used_default_cover
 
+    from geoprocessing.rainfall.idf import get_rem_idf_for_location
     from geoprocessing.rainfall.rem_sanluis import get_rem_return_periods
 
     lon, lat = field.get("centroid", (-65.5046, -33.6786))
-    ladder_dict["return_periods_station"] = get_rem_return_periods(lon, lat)
+    rp_station = get_rem_return_periods(lon, lat)
+    idf_station = get_rem_idf_for_location(lon, lat)
+    if rp_station is not None and idf_station is not None:
+        rp_station["idf"] = idf_station
+    elif rp_station is None and idf_station is not None:
+        rp_station = {
+            "station_id": idf_station["station_id"],
+            "station_name": idf_station["station_name"],
+            "distance_km": idf_station["distance_km"],
+            "method": idf_station["method"],
+            "milimetros": idf_station["milimetros_24h"],
+            "attribution": idf_station["attribution"],
+            "source_citation": (
+                f"{idf_station['attribution']}. "
+                f"{idf_station['method']} ({idf_station['n_local_years']} años completos locales)."
+            ),
+            "idf": idf_station,
+        }
+    ladder_dict["return_periods_station"] = rp_station
     return ladder_dict
 
 
