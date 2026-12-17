@@ -11,9 +11,13 @@ from rasterio.transform import from_origin
 
 from geoprocessing.dem.terrain import Dem
 from geoprocessing.hydrology.napa import (
+    cluster_wells_by_site,
+    compute_global_pixel_key,
     compute_hand_grid,
+    compute_within_site_pairs,
     excel_serial_to_iso,
     fit_p50_vs_hand,
+    fit_within_site_hand,
     load_private_napa_status,
     parse_napa_workbook,
 )
@@ -160,3 +164,56 @@ def test_hand_ajuste_y_validacion_pares_sin_asumir_etiquetas():
     assert ec["bajo_dem_id"] == "El Consuelo 1"
     assert ec["loma_dem_id"] == "El Consuelo 3"
     assert ec["concordante_napa_mas_somera_en_bajo"] is True
+
+
+def test_modelo_efecto_sitio_promedia_mismo_pixel_y_estima_b_y_ic95():
+    # Sitio 1 (nivel base ~1.0 m) + Sitio 2 (nivel base ~4.0 m) con pendiente positiva
+    # Incluye un par en el mismo píxel 30 m ("S1-dup"): su P50 debe promediarse (1.0 y 1.5 -> 1.25)
+    wells = [
+        {"station": "S1-bajo", "lat": -34.500, "lon": -64.200, "hand_m": 0.0, "p50_m": 1.0, "pct_menor_1m": 50.0, "dem_pixel_key": ("EPSG:32720", 10, 10)},
+        {"station": "S1-dup", "lat": -34.5001, "lon": -64.2001, "hand_m": 0.0, "p50_m": 1.5, "pct_menor_1m": 30.0, "dem_pixel_key": ("EPSG:32720", 10, 10)},
+        {"station": "S1-loma", "lat": -34.505, "lon": -64.205, "hand_m": 2.0, "p50_m": 2.6, "pct_menor_1m": 10.0, "dem_pixel_key": ("EPSG:32720", 12, 12)},
+        {"station": "S2-bajo", "lat": -35.200, "lon": -64.800, "hand_m": 0.2, "p50_m": 4.16, "pct_menor_1m": 20.0, "dem_pixel_key": ("EPSG:32720", 50, 50)},
+        {"station": "S2-loma", "lat": -35.208, "lon": -64.808, "hand_m": 1.8, "p50_m": 5.44, "pct_menor_1m": 2.0, "dem_pixel_key": ("EPSG:32720", 54, 54)},
+    ]
+    sites = cluster_wells_by_site(wells, max_dist_km=5.0)
+    assert len(sites) == 2
+    assert sites[0]["pares_mismo_pixel"] == ["S1-bajo / S1-dup"]
+    merged_well = next(w for w in sites[0]["wells"] if "S1-bajo" in w["station"])
+    assert merged_well["p50_m"] == 1.25
+
+    fit_p50 = fit_within_site_hand(sites, y_key="p50_m")
+    assert fit_p50["status"] == "ok"
+    assert fit_p50["n_sitios"] == 2
+    assert fit_p50["n_pozos"] == 4
+    assert 0.65 < fit_p50["slope_b"] < 0.85
+    assert fit_p50["r2_within"] > 0.95
+    assert fit_p50["ic_95"][0] <= fit_p50["slope_b"] <= fit_p50["ic_95"][1]
+
+    fit_1m = fit_within_site_hand(sites, y_key="pct_menor_1m")
+    assert fit_1m["status"] == "ok"
+    assert fit_1m["slope_b"] < 0.0  # a mayor HAND, menor % del tiempo con napa < 1 m
+
+
+def test_clave_pixel_global_y_pares_cercanos():
+    # Dos pozos separados ~3 km NO comparten píxel; dos pozos a ~5 m SÍ comparten píxel
+    k_a = compute_global_pixel_key(-64.50010, -34.50010)
+    k_near = compute_global_pixel_key(-64.50005, -34.50010)  # ~4.6 m dentro de la misma celda 30 m
+    k_3km = compute_global_pixel_key(-64.50010, -34.52710)   # ~3 km
+    assert k_a == k_near
+    assert k_a != k_3km
+
+    # Análisis por pares dentro de sitio (<= 1 km o misma transecta)
+    sites = [
+        {
+            "wells": [
+                {"station": "P1-bajo", "lat": -34.500, "lon": -64.500, "hand_m": 0.0, "p50_m": 1.0},
+                {"station": "P1-loma", "lat": -34.504, "lon": -64.500, "hand_m": 2.0, "p50_m": 3.0},  # ~0.44 km -> incluido
+                {"station": "P1-lejos", "lat": -34.525, "lon": -64.500, "hand_m": 4.0, "p50_m": 2.0},  # ~2.8 km -> excluido
+            ]
+        }
+    ]
+    pairs_res = compute_within_site_pairs(sites, max_pair_dist_km=1.0)
+    assert pairs_res["status"] == "ok"
+    assert pairs_res["n_pares"] == 1
+    assert pairs_res["mediana_delta_p50_por_m_hand"] == 1.0
