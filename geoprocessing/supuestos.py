@@ -1677,3 +1677,93 @@ SUPUESTO_IDF_Z_IC95 = Supuesto(
     fuente_referencia="distribución normal estándar (α = 0,05)",
     editable=False,
 )
+
+# --- Erosión eólica RWEQ (#93) ---
+SUPUESTO_RWEQ_VELOCIDAD_UMBRAL_2M_MS = Supuesto(
+    clave="rweq_velocidad_umbral_2m_ms",
+    valor=5.0,
+    unidad="m/s",
+    motivo="Velocidad umbral del viento a 2 m de altura para iniciar el transporte eólico de partículas en RWEQ (Fryrear et al., 1998; Borrelli et al., 2017).",
+    fuente_referencia="Fryrear et al. (1998) RWEQ / Borrelli et al. (2017) ESDAC",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_RUGOSIDAD_K_PRIMA_DEFECTO = Supuesto(
+    clave="rweq_rugosidad_k_prima_defecto",
+    valor=0.85,
+    unidad="adimensional (0..1]",
+    motivo="Factor de rugosidad superficial K' por defecto para siembra directa / laboreo mínimo en suelos semiáridos (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_NDTI_SUELO_DESNUDO = Supuesto(
+    clave="rweq_ndti_suelo_desnudo",
+    valor=0.0,
+    unidad="NDTI",
+    motivo="Valor de referencia de NDTI ((B11-B12)/(B11+B12)) para suelo desnudo sin rastrojo seco (van Deventer et al., 1997).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_NDTI_COBERTURA_TOTAL = Supuesto(
+    clave="rweq_ndti_cobertura_total",
+    valor=0.25,
+    unidad="NDTI",
+    motivo="Valor de referencia de NDTI para cobertura completa por rastrojo seco (100 %).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_PERDIDA_TOLERABLE_T_HA_ANIO = Supuesto(
+    clave="rweq_perdida_tolerable_t_ha_anio",
+    valor=5.0,
+    unidad="t/ha/año",
+    motivo="Umbral orientativo de pérdida de suelo tolerable por erosión eólica para suelos arenosos semiáridos de San Luis (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_UMBRALES_RIESGO_T_HA_ANIO = Supuesto(
+    clave="rweq_umbrales_riesgo_t_ha_anio",
+    valor={"bajo": 2.0, "moderado": 5.0, "alto": 15.0},
+    unidad="t/ha/año",
+    motivo="Cortes de riesgo eólico (bajo < 2, moderado < 5, alto < 15, crítico >= 15 t/ha/año) pendientes de calibración con ensayos INTA San Luis (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO: dict[str, Supuesto] = {
+    "soja_maiz_sd_buena": Supuesto(
+        clave="rweq_cov_min_sd",
+        valor=30.0,
+        unidad="%",
+        motivo="Cobertura mínima recomendada de rastrojo/cultivo para siembra directa continua frente a erosión eólica (#93).",
+        fuente_referencia="supuesto calibrable sin fuente",
+        editable=True,
+    ),
+    "soja_maiz_convencional": Supuesto(
+        clave="rweq_cov_min_conv",
+        valor=45.0,
+        unidad="%",
+        motivo="Cobertura mínima recomendada en planteo convencional/baja cobertura para mitigar erosión eólica (#93).",
+        fuente_referencia="supuesto calibrable sin fuente",
+        editable=True,
+    ),
+    "mani_o_bajo_rastrojo": Supuesto(
+        clave="rweq_cov_min_mani",
+        valor=60.0,
+        unidad="%",
+        motivo="Cobertura mínima recomendada tras cultivos de bajo rastrojo (p. ej. maní) en suelos arenosos (#93).",
+        fuente_referencia="supuesto calibrable sin fuente",
+        editable=True,
+    ),
+    "pastura_pradera_buena": Supuesto(
+        clave="rweq_cov_min_pastura",
+        valor=50.0,
+        unidad="%",
+        motivo="Cobertura mínima recomendada en pasturas perennes (#93).",
+        fuente_referencia="supuesto calibrable sin fuente",
+        editable=True,
+    ),
+}
