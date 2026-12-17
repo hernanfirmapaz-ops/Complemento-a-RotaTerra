@@ -1450,6 +1450,33 @@ SUPUESTO_JRC_ALTA_OCURRENCIA_PCT = Supuesto(
     editable=True,
 )
 
+SUPUESTO_S1_MIN_LLUVIAS_SECO_OSCURO = Supuesto(
+    clave="s1_min_lluvias_seco_oscuro",
+    valor=2,
+    unidad="lluvias",
+    motivo="Cantidad mínima de lluvias con imagen Sentinel-1 válida clasificadas como seco_oscuro para bajar la probabilidad conservando el bajo con etiqueta explícita (#41 / Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_DELTA_PROB_AGUA_PERMANENTE = Supuesto(
+    clave="s1_delta_prob_agua_permanente",
+    valor=0.35,
+    unidad="fracción",
+    motivo="Incremento de probabilidad en F_agua cuando Sentinel-1 detecta agua_permanente o agua_efimera (#41 / Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_S1_DELTA_PROB_SECO_OSCURO = Supuesto(
+    clave="s1_delta_prob_seco_oscuro",
+    valor=-0.25,
+    unidad="fracción",
+    motivo="Reducción de probabilidad en F_agua cuando Sentinel-1 observa seco_oscuro en >= N lluvias con imagen válida, conservando el bajo (#41 / Spec 036).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 SUPUESTO_S1_PENDIENTE_MAX_AGUA_PCT = Supuesto(
     clave="s1_pendiente_max_agua_pct",
     valor=5.0,
