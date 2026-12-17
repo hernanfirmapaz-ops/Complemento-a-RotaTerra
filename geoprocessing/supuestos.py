@@ -1604,3 +1604,12 @@ SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA = Supuesto(
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
+
+SUPUESTO_NAPA_RADIO_SITIO_KM = Supuesto(
+    clave="napa_radio_sitio_km",
+    valor=5.0,
+    unidad="km",
+    motivo="Distancia máxima entre pozos NAPA para agruparlos en un mismo sitio/transecta y estimar el efecto dentro de sitio P50 = a_sitio + b·HAND (#40).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)

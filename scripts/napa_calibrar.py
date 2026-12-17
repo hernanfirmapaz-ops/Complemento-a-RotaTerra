@@ -29,12 +29,15 @@ from geoprocessing.crs import utm_epsg  # noqa: E402
 from geoprocessing.dem import sources as dem_sources  # noqa: E402
 from geoprocessing.dem.terrain import Dem  # noqa: E402
 from geoprocessing.hydrology.napa import (  # noqa: E402
+    cluster_wells_by_site,
     compute_hand_grid,
     fit_p50_vs_hand,
+    fit_within_site_hand,
     parse_napa_workbook,
     resolve_napa_xlsx_path,
 )
 from geoprocessing.rainfall.rem_sanluis import haversine_distance_km  # noqa: E402
+from geoprocessing.supuestos import SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M  # noqa: E402
 
 
 def _ensure_copernicus_1deg_tile(tile_name: str, cache_dir: Path) -> Path:
@@ -149,7 +152,12 @@ def _sample_dem_and_hand_at_wells(
                     z_v = float(dem.z[r_i, c_i])
                     h_v = float(hand_grid[r_i, c_i])
                     if math.isfinite(z_v) and math.isfinite(h_v):
-                        enriched.append({**w, "dem_z_m": round(z_v, 2), "hand_m": round(h_v, 2)})
+                        enriched.append({
+                            **w,
+                            "dem_z_m": round(z_v, 2),
+                            "hand_m": round(h_v, 2),
+                            "dem_pixel_key": (dst_crs, r_i, c_i),
+                        })
         except Exception as exc:
             print(f"Advertencia: sub-bloque ({ilat},{ilon}) omitido ({type(exc).__name__})", file=sys.stderr)
             continue
@@ -306,7 +314,14 @@ def main() -> None:
         )
 
     fit = fit_p50_vs_hand([e["hand_m"] for e in enriched], [e["p50_m"] for e in enriched])
+    sites = cluster_wells_by_site(enriched)
+    pares_excluidos = [p for s in sites for p in s["pares_mismo_pixel"]]
+    fit_within_p50 = fit_within_site_hand(sites, y_key="p50_m")
+    fit_within_1m = fit_within_site_hand(sites, y_key="pct_menor_1m")
     pairs = validate_pairs_and_transects_against_dem(enriched)
+
+    sigma_llanura = float(SUPUESTO_DEM_SIGMA_NMAD_LLANURA_M.valor)
+    sigma_diff = round(math.sqrt(2.0) * sigma_llanura, 2)
 
     print("## Calibración regional NAPA vs HAND (reporte agregado, sin datos crudos)")
     print(f"- Fuente: {parsed['citation']}")
@@ -327,7 +342,12 @@ def main() -> None:
             f"- Distancia mínima pozo NAPA a ventana Sur (`san_luis_llanura_jrc_5km.geojson`): "
             f"{dist_centroide_km:.1f} km al centroide ({dist_borde_km:.1f} km al borde más cercano)"
         )
-    print(f"- Ajuste P50_m = a + b * HAND_m: {fit}")
+    print(f"- Ajuste global P50_m = a + b * HAND_m: {fit}")
+    print(f"- Clústeres de sitio (≤ 5 km): {len(sites)} totales · sitios con ≥2 pozos distintos: {fit_within_p50.get('n_sitios', 0)}")
+    print(f"- Pares excluidos por caer en el mismo píxel 30 m ({len(pares_excluidos)}): {pares_excluidos}")
+    print(f"- Modelo con efecto de sitio P50 = a_sitio + b·HAND: {fit_within_p50}")
+    print(f"- Modelo con efecto de sitio %<1m = a_sitio + b·HAND: {fit_within_1m}")
+    print(f"- Referencia error DEM D-012 llanura (σ={sigma_llanura:.2f} m, √2·σ={sigma_diff:.2f} m):")
     print("- Validación pares INTA y transectas (orden verificado por DEM/HAND):")
     for p in pairs:
         print(f"  - {p}")

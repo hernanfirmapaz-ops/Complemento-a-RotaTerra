@@ -11,9 +11,11 @@ from rasterio.transform import from_origin
 
 from geoprocessing.dem.terrain import Dem
 from geoprocessing.hydrology.napa import (
+    cluster_wells_by_site,
     compute_hand_grid,
     excel_serial_to_iso,
     fit_p50_vs_hand,
+    fit_within_site_hand,
     load_private_napa_status,
     parse_napa_workbook,
 )
@@ -160,3 +162,30 @@ def test_hand_ajuste_y_validacion_pares_sin_asumir_etiquetas():
     assert ec["bajo_dem_id"] == "El Consuelo 1"
     assert ec["loma_dem_id"] == "El Consuelo 3"
     assert ec["concordante_napa_mas_somera_en_bajo"] is True
+
+
+def test_modelo_efecto_sitio_excluye_mismo_pixel_y_estima_b_y_ic95():
+    # Sitio 1 (nivel base ~1.0 m) + Sitio 2 (nivel base ~4.0 m) con misma pendiente b = 0.8 m/m HAND
+    # Incluye un par en el mismo píxel 30 m ("S1-dup") que debe excluirse
+    wells = [
+        {"station": "S1-bajo", "lat": -34.500, "lon": -64.200, "hand_m": 0.0, "p50_m": 1.0, "pct_menor_1m": 50.0, "dem_pixel_key": ("EPSG:32720", 10, 10)},
+        {"station": "S1-dup", "lat": -34.5001, "lon": -64.2001, "hand_m": 0.0, "p50_m": 1.5, "pct_menor_1m": 30.0, "dem_pixel_key": ("EPSG:32720", 10, 10)},
+        {"station": "S1-loma", "lat": -34.505, "lon": -64.205, "hand_m": 2.0, "p50_m": 2.6, "pct_menor_1m": 10.0, "dem_pixel_key": ("EPSG:32720", 12, 12)},
+        {"station": "S2-bajo", "lat": -35.200, "lon": -64.800, "hand_m": 0.2, "p50_m": 4.16, "pct_menor_1m": 20.0, "dem_pixel_key": ("EPSG:32720", 50, 50)},
+        {"station": "S2-loma", "lat": -35.208, "lon": -64.808, "hand_m": 1.8, "p50_m": 5.44, "pct_menor_1m": 2.0, "dem_pixel_key": ("EPSG:32720", 54, 54)},
+    ]
+    sites = cluster_wells_by_site(wells, max_dist_km=5.0)
+    assert len(sites) == 2
+    assert sites[0]["pares_mismo_pixel"] == ["S1-bajo / S1-dup"]
+
+    fit_p50 = fit_within_site_hand(sites, y_key="p50_m")
+    assert fit_p50["status"] == "ok"
+    assert fit_p50["n_sitios"] == 2
+    assert fit_p50["n_pozos"] == 4
+    assert abs(fit_p50["slope_b"] - 0.8) < 1e-3
+    assert fit_p50["r2_within"] > 0.99
+    assert fit_p50["ic_95"][0] <= fit_p50["slope_b"] <= fit_p50["ic_95"][1]
+
+    fit_1m = fit_within_site_hand(sites, y_key="pct_menor_1m")
+    assert fit_1m["status"] == "ok"
+    assert fit_1m["slope_b"] < 0.0  # a mayor HAND, menor % del tiempo con napa < 1 m

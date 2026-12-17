@@ -27,6 +27,7 @@ from geoprocessing.hydrology.flow import d8_direction_and_accumulation
 from geoprocessing.supuestos import (
     SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA,
     SUPUESTO_NAPA_MIN_MEDICIONES,
+    SUPUESTO_NAPA_RADIO_SITIO_KM,
 )
 
 NAPA_REGION_LAT_MIN = -36.6
@@ -417,4 +418,139 @@ def fit_p50_vs_hand(hand_values: list[float], p50_values: list[float]) -> dict[s
             "max_m": round(float(np.max(resid)), 3),
             "std_m": round(float(np.std(resid)), 3),
         },
+    }
+
+
+def _haversine_km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return 2.0 * r * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
+
+
+def cluster_wells_by_site(
+    wells: list[dict[str, Any]],
+    *,
+    max_dist_km: float | None = None,
+) -> list[dict[str, Any]]:
+    """Agrupa pozos por cercanía (<= ``max_dist_km``, 5 km) y excluye pares en el mismo píxel 30 m."""
+    eff_dist = float(max_dist_km if max_dist_km is not None else SUPUESTO_NAPA_RADIO_SITIO_KM.valor)
+    n = len(wells)
+    visited = [False] * n
+    clusters: list[dict[str, Any]] = []
+
+    for i in range(n):
+        if visited[i]:
+            continue
+        queue = [i]
+        visited[i] = True
+        comp: list[dict[str, Any]] = []
+        while queue:
+            cur = queue.pop(0)
+            w_cur = wells[cur]
+            comp.append(w_cur)
+            for j in range(n):
+                if not visited[j]:
+                    w_j = wells[j]
+                    if _haversine_km(w_cur["lon"], w_cur["lat"], w_j["lon"], w_j["lat"]) <= eff_dist:
+                        visited[j] = True
+                        queue.append(j)
+
+        # Detectar y excluir pares en el mismo píxel de 30 m (no distinguibles por HAND/DEM)
+        seen_pixels: dict[tuple[Any, ...], str] = {}
+        distinct_wells: list[dict[str, Any]] = []
+        same_pixel_pairs: list[str] = []
+        for w in comp:
+            px_key = w.get("dem_pixel_key")
+            if px_key is not None and px_key in seen_pixels:
+                same_pixel_pairs.append(f"{seen_pixels[px_key]} / {w['station']}")
+                continue
+            if px_key is not None:
+                seen_pixels[px_key] = str(w["station"])
+            distinct_wells.append(w)
+
+        sources = sorted({str(w.get("source") or "").strip() for w in comp if w.get("source")})
+        clusters.append({
+            "sitio_id": len(clusters) + 1,
+            "sources": sources,
+            "n_pozos_bruto": len(comp),
+            "n_pozos_distintos": len(distinct_wells),
+            "pares_mismo_pixel": same_pixel_pairs,
+            "wells": distinct_wells,
+        })
+    return clusters
+
+
+def fit_within_site_hand(
+    sites: list[dict[str, Any]],
+    *,
+    y_key: str = "p50_m",
+) -> dict[str, Any]:
+    """Modelo con efecto de sitio ``Y = a_sitio + b · HAND`` (regresión fija dentro de sitio + IC 95 %)."""
+    x_tildes: list[np.ndarray] = []
+    y_tildes: list[np.ndarray] = []
+    n_sites_used = 0
+    n_wells_used = 0
+
+    for site in sites:
+        ws = [w for w in site.get("wells", []) if w.get("hand_m") is not None and w.get(y_key) is not None]
+        if len(ws) < 2:
+            continue
+        xs = np.asarray([float(w["hand_m"]) for w in ws], dtype=float)
+        ys = np.asarray([float(w[y_key]) for w in ws], dtype=float)
+        if float(np.std(xs)) <= 1e-9:
+            continue
+        x_tildes.append(xs - float(np.mean(xs)))
+        y_tildes.append(ys - float(np.mean(ys)))
+        n_sites_used += 1
+        n_wells_used += len(ws)
+
+    if n_sites_used == 0 or n_wells_used < n_sites_used + 2:
+        return {
+            "status": "insuficiente",
+            "y_key": y_key,
+            "n_pozos": n_wells_used,
+            "n_sitios": n_sites_used,
+            "slope_b": None,
+            "ic_95": None,
+            "r2_within": None,
+        }
+
+    xt = np.concatenate(x_tildes)
+    yt = np.concatenate(y_tildes)
+    sxx = float(np.sum(xt ** 2))
+    if sxx <= 1e-12:
+        return {
+            "status": "insuficiente",
+            "y_key": y_key,
+            "n_pozos": n_wells_used,
+            "n_sitios": n_sites_used,
+            "slope_b": None,
+            "ic_95": None,
+            "r2_within": None,
+        }
+
+    b = float(np.sum(xt * yt)) / sxx
+    resid = yt - b * xt
+    df = max(1, n_wells_used - n_sites_used - 1)
+    se_b = math.sqrt((float(np.sum(resid ** 2)) / float(df)) / sxx)
+    # t_critico conservador (1.96 para df grande, ~2.09 para df~20, aproximado vía Cornish-Fisher)
+    t_crit = 1.96 + (2.372 / max(1, df))
+    ci_lo = b - t_crit * se_b
+    ci_hi = b + t_crit * se_b
+    syy = float(np.sum(yt ** 2))
+    r2_within = (1.0 - float(np.sum(resid ** 2)) / syy) if syy > 0 else 0.0
+
+    return {
+        "status": "ok",
+        "y_key": y_key,
+        "n_pozos": n_wells_used,
+        "n_sitios": n_sites_used,
+        "slope_b": round(b, 4),
+        "se_b": round(se_b, 4),
+        "ic_95": [round(ci_lo, 4), round(ci_hi, 4)],
+        "r2_within": round(r2_within, 4),
+        "rmse": round(float(np.sqrt(np.mean(resid ** 2))), 4),
     }
