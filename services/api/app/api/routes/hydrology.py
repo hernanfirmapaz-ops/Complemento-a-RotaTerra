@@ -339,51 +339,79 @@ def obtener_erosion_eolica(
     crop_code: str = Query("soja_maiz_sd_buena", description="Código de cultivo/manejo para cobertura mínima recomendada"),
     ndvi: float | None = Query(None, description="NDVI medio del lote (solo cobertura verde)"),
     ndti: float | None = Query(None, description="NDTI medio del lote (rastrojo seco SWIR)"),
-    declared_cover_pct: float | None = Query(None, description="Cobertura declarada (%) si no hay NDTI"),
+    declared_residue_pct: float | None = Query(None, description="Cobertura de rastrojo plano declarada (%) si no hay NDTI"),
 ):
     """Evalúa el riesgo de erosión eólica RWEQ del lote y cobertura mínima recomendada (#93)."""
     import json
-    import math
 
     try:
         field = store.load_field(field_id)
-        lon, lat = field.get("centroid", (-65.5046, -33.6786))
-        area_ha = float(field.get("area_ha") or 50.0)
-        field_length_m = max(50.0, math.sqrt(area_ha * 10000.0))
+        centroid = field.get("centroid")
+        geometry = field.get("geometry")
+        if not centroid or len(centroid) < 2:
+            raise HTTPException(status_code=409, detail="El lote no posee centroide calculado; procese el lote primero.")
+        if not geometry:
+            raise HTTPException(status_code=409, detail="El lote no posee geometría/polígono registrado.")
+        lon, lat = float(centroid[0]), float(centroid[1])
 
         soil_path = store.field_dir(field_id) / "soil.json"
-        sand, silt, clay, om = 75.0, 15.0, 10.0, None
-        if soil_path.exists():
+        if not soil_path.exists():
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_potencial_t_ha_anio": None,
+                "nota": "Sin soil.json del lote; no se inventa textura por defecto.",
+            }
+        try:
             soil = json.loads(soil_path.read_text(encoding="utf-8"))
-            sand = float(soil.get("sand_pct") or sand)
-            silt = float(soil.get("silt_pct") or silt)
-            clay = float(soil.get("clay_pct") or clay)
-            om = float(soil["om_pct"]) if soil.get("om_pct") is not None else None
+        except Exception:
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_potencial_t_ha_anio": None,
+                "nota": "soil.json ilegible; no se inventa textura por defecto.",
+            }
+
+        sand = soil.get("sand_pct")
+        silt = soil.get("silt_pct")
+        clay = soil.get("clay_pct")
+        if sand is None or silt is None or clay is None:
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_potencial_t_ha_anio": None,
+                "nota": "Falta textura completa (arena/limo/arcilla) en soil.json.",
+            }
+        om = float(soil["om_pct"]) if soil.get("om_pct") is not None else None
 
         from geoprocessing.agronomy.erosion_eolica import (
             compute_field_wind_erosion,
-            fetch_nasa_power_hourly_wind,
+            fetch_nasa_power_hourly_climatology,
         )
 
-        wind_data = fetch_nasa_power_hourly_wind(lon, lat, "20240801", "20240930")
+        wind_data = fetch_nasa_power_hourly_climatology(lon, lat)
         if wind_data is None:
             return {
                 "status": "sin_datos_viento",
                 "field_id": field_id,
                 "riesgo_eolico": "sin_dato",
-                "nota": "No se pudo consultar viento horario NASA POWER (~55 km).",
+                "perdida_potencial_t_ha_anio": None,
+                "nota": "No se pudo consultar la climatología horaria de viento NASA POWER (~55 km).",
             }
 
         res = compute_field_wind_erosion(
-            sand_pct=sand,
-            silt_pct=silt,
-            clay_pct=clay,
+            sand_pct=float(sand),
+            silt_pct=float(silt),
+            clay_pct=float(clay),
             om_pct=om,
-            hourly_ws10m_ms=wind_data["hourly_ws10m_ms"],
-            field_length_m=field_length_m,
+            hourly_by_year=wind_data["by_year"],
+            geometry=geometry,
             ndvi=ndvi,
             ndti=ndti,
-            declared_cover_pct=declared_cover_pct,
+            declared_residue_pct=declared_residue_pct,
             crop_code=crop_code,
             wind_source_label=wind_data["fuente"],
             wind_resolution_label=wind_data["resolucion"],

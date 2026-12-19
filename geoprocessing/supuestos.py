@@ -1678,6 +1678,15 @@ SUPUESTO_IDF_Z_IC95 = Supuesto(
     editable=False,
 )
 
+SUPUESTO_NAPA_RADIO_SITIO_KM = Supuesto(
+    clave="napa_radio_sitio_km",
+    valor=5.0,
+    unidad="km",
+    motivo="Distancia máxima entre pozos NAPA para agruparlos en un mismo sitio/transecta y estimar el efecto dentro de sitio P50 = a_sitio + b·HAND (#40).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 # --- Erosión eólica RWEQ (#93) ---
 SUPUESTO_RWEQ_VELOCIDAD_UMBRAL_2M_MS = Supuesto(
     clave="rweq_velocidad_umbral_2m_ms",
@@ -1697,6 +1706,24 @@ SUPUESTO_RWEQ_RUGOSIDAD_K_PRIMA_DEFECTO = Supuesto(
     editable=True,
 )
 
+SUPUESTO_RWEQ_NDVI_SUELO_DESNUDO = Supuesto(
+    clave="rweq_ndvi_suelo_desnudo",
+    valor=0.15,
+    unidad="NDVI",
+    motivo="Umbral inferior de NDVI para suelo sin cobertura vegetal verde (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_NDVI_CANOPEO_CERRADO = Supuesto(
+    clave="rweq_ndvi_canopeo_cerrado",
+    valor=0.75,
+    unidad="NDVI",
+    motivo="Umbral superior de NDVI para canopeo verde cerrado (100 % cobertura verde, #93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
 SUPUESTO_RWEQ_NDTI_SUELO_DESNUDO = Supuesto(
     clave="rweq_ndti_suelo_desnudo",
     valor=0.0,
@@ -1712,6 +1739,33 @@ SUPUESTO_RWEQ_NDTI_COBERTURA_TOTAL = Supuesto(
     unidad="NDTI",
     motivo="Valor de referencia de NDTI para cobertura completa por rastrojo seco (100 %).",
     fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_MESES_CRITICOS = Supuesto(
+    clave="rweq_meses_criticos",
+    valor=(8, 9, 10, 11),
+    unidad="meses calendario [1..12]",
+    motivo="Ventana crítica de riesgo eólico (agosto a noviembre: salida de invierno / primavera ventosa con lotes en barbecho o siembra temprana en San Luis y sur de Córdoba, #93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_ANIOS_CLIMATOLOGIA = Supuesto(
+    clave="rweq_anios_climatologia",
+    valor=10,
+    unidad="años",
+    motivo="Cantidad de años completos de viento horario NASA POWER usados para construir la climatología de período crítico (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_FACTOR_HUMEDAD_SW_CONSERVADOR = Supuesto(
+    clave="rweq_factor_humedad_sw_conservador",
+    valor=1.0,
+    unidad="adimensional (0..1]",
+    motivo="Factor de humedad superficial del suelo SW conservador (suelo seco = 1,0) cuando no se dispone de balance lluvia/ET del período (#93).",
+    fuente_referencia="supuesto calibrable sin fuente (conservador)",
     editable=True,
 )
 
