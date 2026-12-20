@@ -1641,6 +1641,15 @@ SUPUESTO_NAPA_DELTA_HAND_UMBRAL_DEM_M = Supuesto(
     editable=False,
 )
 
+SUPUESTO_NAPA_PERCENTIL_LOMA = Supuesto(
+    clave="napa_percentil_loma",
+    valor=90.0,
+    unidad="percentil [%]",
+    motivo="Percentil de HAND dentro del polígono del lote usado como referencia de 'loma' para calcular ΔHAND = HAND_loma - HAND_fondo_depresión (#40).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
 SUPUESTO_NAPA_CLASES_DELTA_HAND = Supuesto(
     clave="napa_clases_delta_hand",
     valor=(
@@ -1676,7 +1685,14 @@ SUPUESTO_NAPA_CLASES_DELTA_HAND = Supuesto(
         },
     ),
     unidad="clases ΔHAND (m)",
-    motivo="Tabla empírica regional por clases de ΔHAND (79 pares dentro de sitio utilizables >= 0,48 m; la clase 1–2 m tiene mediana menor que 0,48–1 m, por eso se informa rango P25–P75 y % concordantes). Cortes como supuesto calibrable (#40, D-013).",
+    motivo=(
+        "Tabla empírica regional por clases de ΔHAND (79 pares dentro de sitio utilizables >= 0,48 m; "
+        "la clase 1–2 m tiene mediana menor que 0,48–1 m, por eso se informa rango P25–P75 y % concordantes). "
+        "Reproducible corriendo `python scripts/napa_calibrar.py` con NAPA_XLSX_PATH: agrupa sitios <= 5 km "
+        "(`cluster_wells_by_site`), extrae pares en misma transecta o <= 1 km (`compute_within_site_pairs`), "
+        "descarta 23 pares con ΔHAND < 0,48 m y calcula mediana y percentiles 25/75 (`np.percentile(..., 25/75)`) "
+        "de ΔP50 = P50_loma - P50_bajo por clase. Cortes como supuesto calibrable (#40, D-013)."
+    ),
     fuente_referencia="D-013 / análisis por pares NAPA dentro de sitio (#40)",
     editable=True,
 )
