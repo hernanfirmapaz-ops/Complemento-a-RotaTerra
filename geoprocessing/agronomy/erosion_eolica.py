@@ -19,9 +19,12 @@ Los valores representan estimaciones comparativas de riesgo por lote.
 
 from __future__ import annotations
 
+import calendar
 import json
 import logging
 import math
+import threading
+from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -37,9 +40,11 @@ from geoprocessing.supuestos import (
     SUPUESTO_RWEQ_NDTI_SUELO_DESNUDO,
     SUPUESTO_RWEQ_NDVI_CANOPEO_CERRADO,
     SUPUESTO_RWEQ_NDVI_SUELO_DESNUDO,
-    SUPUESTO_RWEQ_PERDIDA_TOLERABLE_T_HA_ANIO,
+    SUPUESTO_RWEQ_PERDIDA_TOLERABLE_TEMPORADA_T_HA,
+    SUPUESTO_RWEQ_PERIODO_MODELADO,
     SUPUESTO_RWEQ_RUGOSIDAD_K_PRIMA_DEFECTO,
-    SUPUESTO_RWEQ_UMBRALES_RIESGO_T_HA_ANIO,
+    SUPUESTO_RWEQ_SLR_S_SIN_DATO,
+    SUPUESTO_RWEQ_UMBRALES_RIESGO_TEMPORADA_T_HA,
     SUPUESTO_RWEQ_VELOCIDAD_UMBRAL_2M_MS,
     SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO,
 )
@@ -60,6 +65,9 @@ _RWEQ_SLRC_EXP = 0.7366
 
 NASA_POWER_HOURLY_URL = "https://power.larc.nasa.gov/api/temporal/hourly/point"
 WIND_CACHE_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "cache" / "nasa_power_wind"
+
+_PRELOAD_LOCK = threading.Lock()
+_PRELOAD_JOBS: dict[tuple[float, float], dict[str, Any]] = {}
 
 
 def wind_speed_10m_to_2m(u_10_ms: float) -> float:
@@ -140,7 +148,6 @@ def compute_prevailing_wind_direction_deg(
             cos_sum += w * math.cos(rad)
             weight_sum += w
     if weight_sum <= 0.0:
-        # Si no hubo horas erosivas, usar media circular simple de toda la serie
         for wd in hourly_wd10m_deg:
             if wd is not None and not math.isnan(wd):
                 rad = math.radians(float(wd))
@@ -188,13 +195,14 @@ def compute_field_length_along_wind(
     return round(max(10.0, span_m), 1)
 
 
-def compute_hourly_wind_factor_wf(
+def compute_period_wind_factor_wf(
     hourly_ws10m_ms: list[float | None],
     *,
+    n_days_in_period: int,
     threshold_2m_ms: float | None = None,
     soil_wetness_factor: float | None = None,
 ) -> dict[str, Any]:
-    """Calcula el factor climático RWEQ (WF) usando viento horario convertido de 10 m a 2 m."""
+    """Calcula WF de RWEQ para un período (Fryrear et al. 1998: Wf = Σ u2(u2-ut)² · Nd / N · ρ/g · SW)."""
     u_t = float(threshold_2m_ms if threshold_2m_ms is not None else SUPUESTO_RWEQ_VELOCIDAD_UMBRAL_2M_MS.valor)
     sw = float(
         soil_wetness_factor
@@ -202,7 +210,7 @@ def compute_hourly_wind_factor_wf(
         else SUPUESTO_RWEQ_FACTOR_HUMEDAD_SW_CONSERVADOR.valor
     )
     valid = [float(u) for u in hourly_ws10m_ms if u is not None and not math.isnan(u) and u >= 0.0]
-    if not valid:
+    if not valid or n_days_in_period <= 0:
         return {"status": "sin_datos", "n_horas": 0, "wf": None, "horas_sobre_umbral": 0, "u2_max_ms": None}
 
     power_sum = 0.0
@@ -216,14 +224,16 @@ def compute_hourly_wind_factor_wf(
             n_over += 1
             power_sum += u2 * ((u2 - u_t) ** 2)
 
-    n_days = max(1.0 / 24.0, len(valid) / 24.0)
+    n_obs = len(valid)
+    wf_raw = power_sum * (float(n_days_in_period) / float(n_obs))
     rho_over_g = _AIR_DENSITY_KG_M3 / _GRAVITY_M_S2
-    wf = (power_sum / n_days) * rho_over_g * max(0.0, min(1.0, sw))
+    wf = wf_raw * rho_over_g * max(0.0, min(1.0, sw))
     return {
         "status": "ok",
-        "n_horas": len(valid),
+        "n_horas": n_obs,
+        "n_dias_periodo": int(n_days_in_period),
         "horas_sobre_umbral": n_over,
-        "pct_horas_erosivas": round(100.0 * n_over / len(valid), 1),
+        "pct_horas_erosivas": round(100.0 * n_over / n_obs, 1),
         "u2_max_ms": round(u2_max, 2),
         "sw": round(sw, 3),
         "wf": round(wf, 3),
@@ -264,10 +274,12 @@ def _fetch_nasa_power_hourly_year(
     year: int,
     months: tuple[int, ...],
     cache_dir: Path,
-) -> tuple[list[float], list[float]] | None:
+    *,
+    cache_only: bool = False,
+) -> dict[int, tuple[list[float], list[float]]] | None:
     m_start = min(months)
     m_end = max(months)
-    last_day = 30 if m_end in (4, 6, 9, 11) else (28 if m_end == 2 else 31)
+    last_day = calendar.monthrange(year, m_end)[1]
     start_str = f"{year}{m_start:02d}01"
     end_str = f"{year}{m_end:02d}{last_day:02d}"
     cache_key = f"np_wind_{round(lon, 2)}_{round(lat, 2)}_{start_str}_{end_str}.json"
@@ -281,6 +293,8 @@ def _fetch_nasa_power_hourly_year(
             payload = None
 
     if payload is None:
+        if cache_only:
+            return None
         params = {
             "parameters": "WS10M,WD10M",
             "community": "AG",
@@ -304,16 +318,18 @@ def _fetch_nasa_power_hourly_year(
     param_data = payload.get("properties", {}).get("parameter", {})
     ws_map = param_data.get("WS10M", {})
     wd_map = param_data.get("WD10M", {})
-    ws_list: list[float] = []
-    wd_list: list[float] = []
+    by_month: dict[int, tuple[list[float], list[float]]] = defaultdict(lambda: ([], []))
     for k, ws_v in ws_map.items():
         wd_v = wd_map.get(k)
         if ws_v is not None and float(ws_v) > -900.0 and wd_v is not None and float(wd_v) > -900.0:
-            ws_list.append(float(ws_v))
-            wd_list.append(float(wd_v))
-    if not ws_list:
+            # Clave YYYYMMDDHH
+            m_num = int(str(k)[4:6]) if len(str(k)) >= 6 else m_start
+            if m_num in months:
+                by_month[m_num][0].append(float(ws_v))
+                by_month[m_num][1].append(float(wd_v))
+    if not by_month:
         return None
-    return ws_list, wd_list
+    return dict(by_month)
 
 
 def fetch_nasa_power_hourly_climatology(
@@ -323,8 +339,9 @@ def fetch_nasa_power_hourly_climatology(
     years: list[int] | None = None,
     critical_months: tuple[int, ...] | None = None,
     cache_dir: Path | None = None,
+    cache_only: bool = True,
 ) -> dict[str, Any] | None:
-    """Descarga/cachea climatología multi-anual de viento horario para el período crítico."""
+    """Lee (o descarga si ``cache_only=False``) climatología multi-anual mensual de viento horario."""
     eff_months = tuple(critical_months or SUPUESTO_RWEQ_MESES_CRITICOS.valor)
     n_years = int(SUPUESTO_RWEQ_ANIOS_CLIMATOLOGIA.valor)
     if years is None:
@@ -332,22 +349,58 @@ def fetch_nasa_power_hourly_climatology(
         years = list(range(end_y - n_years + 1, end_y + 1))
 
     eff_cache = cache_dir or WIND_CACHE_DIR
-    by_year: dict[int, tuple[list[float], list[float]]] = {}
+    by_year_month: dict[int, dict[int, tuple[list[float], list[float]]]] = {}
     for y in years:
-        res = _fetch_nasa_power_hourly_year(lon, lat, y, eff_months, eff_cache)
+        res = _fetch_nasa_power_hourly_year(lon, lat, y, eff_months, eff_cache, cache_only=cache_only)
         if res is not None:
-            by_year[y] = res
+            by_year_month[y] = res
 
-    if not by_year:
+    if not by_year_month:
         return None
 
     return {
-        "by_year": by_year,
-        "years": sorted(by_year.keys()),
+        "by_year_month": by_year_month,
+        "years": sorted(by_year_month.keys()),
         "critical_months": list(eff_months),
-        "fuente": f"NASA POWER Hourly climatología {min(by_year)}–{max(by_year)} (meses {eff_months[0]}–{eff_months[-1]})",
+        "fuente": f"NASA POWER Hourly climatología {min(by_year_month)}–{max(by_year_month)} (meses {eff_months[0]}–{eff_months[-1]})",
         "resolucion": "~55 km (0,5° × 0,625°)",
     }
+
+
+def get_wind_preload_status(lon: float, lat: float) -> dict[str, Any]:
+    key = (round(float(lon), 2), round(float(lat), 2))
+    with _PRELOAD_LOCK:
+        return dict(_PRELOAD_JOBS.get(key, {"status": "no_iniciado"}))
+
+
+def start_wind_preload_job(
+    lon: float,
+    lat: float,
+    *,
+    cache_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Inicia en segundo plano la precarga en caché de la climatología horaria NASA POWER."""
+    key = (round(float(lon), 2), round(float(lat), 2))
+    with _PRELOAD_LOCK:
+        existing = _PRELOAD_JOBS.get(key)
+        if existing and existing.get("status") == "procesando":
+            return dict(existing)
+        _PRELOAD_JOBS[key] = {"status": "procesando"}
+
+    def _worker() -> None:
+        try:
+            res = fetch_nasa_power_hourly_climatology(lon, lat, cache_dir=cache_dir, cache_only=False)
+            with _PRELOAD_LOCK:
+                _PRELOAD_JOBS[key] = {
+                    "status": "completado" if res is not None else "sin_datos",
+                    "anios": res["years"] if res is not None else [],
+                }
+        except Exception as exc:
+            with _PRELOAD_LOCK:
+                _PRELOAD_JOBS[key] = {"status": "error", "detalle": type(exc).__name__}
+
+    threading.Thread(target=_worker, daemon=True).start()
+    return {"status": "procesando"}
 
 
 def _sl_from_product(product: float, field_length_m: float) -> tuple[float, float, float | None]:
@@ -367,7 +420,7 @@ def compute_field_wind_erosion(
     silt_pct: float,
     clay_pct: float,
     om_pct: float | None = None,
-    hourly_by_year: dict[int, tuple[list[float], list[float]]] | None = None,
+    hourly_by_year_month: dict[int, dict[int, tuple[list[float], list[float]]]] | None = None,
     geometry: dict[str, Any] | None = None,
     field_length_m: float | None = None,
     ndvi: float | None = None,
@@ -379,12 +432,12 @@ def compute_field_wind_erosion(
     wind_source_label: str = "NASA POWER Hourly (WS10M/WD10M→2 m)",
     wind_resolution_label: str = "~55 km (0,5° × 0,625°)",
 ) -> dict[str, Any]:
-    """Calcula riesgo de erosión eólica RWEQ multi-anual, longitud según viento y SLR separados."""
-    if not hourly_by_year:
+    """Calcula RWEQ por período mensual en la temporada crítica (meses 8–11) y suma la temporada."""
+    if not hourly_by_year_month:
         return {
             "status": "sin_datos_viento",
             "riesgo_eolico": "sin_dato",
-            "perdida_potencial_t_ha_anio": None,
+            "perdida_temporada_critica_t_ha": None,
             "nota": "Sin serie horaria multi-anual de viento disponible para calcular WF.",
         }
 
@@ -399,8 +452,8 @@ def compute_field_wind_erosion(
         else "Supuesto conservador (suelo seco SW = 1,0; sin ajuste lluvia/ET)"
     )
 
-    all_ws = [ws for pair in hourly_by_year.values() for ws in pair[0]]
-    all_wd = [wd for pair in hourly_by_year.values() for wd in pair[1]]
+    all_ws = [ws for y_map in hourly_by_year_month.values() for pair in y_map.values() for ws in pair[0]]
+    all_wd = [wd for y_map in hourly_by_year_month.values() for pair in y_map.values() for wd in pair[1]]
     dom_dir_deg = compute_prevailing_wind_direction_deg(all_ws, all_wd)
 
     if geometry is not None and dom_dir_deg is not None:
@@ -432,7 +485,8 @@ def compute_field_wind_erosion(
 
     slr_f = compute_flat_residue_slr_f(flat_res_pct)
     slr_c = compute_canopy_slr_c(green_cov if green_cov is not None else 0.0)
-    slr_s = 1.0  # Sin medición de rastrojo en pie (tallos/ha)
+    slr_s = float(SUPUESTO_RWEQ_SLR_S_SIN_DATO.valor)
+    slr_s_note = "Sin medición de rastrojo en pie (tallos/ha); SLR_s = 1,0 (supuesto calibrable sin fuente)"
     cog = round(slr_f * slr_s * slr_c, 4)
 
     eff_cover_pct = round(min(100.0, flat_res_pct + (green_cov or 0.0) * (1.0 - flat_res_pct / 100.0)), 1)
@@ -448,50 +502,75 @@ def compute_field_wind_erosion(
         cover_source = "sin_dato_cobertura"
 
     yearly_results: list[dict[str, Any]] = []
-    for y in sorted(hourly_by_year.keys()):
-        ws_y, _ = hourly_by_year[y]
-        wf_y_res = compute_hourly_wind_factor_wf(ws_y, soil_wetness_factor=sw_used)
-        if wf_y_res["status"] != "ok":
+    for y in sorted(hourly_by_year_month.keys()):
+        months_map = hourly_by_year_month[y]
+        year_sl_sum = 0.0
+        year_wf_sum = 0.0
+        n_periods = 0
+        max_u2_y = 0.0
+        for m in sorted(months_map.keys()):
+            ws_m, _ = months_map[m]
+            nd = calendar.monthrange(y, m)[1]
+            wf_m_res = compute_period_wind_factor_wf(ws_m, n_days_in_period=nd, soil_wetness_factor=sw_used)
+            if wf_m_res["status"] != "ok":
+                continue
+            wf_m = float(wf_m_res["wf"])
+            sl_m, _, _ = _sl_from_product(wf_m * ef * scf * k_prime * cog, eff_length_m)
+            year_sl_sum += sl_m
+            year_wf_sum += wf_m
+            n_periods += 1
+            if wf_m_res["u2_max_ms"] is not None:
+                max_u2_y = max(max_u2_y, float(wf_m_res["u2_max_ms"]))
+
+        if n_periods == 0:
             continue
-        wf_y = float(wf_y_res["wf"])
-        sl_y, _, _ = _sl_from_product(wf_y * ef * scf * k_prime * cog, eff_length_m)
         yearly_results.append({
             "anio": y,
-            "wf": wf_y,
-            "pct_horas_erosivas": wf_y_res["pct_horas_erosivas"],
-            "u2_max_ms": wf_y_res["u2_max_ms"],
-            "perdida_t_ha": sl_y,
+            "periodos_evaluados": n_periods,
+            "wf_acumulado_temporada": round(year_wf_sum, 3),
+            "u2_max_ms": round(max_u2_y, 2),
+            "perdida_temporada_t_ha": round(year_sl_sum, 2),
         })
 
-    wf_mean = round(sum(r["wf"] for r in yearly_results) / len(yearly_results), 3)
-    sl_t_ha, q_max, s_c = _sl_from_product(wf_mean * ef * scf * k_prime * cog, eff_length_m)
+    if not yearly_results:
+        return {
+            "status": "sin_datos_viento",
+            "riesgo_eolico": "sin_dato",
+            "perdida_temporada_critica_t_ha": None,
+            "nota": "Ningún año de la serie tuvo períodos válidos de viento para calcular RWEQ.",
+        }
 
-    cuts = SUPUESTO_RWEQ_UMBRALES_RIESGO_T_HA_ANIO.valor
-    if sl_t_ha < float(cuts["bajo"]):
+    sl_season_mean = round(sum(r["perdida_temporada_t_ha"] for r in yearly_results) / len(yearly_results), 2)
+    wf_season_mean = round(sum(r["wf_acumulado_temporada"] for r in yearly_results) / len(yearly_results), 3)
+
+    cuts = SUPUESTO_RWEQ_UMBRALES_RIESGO_TEMPORADA_T_HA.valor
+    if sl_season_mean < float(cuts["bajo"]):
         riesgo = "bajo"
-    elif sl_t_ha < float(cuts["moderado"]):
+    elif sl_season_mean < float(cuts["moderado"]):
         riesgo = "moderado"
-    elif sl_t_ha < float(cuts["alto"]):
+    elif sl_season_mean < float(cuts["alto"]):
         riesgo = "alto"
     else:
         riesgo = "critico"
 
-    cov_sup = SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO.get(
-        crop_code, SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO["soja_maiz_sd_buena"]
-    )
+    cov_sup = SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO.get(crop_code)
+    if cov_sup is None:
+        raise ValueError(
+            f"crop_code inválido '{crop_code}'. Valores válidos: {sorted(SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO.keys())}"
+        )
     cov_min_pct = float(cov_sup.valor)
     deficit_pct = round(max(0.0, cov_min_pct - eff_cover_pct), 1)
-    tolerable = float(SUPUESTO_RWEQ_PERDIDA_TOLERABLE_T_HA_ANIO.valor)
+    tolerable = float(SUPUESTO_RWEQ_PERDIDA_TOLERABLE_TEMPORADA_T_HA.valor)
 
     return {
         "status": "ok",
-        "metodo": "RWEQ (Fryrear et al., 1998; GIS-RWEQ ESDAC)",
+        "metodo": f"RWEQ por período {SUPUESTO_RWEQ_PERIODO_MODELADO.valor} (Fryrear et al., 1998; GIS-RWEQ ESDAC)",
         "riesgo_eolico": riesgo,
-        "perdida_potencial_t_ha_anio": sl_t_ha,
-        "perdida_tolerable_t_ha_anio": tolerable,
-        "supera_tolerable": sl_t_ha > tolerable,
+        "perdida_temporada_critica_t_ha": sl_season_mean,
+        "perdida_tolerable_temporada_t_ha": tolerable,
+        "supera_tolerable": sl_season_mean > tolerable,
         "factores": {
-            "wf_climatologico": wf_mean,
+            "wf_acumulado_temporada": wf_season_mean,
             "sw": round(sw_used, 3),
             "sw_nota": sw_note,
             "ef": ef,
@@ -499,10 +578,9 @@ def compute_field_wind_erosion(
             "k_prima": round(k_prime, 3),
             "slr_f": slr_f,
             "slr_s": slr_s,
+            "slr_s_nota": slr_s_note,
             "slr_c": slr_c,
             "cog": cog,
-            "q_max_kg_m": q_max,
-            "longitud_critica_sc_m": s_c,
             "longitud_lote_m": eff_length_m,
             "longitud_metodo": length_method,
         },

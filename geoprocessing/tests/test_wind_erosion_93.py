@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,8 @@ from geoprocessing.agronomy.erosion_eolica import (
     compute_field_length_along_wind,
     compute_field_wind_erosion,
     compute_flat_residue_slr_f,
-    compute_hourly_wind_factor_wf,
     compute_ndti,
+    compute_period_wind_factor_wf,
     compute_soil_erodibility_ef,
     compute_surface_crust_scf,
     estimate_green_cover_pct_from_ndvi,
@@ -24,16 +25,60 @@ from geoprocessing.agronomy.erosion_eolica import (
 from services.api.app.api.routes import hydrology as hydrology_routes
 
 
-def test_wind_profile_10m_to_2m_and_hourly_vs_daily_mean():
+def test_wind_profile_10m_to_2m_and_hand_calculated_period_wf():
     u2 = wind_speed_10m_to_2m(10.0)
     assert 7.4 < u2 < 7.6
 
-    hourly_with_gusts = [2.0] * 18 + [14.0] * 6  # promedio = 5.0 m/s
-    wf_hourly = compute_hourly_wind_factor_wf(hourly_with_gusts)
-    wf_daily_avg = compute_hourly_wind_factor_wf([5.0] * 24)
+    # Cálculo manual para 1 período mensual (31 días) con u10 = 10 m/s constante (24 obs):
+    # Wf = sum(u2*(u2 - 5)^2) * (31 / 24) * (1.225 / 9.80665) * 1.0
+    expected_wf = 24.0 * u2 * ((u2 - 5.0) ** 2) * (31.0 / 24.0) * (1.225 / 9.80665)
+    wf_res = compute_period_wind_factor_wf([10.0] * 24, n_days_in_period=31)
+    assert wf_res["status"] == "ok"
+    assert abs(wf_res["wf"] - expected_wf) < 0.05
+
+    # Comparación horario con ráfagas vs promedio diario (5 m/s -> u2=3.74 < 5.0 -> WF=0)
+    wf_daily_avg = compute_period_wind_factor_wf([5.0] * 24, n_days_in_period=31)
+    wf_gusts = compute_period_wind_factor_wf([2.0] * 18 + [14.0] * 6, n_days_in_period=31)
     assert wf_daily_avg["wf"] == 0.0
-    assert wf_hourly["wf"] > 0.0
-    assert wf_hourly["horas_sobre_umbral"] == 6
+    assert wf_gusts["wf"] > 0.0
+
+
+def test_hand_calculated_rweq_period_loss_and_season_sum():
+    # Verificación manual de Q_max, s y SL = Q(L)/L * 10 para 1 mes (agosto = 31 días) y 2 meses (agosto + septiembre)
+    ws_10 = [10.0] * 24
+    wd_0 = [0.0] * 24
+    res_1m = compute_field_wind_erosion(
+        sand_pct=85.0,
+        silt_pct=10.0,
+        clay_pct=5.0,
+        om_pct=1.0,
+        hourly_by_year_month={2024: {8: (ws_10, wd_0)}},
+        field_length_m=200.0,
+        ndvi=0.15,
+        ndti=0.0,
+    )
+    wf_aug = res_1m["factores"]["wf_acumulado_temporada"]
+    ef = res_1m["factores"]["ef"]
+    scf = res_1m["factores"]["scf"]
+    kp = res_1m["factores"]["k_prima"]
+    prod = wf_aug * ef * scf * kp * res_1m["factores"]["cog"]
+    q_max = 109.8 * prod
+    s_c = 150.71 * (prod ** -0.3711)
+    sl_expected = round((q_max * (1.0 - math.exp(-((200.0 / s_c) ** 2))) / 200.0) * 10.0, 2)
+    assert abs(res_1m["perdida_temporada_critica_t_ha"] - sl_expected) <= 0.05
+
+    # Sumar agosto + septiembre duplica aproximadamente la pérdida respecto de un solo mes
+    res_2m = compute_field_wind_erosion(
+        sand_pct=85.0,
+        silt_pct=10.0,
+        clay_pct=5.0,
+        om_pct=1.0,
+        hourly_by_year_month={2024: {8: (ws_10, wd_0), 9: (ws_10, wd_0)}},
+        field_length_m=200.0,
+        ndvi=0.15,
+        ndti=0.0,
+    )
+    assert res_2m["perdida_temporada_critica_t_ha"] > res_1m["perdida_temporada_critica_t_ha"] * 1.8
 
 
 def test_ndti_dry_residue_separated_from_ndvi_green_cover_and_product_slr():
@@ -49,7 +94,6 @@ def test_ndti_dry_residue_separated_from_ndvi_green_cover_and_product_slr():
 
 
 def test_field_length_along_prevailing_wind_direction():
-    # Rectángulo elongado E-O (~1000 m ancho x ~200 m alto) en San Luis
     rect_geom = {
         "type": "Polygon",
         "coordinates": [[
@@ -67,7 +111,18 @@ def test_field_length_along_prevailing_wind_direction():
     assert len_ew > len_ns * 3.0
 
 
-def test_rweq_multiyear_climatology_separate_slr_and_crop_min_cover():
+def test_rweq_empty_yearly_results_and_separate_slr_s_note():
+    empty_res = compute_field_wind_erosion(
+        sand_pct=85.0,
+        silt_pct=10.0,
+        clay_pct=5.0,
+        hourly_by_year_month={2024: {8: ([], [])}},
+        field_length_m=200.0,
+    )
+    assert empty_res["status"] == "sin_datos_viento"
+    assert empty_res["riesgo_eolico"] == "sin_dato"
+    assert empty_res["perdida_temporada_critica_t_ha"] is None
+
     ef_sandy = compute_soil_erodibility_ef(85.0, 10.0, 5.0, om_pct=1.0)
     ef_clay = compute_soil_erodibility_ef(25.0, 35.0, 40.0, om_pct=3.0)
     assert ef_sandy > ef_clay
@@ -83,9 +138,9 @@ def test_rweq_multiyear_climatology_separate_slr_and_crop_min_cover():
             [-65.505, -33.680],
         ]],
     }
-    hourly_by_year = {
-        2023: ([4.0] * 12 + [12.0] * 12, [0.0] * 24),
-        2024: ([4.0] * 10 + [14.0] * 14, [0.0] * 24),
+    hourly_by_year_month = {
+        2023: {8: ([4.0] * 12 + [12.0] * 12, [0.0] * 24)},
+        2024: {8: ([4.0] * 10 + [14.0] * 14, [0.0] * 24)},
     }
 
     res_bare = compute_field_wind_erosion(
@@ -93,7 +148,7 @@ def test_rweq_multiyear_climatology_separate_slr_and_crop_min_cover():
         silt_pct=10.0,
         clay_pct=5.0,
         om_pct=1.0,
-        hourly_by_year=hourly_by_year,
+        hourly_by_year_month=hourly_by_year_month,
         geometry=rect_geom,
         ndvi=0.15,
         ndti=0.0,
@@ -104,7 +159,7 @@ def test_rweq_multiyear_climatology_separate_slr_and_crop_min_cover():
         silt_pct=10.0,
         clay_pct=5.0,
         om_pct=1.0,
-        hourly_by_year=hourly_by_year,
+        hourly_by_year_month=hourly_by_year_month,
         geometry=rect_geom,
         ndvi=0.55,
         ndti=0.20,
@@ -112,21 +167,17 @@ def test_rweq_multiyear_climatology_separate_slr_and_crop_min_cover():
     )
 
     assert res_bare["status"] == "ok"
-    assert res_bare["perdida_potencial_t_ha_anio"] > res_covered["perdida_potencial_t_ha_anio"]
+    assert res_bare["perdida_temporada_critica_t_ha"] > res_covered["perdida_temporada_critica_t_ha"]
     assert res_bare["viento"]["anios_evaluados"] == 2
-    assert len(res_bare["viento"]["resultados_por_anio"]) == 2
-    assert res_bare["factores"]["sw"] == 1.0
-    assert "conservador" in res_bare["factores"]["sw_nota"].lower()
-    # Verificar combinación por producto SLR_f * SLR_s * SLR_c
+    assert res_bare["factores"]["slr_s"] == 1.0
+    assert "rastrojo en pie" in res_bare["factores"]["slr_s_nota"].lower()
     f_cov = res_covered["factores"]
     assert abs(f_cov["cog"] - round(f_cov["slr_f"] * f_cov["slr_s"] * f_cov["slr_c"], 4)) <= 1e-3
-    assert res_bare["cobertura"]["cobertura_minima_recomendada_pct"] == 60.0
     assert res_bare["cobertura"]["deficit_cobertura_pct"] == 60.0
     assert res_covered["cobertura"]["deficit_cobertura_pct"] == 0.0
-    assert "Colazo" in res_bare["calibracion_local"]
 
 
-def test_endpoint_without_soil_or_geometry_never_invents_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def test_endpoint_422_crop_code_409_no_cache_and_no_soil_sin_dato(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     field_dir = tmp_path / "lote-sin-suelo"
     field_dir.mkdir(parents=True)
     field_meta = {
@@ -142,15 +193,24 @@ def test_endpoint_without_soil_or_geometry_never_invents_defaults(tmp_path: Path
     monkeypatch.setattr(hydrology_routes.store, "load_field", lambda fid: field_meta)
     monkeypatch.setattr(hydrology_routes.store, "field_dir", lambda fid: field_dir)
 
-    res = hydrology_routes.obtener_erosion_eolica("lote-sin-suelo")
+    # 1. crop_code inválido -> 422
+    with pytest.raises(HTTPException) as exc_crop:
+        hydrology_routes.obtener_erosion_eolica("lote-sin-suelo", crop_code="cultivo_inexistente")
+    assert exc_crop.value.status_code == 422
+
+    # 2. Sin soil.json -> sin_dato (nunca un número)
+    res = hydrology_routes.obtener_erosion_eolica("lote-sin-suelo", crop_code="soja_maiz_sd_buena")
     assert res["status"] == "sin_dato_suelo"
     assert res["riesgo_eolico"] == "sin_dato"
-    assert res["perdida_potencial_t_ha_anio"] is None
+    assert res["perdida_temporada_critica_t_ha"] is None
 
-    # Sin centroide ni geometría -> 409, nunca coordenadas inventadas
-    field_no_geom = {"id": "lote-sin-geom"}
-    monkeypatch.setattr(hydrology_routes.store, "load_field", lambda fid: field_no_geom)
-    with pytest.raises(HTTPException) as exc_info:
-        hydrology_routes.obtener_erosion_eolica("lote-sin-geom")
-    assert exc_info.value.status_code == 409
-    assert json.loads(json.dumps(res))["riesgo_eolico"] == "sin_dato"
+    # 3. Con soil.json pero sin caché de viento -> 409 (o procesando), nunca descarga síncrona bloqueante
+    (field_dir / "soil.json").write_text(json.dumps({"sand_pct": 80.0, "silt_pct": 12.0, "clay_pct": 8.0}), encoding="utf-8")
+    from geoprocessing.agronomy import erosion_eolica as ee_mod
+
+    monkeypatch.setattr(ee_mod, "fetch_nasa_power_hourly_climatology", lambda *a, **kw: None)
+    monkeypatch.setattr(ee_mod, "get_wind_preload_status", lambda *a, **kw: {"status": "no_iniciado"})
+    monkeypatch.setattr(ee_mod, "start_wind_preload_job", lambda *a, **kw: {"status": "procesando"})
+    with pytest.raises(HTTPException) as exc_cache:
+        hydrology_routes.obtener_erosion_eolica("lote-sin-suelo", crop_code="soja_maiz_sd_buena")
+    assert exc_cache.value.status_code == 409

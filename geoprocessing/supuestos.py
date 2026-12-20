@@ -1769,20 +1769,38 @@ SUPUESTO_RWEQ_FACTOR_HUMEDAD_SW_CONSERVADOR = Supuesto(
     editable=True,
 )
 
-SUPUESTO_RWEQ_PERDIDA_TOLERABLE_T_HA_ANIO = Supuesto(
-    clave="rweq_perdida_tolerable_t_ha_anio",
-    valor=5.0,
-    unidad="t/ha/año",
-    motivo="Umbral orientativo de pérdida de suelo tolerable por erosión eólica para suelos arenosos semiáridos de San Luis (#93).",
+SUPUESTO_RWEQ_SLR_S_SIN_DATO = Supuesto(
+    clave="rweq_slr_s_sin_dato",
+    valor=1.0,
+    unidad="adimensional (0..1]",
+    motivo="Factor de rastrojo en pie (SLR_s) cuando no se cuenta con medición de densidad/altura de tallos en pie (#93).",
     fuente_referencia="supuesto calibrable sin fuente",
     editable=True,
 )
 
-SUPUESTO_RWEQ_UMBRALES_RIESGO_T_HA_ANIO = Supuesto(
-    clave="rweq_umbrales_riesgo_t_ha_anio",
+SUPUESTO_RWEQ_PERIODO_MODELADO = Supuesto(
+    clave="rweq_periodo_modelado",
+    valor="mensual",
+    unidad="período",
+    motivo="Paso temporal por período (mensual, con Nd días del mes) para calcular WF, Q_max, s y sumar la pérdida de la temporada crítica según Fryrear et al. (1998) (#93).",
+    fuente_referencia="Fryrear et al. (1998) RWEQ",
+    editable=False,
+)
+
+SUPUESTO_RWEQ_PERDIDA_TOLERABLE_TEMPORADA_T_HA = Supuesto(
+    clave="rweq_perdida_tolerable_temporada_t_ha",
+    valor=5.0,
+    unidad="t/ha (temporada crítica)",
+    motivo="Umbral orientativo de pérdida de suelo tolerable por erosión eólica en la temporada crítica (meses 8–11) para suelos arenosos semiáridos de San Luis (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
+SUPUESTO_RWEQ_UMBRALES_RIESGO_TEMPORADA_T_HA = Supuesto(
+    clave="rweq_umbrales_riesgo_temporada_t_ha",
     valor={"bajo": 2.0, "moderado": 5.0, "alto": 15.0},
-    unidad="t/ha/año",
-    motivo="Cortes de riesgo eólico (bajo < 2, moderado < 5, alto < 15, crítico >= 15 t/ha/año) pendientes de calibración con ensayos INTA San Luis (#93).",
+    unidad="t/ha (temporada crítica)",
+    motivo="Cortes de riesgo eólico en la temporada crítica (bajo < 2, moderado < 5, alto < 15, crítico >= 15 t/ha) pendientes de calibración con ensayos INTA San Luis (#93).",
     fuente_referencia="supuesto calibrable sin fuente",
     editable=True,
 )
