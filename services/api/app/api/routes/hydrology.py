@@ -333,6 +333,128 @@ def obtener_curvas_idf(field_id: str):
         raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
 
 
+@router.post("/wind-erosion/preload")
+def precargar_viento_erosion_eolica(field_id: str):
+    """Inicia en segundo plano la precarga en caché de viento horario NASA POWER (~55 km) (#93)."""
+    try:
+        field = store.load_field(field_id)
+        centroid = field.get("centroid")
+        if not centroid or len(centroid) < 2:
+            raise HTTPException(status_code=409, detail="El lote no posee centroide calculado; procese el lote primero.")
+        lon, lat = float(centroid[0]), float(centroid[1])
+        from geoprocessing.agronomy.erosion_eolica import start_wind_preload_job
+
+        return {"field_id": field_id, **start_wind_preload_job(lon, lat)}
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+
+
+@router.get("/wind-erosion")
+def obtener_erosion_eolica(
+    field_id: str,
+    crop_code: str = Query("soja_maiz_sd_buena", description="Código de cultivo/manejo para cobertura mínima recomendada"),
+    ndvi: float | None = Query(None, description="NDVI medio del lote (solo cobertura verde)"),
+    ndti: float | None = Query(None, description="NDTI medio del lote (rastrojo seco SWIR)"),
+    declared_residue_pct: float | None = Query(None, description="Cobertura de rastrojo plano declarada (%) si no hay NDTI"),
+):
+    """Evalúa el riesgo de erosión eólica RWEQ del lote y cobertura mínima recomendada (#93)."""
+    import json
+
+    from geoprocessing.supuestos import SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO
+
+    if crop_code not in SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO:
+        valid_codes = sorted(SUPUESTOS_RWEQ_COBERTURA_MINIMA_CULTIVO.keys())
+        raise HTTPException(
+            status_code=422,
+            detail=f"crop_code inválido '{crop_code}'. Valores válidos: {valid_codes}",
+        )
+
+    try:
+        field = store.load_field(field_id)
+        centroid = field.get("centroid")
+        geometry = field.get("geometry")
+        if not centroid or len(centroid) < 2:
+            raise HTTPException(status_code=409, detail="El lote no posee centroide calculado; procese el lote primero.")
+        if not geometry:
+            raise HTTPException(status_code=409, detail="El lote no posee geometría/polígono registrado.")
+        lon, lat = float(centroid[0]), float(centroid[1])
+
+        soil_path = store.field_dir(field_id) / "soil.json"
+        if not soil_path.exists():
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_temporada_critica_t_ha": None,
+                "nota": "Sin soil.json del lote; no se inventa textura por defecto.",
+            }
+        try:
+            soil = json.loads(soil_path.read_text(encoding="utf-8"))
+        except Exception:
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_temporada_critica_t_ha": None,
+                "nota": "soil.json ilegible; no se inventa textura por defecto.",
+            }
+
+        sand = soil.get("sand_pct")
+        silt = soil.get("silt_pct")
+        clay = soil.get("clay_pct")
+        if sand is None or silt is None or clay is None:
+            return {
+                "status": "sin_dato_suelo",
+                "field_id": field_id,
+                "riesgo_eolico": "sin_dato",
+                "perdida_temporada_critica_t_ha": None,
+                "nota": "Falta textura completa (arena/limo/arcilla) en soil.json.",
+            }
+        om = float(soil["om_pct"]) if soil.get("om_pct") is not None else None
+
+        from geoprocessing.agronomy.erosion_eolica import (
+            compute_field_wind_erosion,
+            fetch_nasa_power_hourly_climatology,
+            get_wind_preload_status,
+            start_wind_preload_job,
+        )
+
+        wind_data = fetch_nasa_power_hourly_climatology(lon, lat, cache_only=True)
+        if wind_data is None:
+            preload = get_wind_preload_status(lon, lat)
+            if preload.get("status") == "procesando":
+                return {
+                    "status": "procesando",
+                    "field_id": field_id,
+                    "riesgo_eolico": "procesando",
+                    "perdida_temporada_critica_t_ha": None,
+                    "nota": "Precargando climatología horaria de viento NASA POWER en segundo plano.",
+                }
+            start_wind_preload_job(lon, lat)
+            raise HTTPException(
+                status_code=409,
+                detail="Climatología horaria de viento sin caché local; precarga iniciada en segundo plano.",
+            )
+
+        res = compute_field_wind_erosion(
+            sand_pct=float(sand),
+            silt_pct=float(silt),
+            clay_pct=float(clay),
+            om_pct=om,
+            hourly_by_year_month=wind_data["by_year_month"],
+            geometry=geometry,
+            ndvi=ndvi,
+            ndti=ndti,
+            declared_residue_pct=declared_residue_pct,
+            crop_code=crop_code,
+            wind_source_label=wind_data["fuente"],
+            wind_resolution_label=wind_data["resolucion"],
+        )
+        return {"field_id": field_id, **res}
+    except store.NotFound as error:
+        raise HTTPException(status_code=404, detail=f"Recurso no encontrado: {error}") from error
+
+
 @router.get("/monte-carlo")
 def obtener_monte_carlo(field_id: str):
     """Retorna el último resultado o estado de la simulación Monte Carlo (#101)."""
