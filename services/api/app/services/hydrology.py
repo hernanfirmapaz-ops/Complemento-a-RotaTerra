@@ -514,7 +514,10 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
             suelo_cached = None
             suelo_ilegible = True
             logger.warning("No se pudo leer soil.json del lote %s (%s): %s", field_id, suelo_path, err)
+    from geoprocessing.hydrology.napa import compute_hand_grid
+
     water_table_static = field.get("water_table_depth_m")
+    hand_grid_static = compute_hand_grid(dem)
     aneg_static = summarize_depressions_vs_waterlogging(
         depressions_in_field=remaining_real_deps_in_field,
         jrc_occurrence_grid=jrc_grid,
@@ -524,6 +527,8 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
         soil_unreadable=suelo_ilegible,
         water_table_depth_m=float(water_table_static) if water_table_static is not None else None,
         runoff_supply_m3=None,
+        hand_grid=hand_grid_static,
+        lot_centroid=tuple(field["centroid"]) if field.get("centroid") else None,
     )
 
     summary = {
@@ -1055,6 +1060,9 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         d for d in (hydro.get("depressions") or [])
         if d.get("in_field") and d.get("is_real", True) and not d.get("filled_in_run", False)
     ]
+    from geoprocessing.hydrology.napa import compute_hand_grid
+
+    hand_grid_run = compute_hand_grid(dem)
     aneg_run = summarize_depressions_vs_waterlogging(
         depressions_in_field=real_deps_run,
         jrc_occurrence_grid=grids["jrc_occurrence_pct"] if "jrc_occurrence_pct" in grids else None,
@@ -1063,6 +1071,8 @@ def execute_runoff_run(field_id: str, payload: RunoffRunIn) -> dict:
         soil_group=payload.soil_group,
         water_table_depth_m=water_table_m,
         runoff_supply_m3=float(spatial_summary["total_runoff_supply_m3"]),
+        hand_grid=hand_grid_run,
+        lot_centroid=tuple(field_doc["centroid"]) if field_doc.get("centroid") else None,
     )
 
     lon_c, lat_c = field_doc["centroid"]
