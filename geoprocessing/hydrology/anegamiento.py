@@ -279,6 +279,7 @@ def compute_ponding_probability(
     grace_percentile: float | None = None,
     runoff_supply_m3: float | None = None,
     depression_volume_m3: float | None = None,
+    delta_hand_m: float | None = None,
 ) -> dict[str, Any]:
     """Combina F_agua, F_suelo, F_napa y F_carga devolviendo banda y señales faltantes si aplica."""
     f_agua = evaluate_water_signal(
@@ -382,6 +383,10 @@ def compute_ponding_probability(
         else f"Evaluación completa ({prob_min:.2f}, {clase})."
     )
 
+    from geoprocessing.hydrology.napa import format_f_napa_relative_indicator
+
+    f_napa_info = format_f_napa_relative_indicator(delta_hand_m)
+
     return {
         "prob_min": round(prob_min, 3),
         "prob_max": round(prob_max, 3),
@@ -396,6 +401,7 @@ def compute_ponding_probability(
             "F_napa": f_napa,
             "F_carga": f_carga,
         },
+        "f_napa_informativo": f_napa_info,
         "senales_faltantes": faltantes,
         "nota": nota,
     }

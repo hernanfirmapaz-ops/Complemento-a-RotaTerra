@@ -1632,6 +1632,55 @@ SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA = Supuesto(
     editable=True,
 )
 
+SUPUESTO_NAPA_DELTA_HAND_UMBRAL_DEM_M = Supuesto(
+    clave="napa_delta_hand_umbral_dem_m",
+    valor=0.48,
+    unidad="m",
+    motivo="Desnivel mínimo de HAND (√2·σ_llanura = 0,48 m, D-012) por debajo del cual los pares no se distinguen del error vertical del DEM y se descartan en F_napa (#40).",
+    fuente_referencia="D-012 (σ_llanura = 0,34 m)",
+    editable=False,
+)
+
+SUPUESTO_NAPA_CLASES_DELTA_HAND = Supuesto(
+    clave="napa_clases_delta_hand",
+    valor=(
+        {
+            "clase": "0,48–1,0",
+            "min_m": 0.48,
+            "max_m": 1.0,
+            "n_pares": 26,
+            "mediana_m": 0.498,
+            "p25_m": -0.576,
+            "p75_m": 0.826,
+            "pct_concordantes": 61.5,
+        },
+        {
+            "clase": "1,0–2,0",
+            "min_m": 1.0,
+            "max_m": 2.0,
+            "n_pares": 33,
+            "mediana_m": 0.375,
+            "p25_m": 0.000,
+            "p75_m": 0.950,
+            "pct_concordantes": 72.7,
+        },
+        {
+            "clase": "> 2,0",
+            "min_m": 2.0,
+            "max_m": None,
+            "n_pares": 20,
+            "mediana_m": 0.992,
+            "p25_m": 0.500,
+            "p75_m": 1.729,
+            "pct_concordantes": 85.0,
+        },
+    ),
+    unidad="clases ΔHAND (m)",
+    motivo="Tabla empírica regional por clases de ΔHAND (79 pares dentro de sitio utilizables >= 0,48 m; la clase 1–2 m tiene mediana menor que 0,48–1 m, por eso se informa rango P25–P75 y % concordantes). Cortes como supuesto calibrable (#40, D-013).",
+    fuente_referencia="D-013 / análisis por pares NAPA dentro de sitio (#40)",
+    editable=True,
+)
+
 # --- Curvas IDF (Intensidad-Duración-Frecuencia) REM San Luis (#81) ---
 SUPUESTO_REM_MIN_HORAS_DIA = Supuesto(
     clave="rem_min_horas_dia",
