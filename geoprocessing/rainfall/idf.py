@@ -1,7 +1,8 @@
 """Curvas Intensidad-Duración-Frecuencia (IDF) con datos horarios REM San Luis (#81).
 
-Procesa series horarias oficiales (`tipo=pphora`, acumulado reiniciado) de las estaciones
-REM #42 (Villa Mercedes), #13 (Justo Daract) y #5 (Batavia), aplicando:
+Procesa series horarias oficiales (`tipo=pphora`: acumulado desde `fechaDesde` de cada consulta,
+donde la lectura de las `HH:00` corresponde a la lluvia acumulada de la hora anterior `(HH-1):00 → HH:00`)
+de las estaciones REM #42 (Villa Mercedes), #13 (Justo Daract) y #5 (Batavia), aplicando:
 - Regla de >= 20 horas registradas por día (relevamiento REM 02/12).
 - Regla del cero falso de D-011 mediante cruce con la serie diaria validada.
 - Ajuste Gumbel (EV1, Método de Momentos) con bondad de ajuste Kolmogorov-Smirnov e IC 95 %.
