@@ -1,6 +1,8 @@
 """Curvas Intensidad-Duración-Frecuencia (IDF) con datos horarios REM San Luis (#81).
 
-Procesa series horarias oficiales (`tipo=pphora`, acumulado reiniciado) de las estaciones
+Procesa series horarias oficiales (`tipo=pphora`: acumulado desde `fechaDesde` de cada consulta;
+convención `HH:00` = hora anterior declarada como ``SUPUESTO_REM_PPHORA_CONVENCION_HH00``
+"supuesto sin fuente" en ``supuestos.py``) de las estaciones
 REM #42 (Villa Mercedes), #13 (Justo Daract) y #5 (Batavia), aplicando:
 - Regla de >= 20 horas registradas por día (relevamiento REM 02/12).
 - Regla del cero falso de D-011 mediante cruce con la serie diaria validada.

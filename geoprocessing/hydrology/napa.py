@@ -25,6 +25,8 @@ from geoprocessing.dem.terrain import Dem
 from geoprocessing.hydrology.conditioning import priority_flood_fill
 from geoprocessing.hydrology.flow import d8_direction_and_accumulation
 from geoprocessing.supuestos import (
+    SUPUESTO_NAPA_CLASES_DELTA_HAND,
+    SUPUESTO_NAPA_DELTA_HAND_UMBRAL_DEM_M,
     SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA,
     SUPUESTO_NAPA_MIN_MEDICIONES,
     SUPUESTO_NAPA_RADIO_SITIO_KM,
@@ -647,4 +649,124 @@ def fit_within_site_hand(
         "ic_95": [round(ci_lo, 4), round(ci_hi, 4)],
         "r2_within": round(r2_within, 4),
         "rmse": round(float(np.sqrt(np.mean(resid ** 2))), 4),
+    }
+
+
+def _fmt_es_num(val: float, decimals: int = 2) -> str:
+    return f"{val:.{decimals}f}".replace(".", ",")
+
+
+_NAPA_WELL_COORDS_CACHE: dict[tuple[str, float], list[tuple[float, float]]] = {}
+
+
+def nearest_napa_well_distance_km(
+    lon: float,
+    lat: float,
+    *,
+    wells: list[dict[str, Any]] | None = None,
+    read_dotenv: bool = False,
+) -> float | None:
+    """Calcula la distancia (km) al pozo NAPA más cercano desde ``NAPA_XLSX_PATH`` (o ``wells`` en tests).
+
+    Si ``NAPA_XLSX_PATH`` no está configurada ni se pasan pozos sintéticos, retorna ``None`` (nunca fija).
+    """
+    coords: list[tuple[float, float]] = []
+    if wells is not None:
+        coords = [
+            (float(w["lon"]), float(w["lat"]))
+            for w in wells
+            if w.get("lon") is not None and w.get("lat") is not None
+        ]
+    else:
+        xlsx_path = resolve_napa_xlsx_path(read_dotenv=read_dotenv)
+        if xlsx_path is None:
+            return None
+        cache_key = (str(xlsx_path), xlsx_path.stat().st_mtime)
+        if cache_key not in _NAPA_WELL_COORDS_CACHE:
+            parsed = parse_napa_workbook(xlsx_path)
+            _NAPA_WELL_COORDS_CACHE[cache_key] = [
+                (float(w["lon"]), float(w["lat"])) for w in parsed.get("wells_region", [])
+            ]
+        coords = _NAPA_WELL_COORDS_CACHE[cache_key]
+
+    if not coords:
+        return None
+    return round(min(_haversine_km(float(lon), float(lat), w_lon, w_lat) for w_lon, w_lat in coords), 1)
+
+
+def format_f_napa_relative_indicator(
+    delta_hand_m: float | None,
+    *,
+    nearest_well_km: float | None = None,
+) -> dict[str, Any]:
+    """Genera el texto informativo relativo de F_napa por lote según clases de ΔHAND (#40, D-013).
+
+    Nunca cierra la banda de incertidumbre de la spec 036 (``cierra_banda_spec036 = False``).
+    """
+    if nearest_well_km is not None and math.isfinite(float(nearest_well_km)):
+        extrap_tag = f"extrapolado — pozo NAPA más cercano a {_fmt_es_num(float(nearest_well_km), 1)} km del lote (D-013)"
+    else:
+        extrap_tag = "extrapolado — distancia a pozo NAPA sin dato (NAPA_XLSX_PATH no configurada, D-013)"
+    if delta_hand_m is None or not math.isfinite(float(delta_hand_m)):
+        return {
+            "estado": "sin_dato",
+            "cierra_banda_spec036": False,
+            "delta_hand_m": None,
+            "clase_delta_hand": None,
+            "nearest_well_km": round(float(nearest_well_km), 1) if nearest_well_km is not None else None,
+            "texto": f"sin dato de desnivel HAND en el lote; {extrap_tag}.",
+        }
+
+    dh = max(0.0, float(delta_hand_m))
+    umbral_dem = float(SUPUESTO_NAPA_DELTA_HAND_UMBRAL_DEM_M.valor)
+    if dh < umbral_dem:
+        return {
+            "estado": "bajo_error_dem",
+            "cierra_banda_spec036": False,
+            "delta_hand_m": round(dh, 2),
+            "clase_delta_hand": f"< {_fmt_es_num(umbral_dem, 2)} m",
+            "nearest_well_km": round(float(nearest_well_km), 1) if nearest_well_km is not None else None,
+            "texto": (
+                f"desnivel menor al error del DEM ({_fmt_es_num(umbral_dem, 2)} m, D-012); "
+                f"no se puede inferir diferencia de napa respecto de la loma; {extrap_tag}."
+            ),
+        }
+
+    clases = SUPUESTO_NAPA_CLASES_DELTA_HAND.valor
+    matched = None
+    for row in clases:
+        lo = float(row["min_m"])
+        hi = row["max_m"]
+        if dh >= lo and (hi is None or dh < float(hi)):
+            matched = row
+            break
+    if matched is None:
+        matched = clases[-1]
+
+    med_str = _fmt_es_num(float(matched["mediana_m"]), 2)
+    p25_str = _fmt_es_num(float(matched["p25_m"]), 2)
+    p75_str = _fmt_es_num(float(matched["p75_m"]), 2)
+    conc_str = _fmt_es_num(float(matched["pct_concordantes"]), 1)
+    clase_str = str(matched["clase"])
+    n_pares = int(matched["n_pares"])
+
+    texto = (
+        f"en bajos {clase_str} m por debajo de la loma, la napa suele estar {med_str} m más arriba "
+        f"(rango P25–P75: {p25_str} a {p75_str} m), según {n_pares} pares de la región "
+        f"({conc_str} % concordantes; la clase 1,0–2,0 m presenta mediana menor que 0,48–1,0 m "
+        f"—no es monótona—, por lo que se informa el rango completo y el % concordantes, no solo la mediana); "
+        f"{extrap_tag}."
+    )
+    return {
+        "estado": "informativo",
+        "cierra_banda_spec036": False,
+        "delta_hand_m": round(dh, 2),
+        "clase_delta_hand": f"{clase_str} m",
+        "n_pares": n_pares,
+        "mediana_delta_p50_m": float(matched["mediana_m"]),
+        "p25_m": float(matched["p25_m"]),
+        "p75_m": float(matched["p75_m"]),
+        "pct_concordantes": float(matched["pct_concordantes"]),
+        "nearest_well_km": round(float(nearest_well_km), 1) if nearest_well_km is not None else None,
+        "texto": texto,
     }

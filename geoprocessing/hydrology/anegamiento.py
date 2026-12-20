@@ -279,6 +279,8 @@ def compute_ponding_probability(
     grace_percentile: float | None = None,
     runoff_supply_m3: float | None = None,
     depression_volume_m3: float | None = None,
+    delta_hand_m: float | None = None,
+    nearest_napa_well_km: float | None = None,
 ) -> dict[str, Any]:
     """Combina F_agua, F_suelo, F_napa y F_carga devolviendo banda y señales faltantes si aplica."""
     f_agua = evaluate_water_signal(
@@ -382,6 +384,10 @@ def compute_ponding_probability(
         else f"Evaluación completa ({prob_min:.2f}, {clase})."
     )
 
+    from geoprocessing.hydrology.napa import format_f_napa_relative_indicator
+
+    f_napa_info = format_f_napa_relative_indicator(delta_hand_m, nearest_well_km=nearest_napa_well_km)
+
     return {
         "prob_min": round(prob_min, 3),
         "prob_max": round(prob_max, 3),
@@ -396,6 +402,7 @@ def compute_ponding_probability(
             "F_napa": f_napa,
             "F_carga": f_carga,
         },
+        "f_napa_informativo": f_napa_info,
         "senales_faltantes": faltantes,
         "nota": nota,
     }
@@ -415,6 +422,9 @@ def summarize_depressions_vs_waterlogging(
     runoff_supply_m3: float | None = None,
     sentinel1_water_detected: bool | None = None,
     ponded_area_2d_ha: float | None = None,
+    hand_grid: np.ndarray | None = None,
+    lot_centroid: tuple[float, float] | None = None,
+    napa_wells: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Separa métricas topográficas de depresiones vs. bajos anegables y probabilidad agregada."""
     def _attr(obj: Any, key: str, default: float = 0.0) -> Any:
@@ -438,9 +448,35 @@ def summarize_depressions_vs_waterlogging(
         jrc_arr = None
         lot_jrc_max = None
 
+    from geoprocessing.hydrology.napa import nearest_napa_well_distance_km
+    from geoprocessing.supuestos import SUPUESTO_NAPA_PERCENTIL_LOMA
+
+    nearest_well_km: float | None = None
+    if lot_centroid is not None and len(lot_centroid) >= 2:
+        nearest_well_km = nearest_napa_well_distance_km(
+            float(lot_centroid[0]),
+            float(lot_centroid[1]),
+            wells=napa_wells,
+        )
+
+    hand_arr: np.ndarray | None = None
+    loma_hand_m: float | None = None
+    lot_delta_hand_m: float | None = None
+    if hand_grid is not None:
+        h_cand = np.asarray(hand_grid, dtype=float)
+        if mascara_lote is not None and h_cand.shape == mascara_lote.shape:
+            valid_h = mascara_lote & np.isfinite(h_cand)
+        else:
+            valid_h = np.isfinite(h_cand)
+        if np.any(valid_h):
+            hand_arr = h_cand
+            loma_hand_m = float(np.percentile(h_cand[valid_h], float(SUPUESTO_NAPA_PERCENTIL_LOMA.valor)))
+            lot_delta_hand_m = round(max(0.0, loma_hand_m - float(np.min(h_cand[valid_h]))), 2)
+
     depresiones_evaluadas: list[dict[str, Any]] = []
     confirmadas_ha = 0.0
     potenciales_ha = 0.0
+    dep_deltas: list[float] = []
 
     for d in depressions_in_field:
         dep_id = int(_attr(d, "id", 0))
@@ -453,6 +489,15 @@ def summarize_depressions_vs_waterlogging(
             if mascara_lote is not None:
                 d_mask = d_mask & mascara_lote
             dep_jrc_max = float(np.max(jrc_arr[d_mask])) if np.any(d_mask) else 0.0
+
+        dep_delta_hand_m: float | None = lot_delta_hand_m
+        if hand_arr is not None and loma_hand_m is not None and dep_id_grid is not None and dep_id > 0:
+            h_mask = (dep_id_grid == dep_id) & np.isfinite(hand_arr)
+            if mascara_lote is not None:
+                h_mask = h_mask & mascara_lote
+            if np.any(h_mask):
+                dep_delta_hand_m = round(max(0.0, loma_hand_m - float(np.min(hand_arr[h_mask]))), 2)
+                dep_deltas.append(dep_delta_hand_m)
 
         dep_supply_m3 = None
         if runoff_supply_m3 is not None and depresion_terreno_m3 > 0:
@@ -470,6 +515,8 @@ def summarize_depressions_vs_waterlogging(
             grace_percentile=grace_percentile,
             runoff_supply_m3=dep_supply_m3,
             depression_volume_m3=dep_vol,
+            delta_hand_m=dep_delta_hand_m,
+            nearest_napa_well_km=nearest_well_km,
         )
 
         jrc_confirma = dep_jrc_max is not None and dep_jrc_max >= jrc_ref_pct
@@ -489,6 +536,7 @@ def summarize_depressions_vs_waterlogging(
             }
         )
 
+    lot_dh_final = max(dep_deltas) if dep_deltas else lot_delta_hand_m
     prob_lote = compute_ponding_probability(
         jrc_occurrence_pct=lot_jrc_max,
         sentinel1_water_detected=sentinel1_water_detected,
@@ -499,6 +547,8 @@ def summarize_depressions_vs_waterlogging(
         grace_percentile=grace_percentile,
         runoff_supply_m3=runoff_supply_m3,
         depression_volume_m3=depresion_terreno_m3 if depresion_terreno_m3 > 0 else None,
+        delta_hand_m=lot_dh_final,
+        nearest_napa_well_km=nearest_well_km,
     )
 
     if ponded_area_2d_ha is not None:
