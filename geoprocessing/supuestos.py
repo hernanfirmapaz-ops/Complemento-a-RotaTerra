@@ -1678,6 +1678,15 @@ SUPUESTO_IDF_Z_IC95 = Supuesto(
     editable=False,
 )
 
+SUPUESTO_REM_PPHORA_CONVENCION_HH00 = Supuesto(
+    clave="rem_pphora_convencion_hh00",
+    valor="intervalo_anterior",
+    unidad="convención horaria",
+    motivo="Se asume que la lectura de tipo=pphora marcada a las HH:00 corresponde al acumulado hasta esa hora (lluvia de la hora anterior (HH-1):00 → HH:00). El portal REM no publica una especificación explícita de marca inicial vs. final de intervalo (#81).",
+    fuente_referencia="supuesto sin fuente",
+    editable=True,
+)
+
 SUPUESTO_NAPA_RADIO_SITIO_KM = Supuesto(
     clave="napa_radio_sitio_km",
     valor=5.0,
