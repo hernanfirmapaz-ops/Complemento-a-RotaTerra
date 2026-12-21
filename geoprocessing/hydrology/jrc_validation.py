@@ -62,7 +62,7 @@ def compute_jrc_confusion_matrix(
             "aciertos_ha": 0.0,
             "falsas_alarmas_ha": 0.0,
             "omisiones_ha": 0.0,
-            "iou": 0.0,
+            "iou": None,
             "precision": None,
             "recall": None,
             "jrc_min_occurrence_pct": eff_min_occ,
@@ -78,7 +78,7 @@ def compute_jrc_confusion_matrix(
 
     cell_ha = (float(pixel_size_m) ** 2) / 10_000.0
     union = tp + fp + fn
-    iou = round(tp / union, 4) if union > 0 else 0.0
+    iou = round(tp / union, 4) if union > 0 else None
     precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
     recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
 
@@ -143,7 +143,9 @@ def evaluate_jrc_on_lot(
     if conditioning_mode == "fill_all":
         predicted_bajos = np.zeros_like(sink_depth_m, dtype=bool)
     else:
-        predicted_bajos = np.isfinite(sink_depth_m) & (sink_depth_m >= umbral_m)
+        from geoprocessing.supuestos import is_bajo_cell_mask
+
+        predicted_bajos = is_bajo_cell_mask(sink_depth_m=sink_depth_m, depression_threshold_m=umbral_m)
 
     grid = jrc_grid if jrc_grid is not None else fetch_jrc_occurrence_grid(dem)
     if grid is None:
@@ -415,17 +417,19 @@ def format_jrc_markdown_table(
             if isinstance(det, dict):
                 d_prec = f"{det['precision']:.3f}" if det.get("precision") is not None else "—"
                 d_rec = f"{det['recall']:.3f}" if det.get("recall") is not None else "—"
+                d_iou = f"{det['iou']:.4f}" if det.get("iou") is not None else "—"
                 desp_cells = (
                     f" {det['falsas_alarmas']} ({det['falsas_alarmas_ha']:.2f} ha) |"
-                    f" {det['iou']:.4f} | {d_prec} | {d_rec} |"
+                    f" {d_iou} | {d_prec} | {d_rec} |"
                 )
             else:
                 desp_cells = " — | — | — | — |"
+        r_iou = f"{r['iou']:.4f}" if r.get("iou") is not None else "—"
         lines.append(
             f"| {r['lote']} | {r['zona']} | {r['umbral_d005_m']:.2f} | {r['modo']} | ok |{s1_cell} "
             f"{r['celdas_evaluadas']} | {r['aciertos']} ({r['aciertos_ha']:.2f} ha) | "
             f"{r['falsas_alarmas']} ({r['falsas_alarmas_ha']:.2f} ha) | "
-            f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r['iou']:.4f} | {prec} | {rec} |{desp_cells}"
+            f"{r['omisiones']} ({r['omisiones_ha']:.2f} ha) | {r_iou} | {prec} | {rec} |{desp_cells}"
         )
     lines.extend(["", f"> **Limitación:** {JRC_LIMITATION_NOTE}"])
     return "\n".join(lines)
@@ -574,7 +578,7 @@ def _compute_binary_confusion_metrics(
     fn = int(np.count_nonzero((~p) & t))
     tn = int(np.count_nonzero(valid & (~p) & (~t)))
     union = tp + fp + fn
-    iou = round(tp / union, 4) if union > 0 else 0.0
+    iou = round(tp / union, 4) if union > 0 else None
     precision = round(tp / (tp + fp), 4) if (tp + fp) > 0 else None
     recall = round(tp / (tp + fn), 4) if (tp + fn) > 0 else None
     return {

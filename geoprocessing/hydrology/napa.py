@@ -346,7 +346,7 @@ def compute_hand_grid(
         stream_threshold_ha if stream_threshold_ha is not None else SUPUESTO_NAPA_HAND_UMBRAL_CAUCE_HA.valor
     )
     z_orig = dem.z.astype(float)
-    z_fill = priority_flood_fill(dem.z, eps=1e-4)
+    z_fill = priority_flood_fill(dem.z)
     d8_code, _, _, d8_area_m2 = d8_direction_and_accumulation(z_fill, dem.pixel)
 
     streams = np.isfinite(z_orig) & (d8_area_m2 >= eff_thr_ha * 10_000.0)

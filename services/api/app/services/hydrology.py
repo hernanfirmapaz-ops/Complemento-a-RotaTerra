@@ -312,7 +312,7 @@ def run_static_hydrology(field_id: str, params: HydrologyRunIn) -> dict:
     # en las celdas con depresión real/detectada (dep_id_grid > 0), mientras la grilla original (z_cond)
     # se conserva intacta para el almacenamiento (sin alterar planos horizontales con eps).
     if modo_efectivo == "preserve" and np.any(dep_id_grid > 0):
-        z_filled_flow = priority_flood_fill(z_cond, eps=1e-4)
+        z_filled_flow = priority_flood_fill(z_cond)
         z_flow = np.where(dep_id_grid > 0, z_filled_flow, z_cond).astype("float32")
     else:
         z_flow = z_cond
