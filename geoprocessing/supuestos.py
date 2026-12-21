@@ -1834,6 +1834,15 @@ SUPUESTO_RWEQ_ANIOS_CLIMATOLOGIA = Supuesto(
     editable=True,
 )
 
+SUPUESTO_RWEQ_MIN_ANIOS_CLIMATOLOGIA = Supuesto(
+    clave="rweq_min_anios_climatologia",
+    valor=3,
+    unidad="años",
+    motivo="Cantidad mínima de años en caché local para calcular RWEQ con climatología parcial; por debajo se devuelve sin_datos_viento y se dispara precarga (#93).",
+    fuente_referencia="supuesto calibrable sin fuente",
+    editable=True,
+)
+
 SUPUESTO_RWEQ_FACTOR_HUMEDAD_SW_CONSERVADOR = Supuesto(
     clave="rweq_factor_humedad_sw_conservador",
     valor=1.0,
@@ -1865,7 +1874,7 @@ SUPUESTO_RWEQ_PERDIDA_TOLERABLE_TEMPORADA_T_HA = Supuesto(
     clave="rweq_perdida_tolerable_temporada_t_ha",
     valor=5.0,
     unidad="t/ha (temporada crítica)",
-    motivo="Umbral orientativo de pérdida de suelo tolerable por erosión eólica en la temporada crítica (meses 8–11) para suelos arenosos semiáridos de San Luis (#93).",
+    motivo="Umbral orientativo de pérdida de suelo tolerable por erosión eólica en la temporada crítica (meses 8–11) para suelos arenosos semiáridos de San Luis; mismos valores que la versión anual previa; pasaron a temporada sin recalibrar; pendiente calibración con ensayos INTA San Luis (J. C. Colazo) (#93).",
     fuente_referencia="supuesto calibrable sin fuente",
     editable=True,
 )
@@ -1874,7 +1883,7 @@ SUPUESTO_RWEQ_UMBRALES_RIESGO_TEMPORADA_T_HA = Supuesto(
     clave="rweq_umbrales_riesgo_temporada_t_ha",
     valor={"bajo": 2.0, "moderado": 5.0, "alto": 15.0},
     unidad="t/ha (temporada crítica)",
-    motivo="Cortes de riesgo eólico en la temporada crítica (bajo < 2, moderado < 5, alto < 15, crítico >= 15 t/ha) pendientes de calibración con ensayos INTA San Luis (#93).",
+    motivo="Cortes de riesgo eólico en la temporada crítica (bajo < 2, moderado < 5, alto < 15, crítico >= 15 t/ha); mismos valores que la versión anual previa; pasaron a temporada sin recalibrar; pendiente calibración con ensayos INTA San Luis (J. C. Colazo) (#93).",
     fuente_referencia="supuesto calibrable sin fuente",
     editable=True,
 )

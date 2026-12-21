@@ -447,6 +447,7 @@ def obtener_erosion_eolica(
             ndti=ndti,
             declared_residue_pct=declared_residue_pct,
             crop_code=crop_code,
+            expected_years=wind_data.get("anios_esperados"),
             wind_source_label=wind_data["fuente"],
             wind_resolution_label=wind_data["resolucion"],
         )

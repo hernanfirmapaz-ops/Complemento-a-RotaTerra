@@ -214,3 +214,56 @@ def test_endpoint_422_crop_code_409_no_cache_and_no_soil_sin_dato(tmp_path: Path
     with pytest.raises(HTTPException) as exc_cache:
         hydrology_routes.obtener_erosion_eolica("lote-sin-suelo", crop_code="soja_maiz_sd_buena")
     assert exc_cache.value.status_code == 409
+
+
+def test_partial_wind_cache_min_years_and_umbrales_nota(tmp_path: Path):
+    from geoprocessing.agronomy.erosion_eolica import fetch_nasa_power_hourly_climatology
+
+    lon, lat = -65.50, -33.68
+    cache_dir = tmp_path / "wind_cache"
+    cache_dir.mkdir(parents=True)
+
+    def _write_year_cache(y: int) -> None:
+        fname = cache_dir / f"np_wind_{round(lon, 2)}_{round(lat, 2)}_{y}0801_{y}1130.json"
+        payload = {
+            "properties": {
+                "parameter": {
+                    "WS10M": {f"{y}0801{h:02d}": 10.0 for h in range(24)},
+                    "WD10M": {f"{y}0801{h:02d}": 0.0 for h in range(24)},
+                }
+            }
+        }
+        fname.write_text(json.dumps(payload), encoding="utf-8")
+
+    # 2 años (< mínimo 3) de 4 esperados -> None (dispara precarga / sin_datos_viento)
+    _write_year_cache(2021)
+    _write_year_cache(2022)
+    assert (
+        fetch_nasa_power_hourly_climatology(
+            lon, lat, years=[2021, 2022, 2023, 2024], cache_dir=cache_dir, cache_only=True
+        )
+        is None
+    )
+
+    # 3 años (>= mínimo 3) de 4 esperados -> calcula e informa anios_evaluados / anios_esperados y nota
+    _write_year_cache(2023)
+    clim = fetch_nasa_power_hourly_climatology(
+        lon, lat, years=[2021, 2022, 2023, 2024], cache_dir=cache_dir, cache_only=True
+    )
+    assert clim is not None
+    assert clim["anios_disponibles"] == 3
+    assert clim["anios_esperados"] == 4
+
+    res = compute_field_wind_erosion(
+        sand_pct=85.0,
+        silt_pct=10.0,
+        clay_pct=5.0,
+        hourly_by_year_month=clim["by_year_month"],
+        field_length_m=200.0,
+        expected_years=clim["anios_esperados"],
+    )
+    assert res["status"] == "ok"
+    assert res["viento"]["anios_evaluados"] == 3
+    assert res["viento"]["anios_esperados"] == 4
+    assert any("3/4 años evaluados" in n for n in res["notas"])
+    assert "mismos valores que la versión anual previa; pasaron a temporada sin recalibrar" in res["umbrales_nota"]

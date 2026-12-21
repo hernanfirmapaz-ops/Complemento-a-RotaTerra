@@ -36,6 +36,7 @@ from geoprocessing.supuestos import (
     SUPUESTO_RWEQ_ANIOS_CLIMATOLOGIA,
     SUPUESTO_RWEQ_FACTOR_HUMEDAD_SW_CONSERVADOR,
     SUPUESTO_RWEQ_MESES_CRITICOS,
+    SUPUESTO_RWEQ_MIN_ANIOS_CLIMATOLOGIA,
     SUPUESTO_RWEQ_NDTI_COBERTURA_TOTAL,
     SUPUESTO_RWEQ_NDTI_SUELO_DESNUDO,
     SUPUESTO_RWEQ_NDVI_CANOPEO_CERRADO,
@@ -355,12 +356,15 @@ def fetch_nasa_power_hourly_climatology(
         if res is not None:
             by_year_month[y] = res
 
-    if not by_year_month:
+    min_years = min(len(years), int(SUPUESTO_RWEQ_MIN_ANIOS_CLIMATOLOGIA.valor))
+    if not by_year_month or len(by_year_month) < min_years:
         return None
 
     return {
         "by_year_month": by_year_month,
         "years": sorted(by_year_month.keys()),
+        "anios_disponibles": len(by_year_month),
+        "anios_esperados": len(years),
         "critical_months": list(eff_months),
         "fuente": f"NASA POWER Hourly climatología {min(by_year_month)}–{max(by_year_month)} (meses {eff_months[0]}–{eff_months[-1]})",
         "resolucion": "~55 km (0,5° × 0,625°)",
@@ -429,6 +433,7 @@ def compute_field_wind_erosion(
     crop_code: str = "soja_maiz_sd_buena",
     roughness_k_prime: float | None = None,
     soil_wetness_factor: float | None = None,
+    expected_years: int | None = None,
     wind_source_label: str = "NASA POWER Hourly (WS10M/WD10M→2 m)",
     wind_resolution_label: str = "~55 km (0,5° × 0,625°)",
 ) -> dict[str, Any]:
@@ -561,6 +566,14 @@ def compute_field_wind_erosion(
     cov_min_pct = float(cov_sup.valor)
     deficit_pct = round(max(0.0, cov_min_pct - eff_cover_pct), 1)
     tolerable = float(SUPUESTO_RWEQ_PERDIDA_TOLERABLE_TEMPORADA_T_HA.valor)
+    umbrales_nota = (
+        "mismos valores que la versión anual previa; pasaron a temporada sin recalibrar; "
+        "pendiente calibración con ensayos INTA San Luis (J. C. Colazo)"
+    )
+    n_eval = len(yearly_results)
+    n_exp = int(expected_years) if expected_years is not None else n_eval
+    if n_eval < n_exp:
+        notes.append(f"Climatología parcial en caché: {n_eval}/{n_exp} años evaluados.")
 
     return {
         "status": "ok",
@@ -569,6 +582,7 @@ def compute_field_wind_erosion(
         "perdida_temporada_critica_t_ha": sl_season_mean,
         "perdida_tolerable_temporada_t_ha": tolerable,
         "supera_tolerable": sl_season_mean > tolerable,
+        "umbrales_nota": umbrales_nota,
         "factores": {
             "wf_acumulado_temporada": wf_season_mean,
             "sw": round(sw_used, 3),
@@ -587,7 +601,8 @@ def compute_field_wind_erosion(
         "viento": {
             "fuente": wind_source_label,
             "resolucion": wind_resolution_label,
-            "anios_evaluados": len(yearly_results),
+            "anios_evaluados": n_eval,
+            "anios_esperados": n_exp,
             "direccion_predominante_deg": dom_dir_deg,
             "resultados_por_anio": yearly_results,
         },

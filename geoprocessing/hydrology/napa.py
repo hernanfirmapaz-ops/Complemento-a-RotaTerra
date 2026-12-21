@@ -685,7 +685,7 @@ def nearest_napa_well_distance_km(
         if cache_key not in _NAPA_WELL_COORDS_CACHE:
             parsed = parse_napa_workbook(xlsx_path)
             _NAPA_WELL_COORDS_CACHE[cache_key] = [
-                (float(w["lon"]), float(w["lat"])) for w in parsed.get("wells_region", [])
+                (float(w["lon"]), float(w["lat"])) for w in parsed.get("wells_clean", [])
             ]
         coords = _NAPA_WELL_COORDS_CACHE[cache_key]
 

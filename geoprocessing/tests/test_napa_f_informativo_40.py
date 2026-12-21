@@ -111,3 +111,26 @@ def test_summarize_depressions_pasa_delta_hand_y_distancia_sintetica_sin_cerrar_
         delta_hand_m=1.6,
         nearest_napa_well_km=46.5,
     )["prob_min"]
+
+
+def test_nearest_napa_well_uses_wells_clean_including_outside_region_box(tmp_path, monkeypatch):
+    from geoprocessing.tests.test_napa_base_40 import _write_synthetic_napa_xlsx
+
+    # Pozo 1 dentro del recuadro (-36.6..-33.0, -65.5..-63.3) pero a ~143 km del lote (-65.70, -33.68)
+    # Pozo 2 FUERA del recuadro (lon=-65.80 < -65.5) pero a solo ~9.3 km del lote -> debe ganar Pozo 2
+    aux = [
+        ["Province", "Source", "Statioon", "Lat", "Long"],
+        ["Córdoba", "INTA", "POZO_DENTRO", -34.50, -64.50],
+        ["San Luis", "INTA", "POZO_FUERA_CERCANO", -33.68, -65.80],
+    ]
+    depth = [["Estation", "Dates", "Depth (m)"]]
+    for st in ("POZO_DENTRO", "POZO_FUERA_CERCANO"):
+        for i in range(12):
+            depth.append([st, 43500 + i * 30, 2.0])
+
+    xlsx = _write_synthetic_napa_xlsx(tmp_path / "napa_wells_clean.xlsx", aux, depth)
+    monkeypatch.setenv("NAPA_XLSX_PATH", str(xlsx))
+
+    dist_km = nearest_napa_well_distance_km(-65.70, -33.68, read_dotenv=False)
+    assert dist_km is not None
+    assert 8.0 < dist_km < 11.0
