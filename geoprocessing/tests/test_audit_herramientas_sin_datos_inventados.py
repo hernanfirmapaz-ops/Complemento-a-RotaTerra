@@ -110,9 +110,15 @@ def test_frost_with_data_is_never_satellite_observed_and_no_floor_120():
     assert res["frost_free_period_days"] < 120
 
 
-def test_ndvi_no_data_returns_null_and_declared_supuestos():
+def test_ndvi_no_data_returns_null_and_declared_supuestos(monkeypatch):
     """Punto 13: NDVI sin datos retorna null y umbrales 0.38 y 0.60 como supuestos declarados."""
+    import httpx
     import numpy as np
+
+    from geoprocessing.satellite import nasa_power_imerg
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(lambda _req: httpx.Response(503)))
+    monkeypatch.setattr(nasa_power_imerg, "client", lambda: mock_client)
 
     class DummyDem:
         z = np.zeros((10, 10), dtype="float32")

@@ -107,7 +107,13 @@ def test_phase4_2d_diffusive_wave_solver_mass_balance_and_ponding(tmp_path: Path
     assert float(sim2d["max_water_depth_m"][mid, mid]) > float(sim2d["max_water_depth_m"][2, 2])
 
 
-def test_eight_complementary_tools_erosion_terraces_seeding_rotation_and_climate(tmp_path: Path):
+def test_eight_complementary_tools_erosion_terraces_seeding_rotation_and_climate(tmp_path: Path, monkeypatch):
+    import httpx
+
+    from geoprocessing.satellite import nasa_power_imerg
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(lambda _req: httpx.Response(503)))
+    monkeypatch.setattr(nasa_power_imerg, "client", lambda: mock_client)
     from geoprocessing.agronomy.erosion_usle import (
         compute_usle_erosion_and_gullies,
         design_and_simulate_contour_terraces,
