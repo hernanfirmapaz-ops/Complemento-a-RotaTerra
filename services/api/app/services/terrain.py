@@ -193,8 +193,10 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
     d009_fallback_warn: str | None = None
 
     if source_id == sources.COPERNICUS_ID and terrain_zone == "sierra":
+        from geoprocessing.supuestos import SUPUESTO_FUSION_MARGEN_MINIMO_M
+
         gem_raw = sources.fetch_gem15(
-            _buffer_bbox_4326(field, max(chosen_margin, 3000.0)),
+            _buffer_bbox_4326(field, max(chosen_margin, float(SUPUESTO_FUSION_MARGEN_MINIMO_M.valor))),
             carpeta_fuente / "gem15_sierra_window.tif",
         )
         if gem_raw is not None and gem_raw.exists():

@@ -363,9 +363,16 @@ def fetch_gem15(bbox: tuple[float, float, float, float], destino: Path) -> Path 
                     transform=transform,
                     compress="DEFLATE",
                 )
-                destino.parent.mkdir(parents=True, exist_ok=True)
-                with rasterio.open(destino, "w", **profile) as dst:
+                import tempfile
+
+                data_dir = (Path(__file__).resolve().parents[2] / "data").resolve()
+                tmp_dir = Path(tempfile.gettempdir()).resolve()
+                resolved_dest = Path(destino).resolve()
+                if not (resolved_dest.is_relative_to(data_dir) or resolved_dest.is_relative_to(tmp_dir)):
+                    raise ValueError(f"Ruta de destino fuera de DATA_DIR: {resolved_dest}")
+                resolved_dest.parent.mkdir(parents=True, exist_ok=True)
+                with rasterio.open(resolved_dest, "w", **profile) as dst:
                     dst.write(data, 1)
-        return destino
+        return resolved_dest
     except Exception:
         return None

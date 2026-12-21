@@ -54,7 +54,7 @@ def test_d009_sierra_aplica_variante_c_y_aviso(tmp_path: Path, monkeypatch):
     )
 
     assert supuestos.SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.valor == pytest.approx(3.10, abs=1e-6)
-    assert supuestos.SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.fuente_referencia == "D-009, corrida 46772783521"
+    assert supuestos.SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M.fuente_referencia == "Issue #20, corrida 46772783521 (D-009)"
 
     lon_c, lat_c = lote.centroid
     # Crear grilla Copernicus con pendiente de sierra (> 6 %) y GEM-15 con sesgo +3.10 m
