@@ -157,7 +157,7 @@ def run_monte_carlo_uncertainty(
             terrain_zone=terrain_zone,
         )
         if conditioning_mode == "preserve" and np.any(dep_id_grid > 0):
-            z_filled = priority_flood_fill(z_cond, eps=1e-4)
+            z_filled = priority_flood_fill(z_cond)
             z_flow = np.where(dep_id_grid > 0, z_filled, z_cond).astype("float32")
         else:
             z_flow = z_cond
