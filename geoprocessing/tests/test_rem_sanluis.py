@@ -702,6 +702,7 @@ def test_parse_rem_csv_formato_real_del_portal():
     recs = {r["date"]: r for r in parse_rem_csv(PORTAL_42.read_bytes())}
     assert "2026-11-13" in recs and "2026-13-11" not in recs
     assert recs["2026-11-13"]["precipitation_mm"] == 17.3
+    assert recs["2026-11-30"]["precipitation_mm"] == 22.9
     assert recs["2026-11-13"]["temp_max_c"] == 35.4 and recs["2026-11-13"]["temp_min_c"] == 20.1
     assert recs["2026-11-10"]["precipitation_mm"] == 0.3
     assert all(r["date"][5:7] in ("11", "12") for r in recs.values())
@@ -722,3 +723,24 @@ def test_parse_rem_csv_cero_falso_es_sin_dato():
 def test_parse_rem_csv_fechas_invalidas_se_descartan():
     recs = parse_rem_csv('"Fecha";"Precipitación"\n31/02/2026 00:00:00;5.0\n15/03/2026 00:00:00;4.0\n')
     assert [r["date"] for r in recs] == ["2026-03-15"]
+
+
+def test_rem_42_diaria_vacia_los_32_dias_sin_registro_d011():
+    import csv
+
+    rem_dir = Path(__file__).resolve().parents[2] / "data" / "rem_sanluis"
+    evidencia_csv = rem_dir / "rem_42_dias_sin_registro.csv"
+    diaria_csv = rem_dir / "rem_42_diaria_2007-2025.csv"
+    assert evidencia_csv.exists()
+
+    with evidencia_csv.open(encoding="utf-8") as f:
+        ev_rows = list(csv.DictReader(f))
+    assert len(ev_rows) == 32
+    assert all(int(r["horas_registradas"]) == 0 for r in ev_rows)
+    assert all("tipo=InformeTemp" in r["url_consultada"] for r in ev_rows)
+
+    with diaria_csv.open(encoding="utf-8") as f:
+        by_date = {r["fecha"]: r["precip_mm"].strip() for r in csv.DictReader(f)}
+
+    for r in ev_rows:
+        assert by_date[r["fecha"]] == ""
