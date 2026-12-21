@@ -1,6 +1,6 @@
 -r requirements.txt
 pytest==9.2.0
-ruff==0.17.7
-playwright==1.65.3
+ruff==0.17.8
+playwright==1.66.0
 # Dependencias de benchmarking y pruebas científicas de desarrollo
 landlab==2.12.0
