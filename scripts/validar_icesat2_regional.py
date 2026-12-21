@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -870,14 +871,47 @@ def run_relief_experiment(
         target_geoid="EGM2008",
         regional_slope_tif=eff_reg_tif,
     )
-    bias_m = float(gem_egm2008.get("sesgo_mediana_m") or 0.0)
+    raw_bias = gem_egm2008.get("sesgo_mediana_m")
+    radius_m = float(
+        lowpass_radius_m if lowpass_radius_m is not None else SUPUESTO_FUSION_PASO_BAJO_RADIO_M.valor
+    )
+    has_measured_bias = raw_bias is not None and math.isfinite(float(raw_bias))
+
+    by_res: dict[str, dict[str, Any]] = {}
+    res_inputs: list[tuple[str, list[ATL08Segment]]] = [("100m", common_100m)]
+    if segments_20m:
+        common_20m = _filter_common_footprint(segments_20m, [cop_path, gem_path], chunk_size=chunk_size)
+        if common_20m:
+            res_inputs.append(("20m", common_20m))
+
+    if not has_measured_bias:
+        discarded_entry = {
+            "status": "descartada",
+            "calidad": "descartada",
+            "sesgo_mediana_m": None,
+            "nota": "Sin sesgo medido de GEM-15 contra ICESat-2; no se aplica corrección 0 m ni se genera raster.",
+        }
+        for res_key, segs in res_inputs:
+            by_res[res_key] = {
+                "A_copernicus_glo30": validate_dem_by_blocks(
+                    dem_path=cop_path, segments=segs, source_dem="copernicus_glo30", chunk_size=chunk_size, target_geoid="EGM2008", regional_slope_tif=eff_reg_tif
+                ),
+                "B_gem15_sesgo_corregido": dict(discarded_entry),
+                "C_fusion_cop_gem15": dict(discarded_entry),
+            }
+        return {
+            "lowpass_radius_m": radius_m,
+            "gem15_bias_egm2008_m": None,
+            "calidad": "descartada",
+            "cover_layer_note": str(cover_mask_tif) if cover_mask_tif else "ninguna (solo parte de detalle)",
+            "by_resolution": by_res,
+        }
+
+    bias_m = float(raw_bias)
     gem_corr_path = apply_bias_correction_raster(
         gem_tif=gem_path,
         bias_median_m=bias_m,
         out_tif=cache_dir / "gem15_sesgo_corregido.tif",
-    )
-    radius_m = float(
-        lowpass_radius_m if lowpass_radius_m is not None else SUPUESTO_FUSION_PASO_BAJO_RADIO_M.valor
     )
     fusion_path = build_fusion_cop_gem15_raster(
         cop_tif=cop_path,
@@ -886,13 +920,6 @@ def run_relief_experiment(
         lowpass_radius_m=radius_m,
         cover_mask_tif=cover_mask_tif,
     )
-
-    by_res: dict[str, dict[str, Any]] = {}
-    res_inputs: list[tuple[str, list[ATL08Segment]]] = [("100m", common_100m)]
-    if segments_20m:
-        common_20m = _filter_common_footprint(segments_20m, [cop_path, gem_path], chunk_size=chunk_size)
-        if common_20m:
-            res_inputs.append(("20m", common_20m))
 
     for res_key, segs in res_inputs:
         by_res[res_key] = {
