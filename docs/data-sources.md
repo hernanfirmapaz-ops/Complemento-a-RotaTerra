@@ -26,6 +26,7 @@ Estado: **Integrada** = conectada y en uso · **Planificada** = aprobada, falta 
 | Suelos | HYSOGs250m (NASA ORNL DAAC) | 250 m | Libre con cita | Earthdata | Planificada (spec 004) |
 | Lluvia | Pluviómetro del productor | Puntual | Del productor | CSV / Carga manual | Integrada |
 | Lluvia | Red de Estaciones de San Luis (REM) | Puntual (~59 est.) | Pública provincial (ULP/San Luis; permiso D-006) | API / CSV `clima.sanluis.gob.ar` | Integrada (D-006 / #23 / #121) |
+| Caudal / altura de ríos y meteorología | Sistema Nacional de Información Hídrica (SNIH, base de HidroMeteo AR) | Puntual (11 est. Río Quinto y Villa Mercedes) | Libre, incluso comercial, citando la fuente y la fecha (Términos del portal, punto 7) | POST JSON `snih.hidricosargentina.gob.ar`; copia en `data/snih_sanluis/` | Datos descargados; integración pendiente (#219) |
 | Lluvia | Estaciones INTA (SIGA) | Puntual | INTA | Portal SIGA / series `.xls` | A verificar |
 | Lluvia | SMN · datos abiertos | Puntual | SMN | Portal de datos abiertos | A verificar (lluvia diaria por estación) |
 | Lluvia | CHIRPS v3 (v2 discontinúa 12/2026) | 0,05° (~5,3 km), diaria | Dominio público (UCSB CHC) | HTTP / FTP `data.chc.ucsb.edu` | Planificada (#21) |
