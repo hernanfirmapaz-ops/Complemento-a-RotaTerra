@@ -154,12 +154,16 @@ class DepressionInfo:
         return asdict(self)
 
 
-def priority_flood_fill(z: np.ndarray, eps: float = 1e-4) -> np.ndarray:
+def priority_flood_fill(z: np.ndarray, eps: float | None = None) -> np.ndarray:
     """Priority-Flood + ε (Barnes, Lehman & Mulla 2014 / Wang & Liu 2006).
 
     Devuelve la superficie mínima hidrológicamente drenante hacia los bordes o celdas NaN,
     sin alterar las celdas NaN.
     """
+    from geoprocessing.supuestos import SUPUESTO_PRIORITY_FLOOD_EPS_M
+
+    if eps is None:
+        eps = float(SUPUESTO_PRIORITY_FLOOD_EPS_M.valor)
     alto, ancho = z.shape
     out = z.astype("float64").copy()
     valid = np.isfinite(out)
@@ -292,7 +296,7 @@ def condition_dem(
         # que conserva los bajos reales (el servicio informa el cambio al usuario).
         mode = "fill_small"
     z_work = apply_burn_in(dem, dem.z, burn_lines_lonlat, burn_depth_m)
-    z_full_filled = priority_flood_fill(z_work, eps=1e-4)
+    z_full_filled = priority_flood_fill(z_work)
     diff = np.where(np.isfinite(z_work), np.maximum(0.0, z_full_filled - z_work), 0.0).astype("float32")
 
     # Etiquetar componentes conexos (8-vecinos) donde diff > eff_min_depression_depth_m

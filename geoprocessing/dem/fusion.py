@@ -23,6 +23,7 @@ from geoprocessing.supuestos import SUPUESTO_FUSION_PASO_BAJO_RADIO_M
 
 
 def _gaussian_kernel_1d(sigma: float) -> np.ndarray:
+    # Truncado a ±3σ (contiene >99,7 % de la masa gaussiana; radio mínimo 1 px)
     radius = max(1, int(math.ceil(3.0 * float(sigma))))
     x = np.arange(-radius, radius + 1, dtype=np.float64)
     k = np.exp(-0.5 * (x / max(float(sigma), 1e-6)) ** 2)
@@ -76,6 +77,7 @@ def _sigma_px_for_raster(src: rasterio.DatasetReader, radius_m: float) -> tuple[
     else:
         px_m_x = res_x
         px_m_y = res_y
+    # Piso de 0,5 px en σ para evitar un núcleo degenerado de 1 px cuando el radio < 0,5 px
     sigma_y = max(0.5, float(radius_m) / max(px_m_y, 1e-6))
     sigma_x = max(0.5, float(radius_m) / max(px_m_x, 1e-6))
     return (sigma_y, sigma_x)
@@ -197,7 +199,8 @@ def build_fusion_cop_gem15_raster(
                         fusion_ext = cop_low + gem_detail
 
                         if cover_src is not None:
-                            cov_arr = np.zeros(gem_arr.shape, dtype=np.float32)
+                            # nodata = -1 (int16) distinto de 0, ya que 0 es una clase válida de cobertura
+                            cov_arr = np.full(gem_arr.shape, -1, dtype=np.int16)
                             reproject(
                                 source=rasterio.band(cover_src, 1),
                                 destination=cov_arr,
@@ -206,7 +209,7 @@ def build_fusion_cop_gem15_raster(
                                 src_nodata=cover_src.nodata,
                                 dst_transform=ext_transform,
                                 dst_crs=gem_src.crs,
-                                dst_nodata=0.0,
+                                dst_nodata=-1,
                                 resampling=Resampling.nearest,
                             )
                             cov_mask = (cov_arr > 0) & np.isfinite(gem_arr)
