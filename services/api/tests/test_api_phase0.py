@@ -10,6 +10,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from geoprocessing import net as geonet
+from geoprocessing.rainfall import rem_sanluis
+from geoprocessing.satellite import nasa_power_imerg
+from geoprocessing.soils import soilgrids
 from geoprocessing.tests.fixtures.synthetic_dem import (
     synthetic_square_field_geojson,
     write_synthetic_inclined_plane_utm,
@@ -45,6 +48,9 @@ def mock_nasa_power_network(monkeypatch: pytest.MonkeyPatch):
     mock_client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
     monkeypatch.setattr(geonet, "_cliente", mock_client)
     monkeypatch.setattr(geonet, "client", lambda: mock_client)
+    monkeypatch.setattr(nasa_power_imerg, "client", lambda: mock_client)
+    monkeypatch.setattr(soilgrids, "client", lambda: mock_client)
+    monkeypatch.setattr(rem_sanluis, "fetch_rem_daily_series", lambda *_args, **_kwargs: [])
     yield
     mock_client.close()
     monkeypatch.setattr(geonet, "_cliente", None)
@@ -307,6 +313,8 @@ def test_water_balance_offline_without_network_drops_series(
     offline_client = httpx.Client(transport=httpx.MockTransport(offline_handler))
     monkeypatch.setattr(geonet, "_cliente", offline_client)
     monkeypatch.setattr(geonet, "client", lambda: offline_client)
+    monkeypatch.setattr(nasa_power_imerg, "client", lambda: offline_client)
+    monkeypatch.setattr(soilgrids, "client", lambda: offline_client)
 
     # 2. Importar lote sintético y preparar terreno + hidrología
     geojson_bytes = json.dumps(synthetic_square_field_geojson()).encode("utf-8")

@@ -11,6 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from geoprocessing import net as geonet
+from geoprocessing.rainfall import rem_sanluis
 from geoprocessing.satellite import nasa_power_imerg
 from geoprocessing.soils import soilgrids
 from geoprocessing.tests.fixtures.synthetic_dem import (
@@ -41,6 +42,7 @@ def mock_external_network(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(geonet, "client", lambda: mock_client)
     monkeypatch.setattr(nasa_power_imerg, "client", lambda: mock_client)
     monkeypatch.setattr(soilgrids, "client", lambda: mock_client)
+    monkeypatch.setattr(rem_sanluis, "fetch_rem_daily_series", lambda *_args, **_kwargs: [])
     yield
     mock_client.close()
     monkeypatch.setattr(geonet, "_cliente", None)
