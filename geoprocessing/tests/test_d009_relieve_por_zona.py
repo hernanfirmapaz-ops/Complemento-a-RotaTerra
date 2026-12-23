@@ -66,7 +66,7 @@ def test_d009_sierra_aplica_variante_c_y_aviso(tmp_path: Path, monkeypatch):
         _write_geo_tif(destino, cop_z, lon_c - 0.05, lat_c + 0.05, 0.0018)
         return sources.copernicus_info(None)
 
-    def fake_fetch_gem(bbox, destino: Path):
+    def fake_fetch_gem(bbox, destino: Path, **_kwargs):
         return _write_geo_tif(destino, gem_z, lon_c - 0.05, lat_c + 0.05, 0.0009)
 
     monkeypatch.setattr(sources, "fetch_copernicus", fake_fetch_cop)
@@ -106,7 +106,7 @@ def test_d009_llanura_e_indeterminada_mantienen_copernicus_y_umbral_conservador(
 
     gem_called = False
 
-    def fake_fetch_gem(bbox, destino: Path):
+    def fake_fetch_gem(bbox, destino: Path, **_kwargs):
         nonlocal gem_called
         gem_called = True
         return None
@@ -122,3 +122,49 @@ def test_d009_llanura_e_indeterminada_mantienen_copernicus_y_umbral_conservador(
     indet = supuestos.get_depression_threshold_for_zone(None)
     assert indet["zona_indeterminada"] is True
     assert indet["umbral_profundidad_m"] == pytest.approx(2.28, abs=1e-6)
+
+
+def test_fetch_gem15_accepts_external_data_dir(tmp_path: Path, monkeypatch):
+    """fetch_gem15 acepta un DATA_DIR externo (fuera del repo y fuera de tempdir) via config.DATA_DIR."""
+    import tempfile
+
+    import rasterio
+    from rasterio.transform import from_origin
+
+    from services.api.app.core import config as api_config
+
+    external_data = tmp_path / "prod_external_data"
+    external_data.mkdir()
+    src_tif = tmp_path / "src_gem.tif"
+    _write_geo_tif(src_tif, np.full((10, 10), 900.0, dtype="float32"), -66.1, -33.1, 0.001)
+
+    other_tmp = tmp_path / "other_tmp"
+    other_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(other_tmp))
+    monkeypatch.delenv("ROTATERRA_DATA_DIR", raising=False)
+    monkeypatch.delenv("GDAL_HTTP_ENABLED", raising=False)
+
+    orig_open = rasterio.open
+
+    def fake_open(path, *args, **kwargs):
+        if isinstance(path, str) and path.startswith("/vsicurl/"):
+            return orig_open(src_tif)
+        return orig_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(rasterio, "open", fake_open)
+
+    destino = external_data / "lote_1" / "gem15_sierra_window.tif"
+
+    # Sin config.DATA_DIR apuntando a external_data, rechaza la ruta fuera del repo y tempdir
+    monkeypatch.setattr(api_config, "DATA_DIR", tmp_path / "otro_data")
+    assert sources.fetch_gem15((-66.098, -33.108, -66.092, -33.102), destino) is None
+
+    # Con config.DATA_DIR apuntando a external_data, descarga y guarda correctamente
+    monkeypatch.setattr(api_config, "DATA_DIR", external_data)
+    res = sources.fetch_gem15((-66.098, -33.108, -66.092, -33.102), destino)
+    assert res == destino.resolve()
+    assert res.exists()
+    with orig_open(res) as ds:
+        assert ds.crs is not None
+        assert ds.read(1).size > 0
+        assert from_origin(-66.1, -33.1, 0.001, 0.001) is not None

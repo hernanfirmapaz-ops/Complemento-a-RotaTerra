@@ -198,6 +198,7 @@ def process_terrain(field_id: str, source_id: str, buffer_m: float = 3000.0, upl
         gem_raw = sources.fetch_gem15(
             _buffer_bbox_4326(field, max(chosen_margin, float(SUPUESTO_FUSION_MARGEN_MINIMO_M.valor))),
             carpeta_fuente / "gem15_sierra_window.tif",
+            allowed_dirs=(store.DATA_DIR,),
         )
         if gem_raw is not None and gem_raw.exists():
             gem_corr = apply_bias_correction_raster(

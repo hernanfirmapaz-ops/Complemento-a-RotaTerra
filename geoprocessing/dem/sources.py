@@ -331,7 +331,33 @@ def _gem15_tile_url(lat: float, lon: float) -> str:
     return f"https://storage.googleapis.com/climate-and-sustainability/gem-15/{p_lat}_{p_lon}/{tile_folder}/dtm/zall/mosaic.tif"
 
 
-def fetch_gem15(bbox: tuple[float, float, float, float], destino: Path) -> Path | None:
+def _gem15_allowed_dirs(allowed_dirs: tuple[Path, ...] | None) -> list[Path]:
+    import os
+    import tempfile
+
+    dirs: list[Path] = [
+        (Path(__file__).resolve().parents[2] / "data").resolve(),
+        Path(tempfile.gettempdir()).resolve(),
+    ]
+    env_data_dir = os.environ.get("ROTATERRA_DATA_DIR")
+    if env_data_dir:
+        dirs.append(Path(env_data_dir).resolve())
+    try:
+        from services.api.app.core import config as api_config
+
+        dirs.append(Path(api_config.DATA_DIR).resolve())
+    except Exception:
+        pass
+    if allowed_dirs:
+        dirs.extend(Path(d).resolve() for d in allowed_dirs)
+    return dirs
+
+
+def fetch_gem15(
+    bbox: tuple[float, float, float, float],
+    destino: Path,
+    allowed_dirs: tuple[Path, ...] | None = None,
+) -> Path | None:
     """Descarga el recorte de Google GEM-15 DTM para el bbox dado; devuelve None si falla o no hay red."""
     import os
 
@@ -340,6 +366,11 @@ def fetch_gem15(bbox: tuple[float, float, float, float], destino: Path) -> Path 
     try:
         import rasterio
         from rasterio.windows import from_bounds
+
+        resolved_dest = Path(destino).resolve()
+        permitidos = _gem15_allowed_dirs(allowed_dirs)
+        if not any(resolved_dest.is_relative_to(d) for d in permitidos):
+            raise ValueError(f"Ruta de destino fuera de DATA_DIR permitido: {resolved_dest}")
 
         min_lon, min_lat, max_lon, max_lat = bbox
         c_lon = 0.5 * (min_lon + max_lon)
@@ -363,13 +394,6 @@ def fetch_gem15(bbox: tuple[float, float, float, float], destino: Path) -> Path 
                     transform=transform,
                     compress="DEFLATE",
                 )
-                import tempfile
-
-                data_dir = (Path(__file__).resolve().parents[2] / "data").resolve()
-                tmp_dir = Path(tempfile.gettempdir()).resolve()
-                resolved_dest = Path(destino).resolve()
-                if not (resolved_dest.is_relative_to(data_dir) or resolved_dest.is_relative_to(tmp_dir)):
-                    raise ValueError(f"Ruta de destino fuera de DATA_DIR: {resolved_dest}")
                 resolved_dest.parent.mkdir(parents=True, exist_ok=True)
                 with rasterio.open(resolved_dest, "w", **profile) as dst:
                     dst.write(data, 1)
