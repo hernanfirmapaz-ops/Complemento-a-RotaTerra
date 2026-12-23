@@ -19,10 +19,10 @@ GEOINTA_VARIABLES = [
     "suelo_textura_arcilla",
     "suelo_indice_productividad",
     "suelo_clase_capacidad_uso",
-    "cultivo_mnc_verano",
-    "cultivo_mnc_invierno",
-    "cultivo_mnc_campana",
 ]
+
+# Ventana temporal por defecto (1 año) cuando el llamador no especifica fechas explícitas
+GEOINTA_VENTANA_DEFECTO_DIAS = 365
 
 GEOINTA_SAN_LUIS_CONTEXT_NOTE = (
     "En San Luis solo hay Atlas 1:500.000: es contexto regional, no dato por píxel (#48)."
@@ -39,7 +39,7 @@ def fetch_geointa_context_for_field(
     """Consulta variables GeoINTA en Rotaterra (N4-4-1.2) y las marca como contexto 1:500.000."""
     hoy = date.today()
     eff_hasta = hasta or hoy.isoformat()
-    eff_desde = desde or (hoy - timedelta(days=365)).isoformat()
+    eff_desde = desde or (hoy - timedelta(days=GEOINTA_VENTANA_DEFECTO_DIAS)).isoformat()
 
     res = consultar_satelite(
         satelite="GeoINTA",

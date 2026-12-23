@@ -136,3 +136,46 @@ def test_respuesta_exitosa_y_salud_y_catastro_fixture(monkeypatch):
     assert cat["status"] == "ok"
     assert cat["geometria_lote"] == FIXTURE_POLIGONO_FICTICIO
     assert "productor confirma" in cat["aviso_confirmacion"]
+
+
+def test_observacion_sin_fecha_y_sin_resolucion_no_inventa(monkeypatch):
+    monkeypatch.setenv("ROTATERRA_API_URL", "https://rotaterra.example")
+    monkeypatch.setenv("ROTATERRA_API_KEY", "fixture-key")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/consulta":
+            return httpx.Response(
+                200,
+                json={
+                    "fuente_usada": "GeoINTA (fixture)",
+                    "observaciones": [
+                        {
+                            "lote_id": "fixture-lote-05",
+                            "fecha": None,
+                            "variable": "suelo_textura_arena",
+                            "valor": 72.0,
+                            "unidad": "%",
+                            "fuente": "GeoINTA",
+                            "resolucion_m": None,
+                            "calidad": "buena",
+                            "nota": "fixture sin fecha ni resolucion",
+                        }
+                    ],
+                },
+            )
+        return httpx.Response(404)
+
+    res = rotaterra_client.consultar_satelite(
+        satelite="GeoINTA",
+        poligono_geojson=FIXTURE_POLIGONO_FICTICIO,
+        desde="2026-01-01",
+        hasta="2026-01-10",
+        lote_id="fixture-lote-05",
+        transport=httpx.MockTransport(handler),
+    )
+    obs = res["observaciones"][0]
+    assert obs["fecha"] is None
+    assert obs["resolucion_m"] is None
+    assert obs["calidad"] == "descartada"
+    assert obs["valor"] is None
+    assert "sin fecha en la respuesta" in obs["nota"]
