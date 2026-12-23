@@ -33,7 +33,7 @@ def mock_external_network(monkeypatch: pytest.MonkeyPatch):
         fixture_payload = json.load(f)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if "power.larc.nasa.gov" in str(request.url):
+        if request.url.host == "power.larc.nasa.gov":
             return httpx.Response(200, json=fixture_payload)
         return httpx.Response(503)
 
