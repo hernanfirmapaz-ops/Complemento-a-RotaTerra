@@ -553,21 +553,12 @@ SUPUESTO_DEPRESION_MAX_FILL_AREA_M2 = Supuesto(
     editable=True,
 )
 
-SUPUESTO_CONDICIONAMIENTO_MODO_DEFAULT_LLANURA = Supuesto(
-    clave="condicionamiento_modo_default_llanura",
-    valor="preserve",
-    unidad="modo",
-    motivo="Modo de acondicionamiento por defecto en llanura (< 1 % pendiente) para no vaciar cubetas de deflación reales.",
-    fuente_referencia="Spec 030 §4; Hoja SEGEMAR 3366-IV (Costa et al. 2005, p. 72).",
-    editable=True,
-)
-
-SUPUESTO_CONDICIONAMIENTO_UMBRAL_PENDIENTE_LLANURA = Supuesto(
-    clave="condicionamiento_umbral_pendiente_llanura",
-    valor=1.0,
-    unidad="%",
-    motivo="Pendiente umbral entre planicie medanosa endorreica y piedemonte.",
-    fuente_referencia="Spec 030 §4; calibrable.",
+SUPUESTO_PRIORITY_FLOOD_EPS_M = Supuesto(
+    clave="priority_flood_eps_m",
+    valor=1e-4,
+    unidad="m",
+    motivo="Incremento mínimo de pendiente (ε) entre celdas sucesivas en Priority-Flood (Barnes et al., 2014) para garantizar dirección de flujo en planos rellenos (#169).",
+    fuente_referencia="Barnes, Lehman & Mulla (2014) / supuesto calibrable",
     editable=True,
 )
 

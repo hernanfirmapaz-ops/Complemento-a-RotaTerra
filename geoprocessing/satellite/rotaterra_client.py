@@ -52,7 +52,7 @@ def _descartada_obs(
         "valor": None,
         "unidad": "",
         "fuente": fuente[:32],
-        "resolucion_m": 0,
+        "resolucion_m": None,
         "calidad": "descartada",
         "nota": nota,
     }
@@ -65,19 +65,33 @@ def _validar_observacion(raw: dict[str, Any]) -> dict[str, Any]:
     fuente = str(raw.get("fuente") or "Rotaterra").strip() or "Rotaterra"
     if len(fuente) > 32:
         fuente = fuente[:32]
+    nota = str(raw.get("nota") or "").strip()
+
+    raw_fecha = raw.get("fecha")
+    fecha_str = str(raw_fecha).strip() if raw_fecha is not None else ""
+    if not fecha_str:
+        fecha: str | None = None
+        calidad = "descartada"
+        nota = f"{nota} · sin fecha en la respuesta".strip(" ·") if nota else "sin fecha en la respuesta"
+    else:
+        fecha = fecha_str
+
+    raw_res = raw.get("resolucion_m")
+    resolucion_m = int(raw_res) if raw_res is not None else None
+
     valor = None if calidad == "descartada" else raw.get("valor")
     if valor is not None:
         valor = float(valor)
     return {
         "lote_id": str(raw.get("lote_id") or ""),
-        "fecha": str(raw.get("fecha") or date.today().isoformat()),
+        "fecha": fecha,
         "variable": str(raw.get("variable") or ""),
         "valor": valor,
         "unidad": str(raw.get("unidad") or ""),
         "fuente": fuente,
-        "resolucion_m": int(raw.get("resolucion_m") or 0),
+        "resolucion_m": resolucion_m,
         "calidad": calidad,
-        "nota": str(raw.get("nota") or ""),
+        "nota": nota,
     }
 
 
