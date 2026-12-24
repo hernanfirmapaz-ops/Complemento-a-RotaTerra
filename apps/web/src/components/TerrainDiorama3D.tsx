@@ -3,6 +3,27 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { DailyRainfallContextOut, FieldOut, MeshOut } from '../types/api'
 import { Legend } from './ui/Legend'
+
+// Ambientes hidro-topográficos (geoprocessing/agronomy/zonation.py, códigos 1–4).
+// En esta capa el terreno se pinta sin la foto satelital para que las clases se distingan.
+const ENV_ZONE_HEX: Record<number, string> = {
+  1: '#E6C25A',
+  2: '#8FC46A',
+  3: '#E07A4F',
+  4: '#5B9BE0',
+}
+const ENV_ZONE_TINTS: Record<number, [number, number, number]> = Object.fromEntries(
+  Object.entries(ENV_ZONE_HEX).map(([k, hex]) => {
+    const c = new THREE.Color(hex)
+    return [Number(k), [c.r, c.g, c.b] as [number, number, number]]
+  }),
+)
+const ENV_ZONE_LEGEND = [
+  { color: ENV_ZONE_HEX[1], label: 'Loma / alto bien drenado' },
+  { color: ENV_ZONE_HEX[2], label: 'Media loma de tránsito' },
+  { color: ENV_ZONE_HEX[3], label: 'Vía de escurrimiento' },
+  { color: ENV_ZONE_HEX[4], label: 'Bajo receptor' },
+]
 import { Icon } from './ui/Icon'
 import {
   createWaterGeometry4x,
@@ -478,23 +499,11 @@ export function TerrainDiorama3D({
             cb = 1.0 - 0.75 * u
           }
         } else if (overlayMode === 'environments') {
-          const zid = zoneArr?.[idx] ?? 2
-          if (zid === 1) {
-            cr = 1.15
-            cg = 1.02
-            cb = 0.68
-          } else if (zid === 2) {
-            cr = 0.78
-            cg = 1.12
-            cb = 0.82
-          } else if (zid === 3) {
-            cr = 1.25
-            cg = 0.76
-            cb = 0.45
-          } else if (zid === 4) {
-            cr = 0.55
-            cg = 0.88
-            cb = 1.28
+          const tint = ENV_ZONE_TINTS[zoneArr?.[idx] ?? 2]
+          if (tint) {
+            cr = tint[0]
+            cg = tint[1]
+            cb = tint[2]
           }
         } else if (overlayMode === 'ndvi') {
           const nv = ndviArr?.[idx] ?? 0.5
@@ -546,7 +555,7 @@ export function TerrainDiorama3D({
     }
 
     const surfaceMat = new THREE.MeshStandardMaterial({
-      map: satTexture,
+      map: overlayMode === 'environments' ? null : satTexture,
       vertexColors: true,
       roughness: isPlayingRain ? 0.36 : 0.78,
       metalness: isPlayingRain ? 0.22 : 0.05,
@@ -680,10 +689,14 @@ export function TerrainDiorama3D({
 
     // 3.5 Spec 013 + Spec 036: Malla de agua desacoplada (solo lámina física real, nunca sink_depth_m como laguna)
     const pondingThresholdM = mesh.ponding_threshold_m
+    // Las capas temáticas sin agua (ambientes, erosión, NDVI) ocultan la lámina aunque la lluvia
+    // siga animándose: si no, el agua tapa los colores de la capa elegida.
+    const isWaterFreeOverlay =
+      overlayMode === 'environments' || overlayMode === 'erosion' || overlayMode === 'ndvi'
     const shouldShowWaterMesh =
       overlayMode === 'waterlogging' ||
       overlayMode === 'satellite_water' ||
-      isPlayingRain
+      (isPlayingRain && !isWaterFreeOverlay)
 
     const waterDepthArr = computeWaterMeshDepths(mesh, shouldShowWaterMesh)
     const waterSubdivision = resolveWaterSubdivision(isMobileLightMode)
@@ -1419,6 +1432,7 @@ export function TerrainDiorama3D({
             minLabel="Bajo"
             maxLabel="Loma"
             type="relief"
+            categories={ENV_ZONE_LEGEND}
           />
         )}
         {overlayMode === 'ndvi' && (

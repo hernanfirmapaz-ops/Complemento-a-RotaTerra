@@ -92,7 +92,7 @@ export function ResultStep({
 
   const waterloggingMeta =
     pondedPct !== null && floodedHa !== null && totalFieldHa !== null
-      ? `${pondedPct.toFixed(1).replace('.', ',')} % (${floodedHa.toFixed(1).replace('.', ',')} ha de ${Math.round(totalFieldHa)} ha)`
+      ? `${pondedPct.toFixed(1).replace('.', ',')} % · ${floodedHa.toFixed(1).replace('.', ',')} ha`
       : floodedHa !== null
         ? `${floodedHa.toFixed(1).replace('.', ',')} ha`
         : 'Sin dato'
@@ -371,6 +371,15 @@ export function ResultStep({
                     : 'Sin confirmación completa'}
               </div>
             </div>
+          </div>
+          <div
+            className="depresion-vs-anegable-nota"
+            style={{ marginTop: '6px', color: 'var(--ink-2, #475569)', fontSize: '11.5px' }}
+          >
+            La <strong>depresión del terreno</strong> mide solo los pozos cerrados del relieve, donde
+            el agua no tiene salida. El <strong>bajo anegable</strong> mide dónde se junta agua con esta
+            lluvia, aunque después drene. Por eso pueden diferir
+            {depTerrenoHa !== null && depTerrenoHa === 0 ? ': este lote no tiene pozos cerrados a esta resolución.' : '.'}
           </div>
           {probAneg && (
             <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid var(--border, #e2e8f0)' }}>

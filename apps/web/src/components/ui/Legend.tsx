@@ -8,6 +8,8 @@ interface LegendProps {
   type?: LegendType
   customGradient?: string
   className?: string
+  /** Leyenda por categorías (clases discretas) en lugar de una barra continua. */
+  categories?: { color: string; label: string }[]
 }
 
 const GRADIENT_MAP: Record<LegendType, string> = {
@@ -26,8 +28,28 @@ export function Legend({
   type = 'water',
   customGradient,
   className = '',
+  categories,
 }: LegendProps) {
   const gradient = customGradient || GRADIENT_MAP[type]
+
+  if (categories && categories.length > 0) {
+    return (
+      <div className={`ui-legend ${className}`} role="region" aria-label={`Leyenda: ${title}`}>
+        <span className="ui-legend-title">{title}</span>
+        <ul className="ui-legend-categories" style={{ listStyle: 'none', margin: '4px 0 0', padding: 0 }}>
+          {categories.map((cat) => (
+            <li key={cat.label} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '11px' }}>
+              <span
+                aria-hidden="true"
+                style={{ width: '10px', height: '10px', borderRadius: '2px', background: cat.color, flex: '0 0 auto' }}
+              />
+              {cat.label}
+            </li>
+          ))}
+        </ul>
+      </div>
+    )
+  }
 
   return (
     <div className={`ui-legend ${className}`} role="region" aria-label={`Leyenda: ${title}`}>
