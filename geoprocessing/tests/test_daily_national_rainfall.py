@@ -46,7 +46,23 @@ def test_determine_amc_from_prior_rain():
     assert determine_amc_from_prior_rain(120.0) == "wet"
 
 
-def test_get_field_daily_rainfall_context():
+def _mock_nasa_power_rows() -> list[dict]:
+    return [
+        {"date": "2024-02-01", "year": 2024, "month": 2, "precip_mm": 0.0, "tmin_c": 16.0, "tmax_c": 30.0, "tmean_c": 23.0},
+        {"date": "2024-02-02", "year": 2024, "month": 2, "precip_mm": 12.5, "tmin_c": 17.0, "tmax_c": 28.0, "tmean_c": 22.5},
+        {"date": "2024-02-03", "year": 2024, "month": 2, "precip_mm": 28.0, "tmin_c": 16.5, "tmax_c": 26.0, "tmean_c": 21.25},
+        {"date": "2024-02-04", "year": 2024, "month": 2, "precip_mm": 0.0, "tmin_c": 15.0, "tmax_c": 29.0, "tmean_c": 22.0},
+    ]
+
+
+def test_get_field_daily_rainfall_context(monkeypatch: pytest.MonkeyPatch):
+    from geoprocessing.satellite import nasa_power_imerg
+
+    monkeypatch.setattr(
+        nasa_power_imerg,
+        "fetch_nasa_power_daily_series",
+        lambda *_args, **_kwargs: (_mock_nasa_power_rows(), "NASA POWER mock", None),
+    )
     # Coordenadas de prueba en zona agrícola
     ctx = get_field_daily_rainfall_context(-65.98, -33.25, limit_rainy_days=10)
     assert ctx["status"] in ("available", "unavailable")
@@ -65,8 +81,15 @@ def test_get_field_daily_rainfall_context():
         assert "Lluvia regional estimada" in ctx["limitation_note"]
 
 
-def test_rain_source_and_quality_provenance():
+def test_rain_source_and_quality_provenance(monkeypatch: pytest.MonkeyPatch):
     """Verifica que la fuente y calidad de la serie coinciden exactamente con el proveedor real (NASA POWER)."""
+    from geoprocessing.satellite import nasa_power_imerg
+
+    monkeypatch.setattr(
+        nasa_power_imerg,
+        "fetch_nasa_power_daily_series",
+        lambda *_args, **_kwargs: (_mock_nasa_power_rows(), "NASA POWER mock", None),
+    )
     ctx = get_field_daily_rainfall_context(-60.58, -33.91, limit_rainy_days=5)
     assert ctx["status"] in ("available", "unavailable")
     if ctx["status"] == "available":
@@ -79,7 +102,16 @@ def test_rain_source_and_quality_provenance():
             assert "SAOCOM" not in day["source"]
 
 
-def test_api_daily_rainfall_endpoints():
+def test_api_daily_rainfall_endpoints(monkeypatch: pytest.MonkeyPatch):
+    from geoprocessing.rainfall import rem_sanluis
+    from geoprocessing.satellite import nasa_power_imerg
+
+    monkeypatch.setattr(
+        nasa_power_imerg,
+        "fetch_nasa_power_daily_series",
+        lambda *_args, **_kwargs: (_mock_nasa_power_rows(), "NASA POWER mock", None),
+    )
+    monkeypatch.setattr(rem_sanluis, "fetch_rem_daily_series", lambda *_args, **_kwargs: [])
     fields = [f for f in store.list_fields() if (store.DATA_DIR / f["id"] / "hydrology.json").exists()]
     if not fields:
         pytest.skip("No hay lotes con hidrología procesada para probar la API.")

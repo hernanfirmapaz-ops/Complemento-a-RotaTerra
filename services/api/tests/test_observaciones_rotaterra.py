@@ -6,9 +6,14 @@ import json
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
+from geoprocessing import net as geonet
+from geoprocessing.rainfall import rem_sanluis
+from geoprocessing.satellite import nasa_power_imerg
+from geoprocessing.soils import soilgrids
 from geoprocessing.tests.fixtures.synthetic_dem import (
     synthetic_square_field_geojson,
     write_synthetic_inclined_plane_utm,
@@ -16,6 +21,31 @@ from geoprocessing.tests.fixtures.synthetic_dem import (
 from services.api.app.core import config
 from services.api.app.main import app
 from services.api.app.services import store
+
+FIXTURES_DIR = Path(__file__).resolve().parent.parent.parent.parent / "geoprocessing" / "tests" / "fixtures"
+NASA_FIXTURE_PATH = FIXTURES_DIR / "nasa_power_daily_san_luis.json"
+
+
+@pytest.fixture(autouse=True)
+def mock_external_network(monkeypatch: pytest.MonkeyPatch):
+    """Simula NASA POWER con MockTransport y rechaza el resto sin salir a red."""
+    with open(NASA_FIXTURE_PATH, encoding="utf-8") as f:
+        fixture_payload = json.load(f)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "power.larc.nasa.gov":
+            return httpx.Response(200, json=fixture_payload)
+        return httpx.Response(503)
+
+    mock_client = httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=True)
+    monkeypatch.setattr(geonet, "_cliente", mock_client)
+    monkeypatch.setattr(geonet, "client", lambda: mock_client)
+    monkeypatch.setattr(nasa_power_imerg, "client", lambda: mock_client)
+    monkeypatch.setattr(soilgrids, "client", lambda: mock_client)
+    monkeypatch.setattr(rem_sanluis, "fetch_rem_daily_series", lambda *_args, **_kwargs: [])
+    yield
+    mock_client.close()
+    monkeypatch.setattr(geonet, "_cliente", None)
 
 CAMPOS = {"lote_id", "fecha", "variable", "valor", "unidad", "fuente", "resolucion_m", "calidad", "nota"}
 

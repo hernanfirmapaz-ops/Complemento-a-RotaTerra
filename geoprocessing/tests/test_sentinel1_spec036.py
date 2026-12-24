@@ -169,8 +169,11 @@ def test_eleccion_pasada_48h_ascendente_o_descendente_y_regla_agua_sintetica():
     assert not det["water_mask"][8, 8]
 
 
-def test_evaluacion_completa_trazabilidad_f_agua_y_comparacion_jrc():
+def test_evaluacion_completa_trazabilidad_f_agua_y_comparacion_jrc(monkeypatch: pytest.MonkeyPatch):
     # Sin credenciales y sin loader: degrada a sin dato Sentinel-1 y Spec 036 nunca devuelve "baja" cerrada
+    s1.clear_cdse_token_cache()
+    monkeypatch.delenv("CDSE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("CDSE_CLIENT_SECRET", raising=False)
     eval_sin_cred = s1.evaluate_sentinel1_for_events(
         bbox_wgs84=(-65.88, -34.79, -65.82, -34.73),
         area_ha=120.0,
