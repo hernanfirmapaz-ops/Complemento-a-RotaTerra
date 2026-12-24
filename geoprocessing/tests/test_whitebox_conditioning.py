@@ -22,11 +22,16 @@ from geoprocessing.hydrology.conditioning import (
 )
 from geoprocessing.hydrology.shallow_water_2d import run_2d_diffusive_wave_simulation
 
+
 # El paquete `whitebox` descarga su programa la primera vez: sin internet ni binario instalado,
-# estos tests se saltean (regla: ningún test depende de internet). En GitHub se instala antes.
-requiere_whitebox = pytest.mark.skipif(
-    not is_whitebox_available(), reason="WhiteboxTools no instalado (sin binario local)"
-)
+# estos tests se saltean de forma perezosa al ejecutar (nunca al importar/recolectar).
+@pytest.fixture
+def _require_whitebox_fixture():
+    if not is_whitebox_available():
+        pytest.skip("WhiteboxTools no instalado (sin binario local)")
+
+
+requiere_whitebox = pytest.mark.usefixtures("_require_whitebox_fixture")
 
 
 def _create_synthetic_dem(z_arr: np.ndarray, pixel: float = 10.0) -> Dem:

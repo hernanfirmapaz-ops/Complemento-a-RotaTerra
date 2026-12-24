@@ -44,7 +44,15 @@ def is_whitebox_available() -> bool:
 
         import whitebox
 
-        wbt = whitebox.WhiteboxTools()
+        wbt_mod = getattr(whitebox, "whitebox_tools", None)
+        orig_dl = getattr(wbt_mod, "download_wbt", None)
+        if wbt_mod is not None and callable(orig_dl):
+            wbt_mod.download_wbt = lambda *_a, **_kw: None
+        try:
+            wbt = whitebox.WhiteboxTools()
+        finally:
+            if wbt_mod is not None and callable(orig_dl):
+                wbt_mod.download_wbt = orig_dl
         # Los métodos existen siempre en el envoltorio de Python: lo que puede faltar es el
         # ejecutable (por ejemplo, una caché que restauró `WBT/` sin `whitebox_tools`).
         binario = os.path.join(wbt.exe_path, wbt.exe_name)

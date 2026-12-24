@@ -1102,8 +1102,9 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
         )
         const banner = container.querySelector('.sierra-precision-banner')
         expect(banner).not.toBeNull()
-        expect(banner).toHaveTextContent('⚠️ Aviso: Precisión menor que en llanura (NMAD 0,98 m, D-012)')
+        expect(banner).toHaveTextContent('⚠️ Aviso: Precisión menor que en llanura (ver detalle en la API)')
         expect(container.textContent).not.toContain('Zona sin validar')
+        expect(banner?.textContent).not.toContain('0,98')
         unmount()
       }
 
@@ -1140,8 +1141,9 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       const { container: panelContainer } = render(
         <HydrologyPanel hasTerrain={true} hydrology={hydroLegado} busy={false} onRun={vi.fn()} />,
       )
-      expect(panelContainer).toHaveTextContent('Precisión menor que en llanura (NMAD 0,98 m, D-012)')
+      expect(panelContainer).toHaveTextContent('Precisión menor que en llanura (ver detalle en la API)')
       expect(panelContainer.textContent).not.toContain('Zona sin validar')
+      expect(panelContainer.textContent).not.toContain('0,98')
     })
 
     it('un lote de llanura no muestra el cartel de sierra', () => {
