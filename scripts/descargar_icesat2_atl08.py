@@ -18,6 +18,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import calendar
 import json
 import os
 import re
@@ -178,8 +179,9 @@ def search_granules_by_year(
     seen_ids: set[str] = set()
     per_season_count = max(5, per_year_count // 4)
     for yr in years:
+        feb_last = calendar.monthrange(yr, 2)[1]
         quarters = (
-            (f"{yr}-01-01", f"{yr}-02-28"),
+            (f"{yr}-01-01", f"{yr}-02-{feb_last:02d}"),
             (f"{yr}-03-01", f"{yr}-05-31"),
             (f"{yr}-06-01", f"{yr}-08-31"),
             (f"{yr}-09-01", f"{yr}-11-30"),

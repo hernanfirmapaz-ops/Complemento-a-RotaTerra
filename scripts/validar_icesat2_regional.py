@@ -664,7 +664,6 @@ def validate_dem_by_blocks(
             "source_dem": source_dem,
             "target_geoid": target_geoid,
             "n_segmentos": 0,
-            "segmentos_descartados_campos_faltantes": 0,
             "segmentos_fuera_recorte_geoidal": 0,
         }
 
@@ -718,7 +717,6 @@ def validate_dem_by_blocks(
             "source_dem": source_dem,
             "target_geoid": target_geoid,
             "n_segmentos": 0,
-            "segmentos_descartados_campos_faltantes": 0,
             "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         }
 
@@ -769,7 +767,6 @@ def validate_dem_by_blocks(
         "source_dem": source_dem,
         "target_geoid": target_geoid,
         "n_segmentos": int(all_errors.size),
-        "segmentos_descartados_campos_faltantes": 0,
         "segmentos_fuera_recorte_geoidal": fuera_recorte_geoidal,
         "error_relieve_rmse_m": rmse,
         "sesgo_mediana_m": global_stats["mediana"],
