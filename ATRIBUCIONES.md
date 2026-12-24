@@ -36,21 +36,20 @@ Este archivo reúne los textos de atribución y términos de licencia exigidos p
 ## 3. ICESat-2 ATL08 v7 (NASA / NSIDC)
 
 - **Proveedor:** NASA National Snow and Ice Data Center Distributed Active Archive Center (NSIDC DAAC).
-- **Licencia:** política de datos abiertos de NASA EOSDIS; texto legal exacto de la ficha v007: *a verificar*.
-- **Cita del producto (referencia leída para v006; para v007 verificar autores/año en el landing page del DOI):**
-  > "Neuenschwander, Amy, Katherine Pitts, Benjamin Jelley, John Robbins, Jonathan Markel, Sorin Popescu, Ross Nelson, David Harding, Dylan Pederson, Brad Klotz, & Ryan Sheridan. (2023). *ATLAS/ICESat-2 L3A Land and Vegetation Height, Version 6* [Data Set]. Boulder, Colorado USA. NASA National Snow and Ice Data Center Distributed Active Archive Center. https://doi.org/10.5067/ATLAS/ATL08.006"
-- **DOI de la versión 7 usada en el proyecto:** https://doi.org/10.5067/ATLAS/ATL08.007 (*a verificar* texto literal de la ficha v007).
+- **Licencia:** Política de datos abiertos de NASA EOSDIS (uso, redistribución y publicación libres con cita obligatoria; no redistribuir en forma alterada sin permiso explícito de ICESat-2 Science Project Office, NASA/GSFC).
+- **Cita del producto (v007):**
+  > Neuenschwander, A. L., K. L. Pitts, B. P. Jelley, J. Robbins, J. Markel, S. C. Popescu, R. F. Nelson, D. Harding, D. Pederson, B. Klotz, & R. Sheridan. (2025). *ATLAS/ICESat-2 L3A Land and Vegetation Height, Version 7* (ATL08) [Data Set]. Boulder, Colorado USA. NASA National Snow and Ice Data Center Distributed Active Archive Center. https://doi.org/10.5067/ATLAS/ATL08.007
 - **Fuente donde se leyó:**
-  - https://www.earthdata.nasa.gov/data/catalog/nsidc-cprd-atl08-005-1
-  - https://doi.org/10.5067/ATLAS/ATL08.006
+  - https://doi.org/10.5067/ATLAS/ATL08.007
 
 ---
 
 ## 4. NASADEM (NASA LP DAAC)
 
 - **Proveedor:** NASA JPL / NASA EOSDIS Land Processes Distributed Active Archive Center (LP DAAC).
-- **Licencia:** *a verificar* (política de datos de NASA EOSDIS; no se leyó el texto de la ficha).
-- **Cita del producto:** *a verificar* en la ficha del DOI.
+- **Licencia:** Política de datos abiertos de NASA EOSDIS (acceso abierto, libre de cargos y sin restricción de uso, modificación o redistribución, con cita obligatoria).
+- **Cita del producto:**
+  > NASA Jet Propulsion Laboratory (JPL). (2020). *NASADEM Merged DEM Global 1 arc second V001* [Data set]. NASA Land Processes Distributed Active Archive Center. https://doi.org/10.5067/MEaSUREs/NASADEM/NASADEM_HGT.001
 - **Fuente donde se leyó:**
   - https://doi.org/10.5067/MEaSUREs/NASADEM/NASADEM_HGT.001
 
@@ -59,8 +58,7 @@ Este archivo reúne los textos de atribución y términos de licencia exigidos p
 ## 5. SoilGrids 2.0 (ISRIC)
 
 - **Proveedor:** ISRIC — World Soil Information.
-- **Licencia:** Creative Commons Attribution 4.0 International (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/
-- **Licencia:** CC BY 4.0. Según la FAQ de ISRIC: desde 2019 los productos SoilGrids se distribuyen bajo CC BY 4.0. No hay un texto de atribución fijo publicado: se atribuye a "SoilGrids — ISRIC World Soil Information", con enlace a la licencia.
+- **Licencia:** Creative Commons Attribution 4.0 International (CC BY 4.0) — https://creativecommons.org/licenses/by/4.0/. Según la FAQ de ISRIC: desde 2019 los productos SoilGrids se distribuyen bajo CC BY 4.0. No hay un texto de atribución fijo publicado: se atribuye a "SoilGrids — ISRIC World Soil Information", con enlace a la licencia.
 - **Cita:**
   > Poggio, L., de Sousa, L. M., Batjes, N. H., Heuvelink, G. B. M., Kempen, B., Ribeiro, E., and Rossiter, D. (2021). SoilGrids 2.0: producing soil information for the globe with quantified spatial uncertainty. *SOIL*, 7, 217–240. https://doi.org/10.5194/soil-7-217-2021
 - **Fuente donde se leyó:**
