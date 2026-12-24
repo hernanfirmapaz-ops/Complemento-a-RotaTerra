@@ -634,7 +634,16 @@ SUPUESTO_GEM15_SESGO_REGIONAL_SAN_LUIS_M = Supuesto(
     valor=3.10,
     unidad="m",
     motivo="Sesgo mediana regional de Google GEM-15 DTM respecto a ICESat-2 ATL08 en San Luis con el que se validó la variante C (D-009, corrida 46772783521).",
-    fuente_referencia="D-009, corrida 46772783521",
+    fuente_referencia="Issue #20, corrida 46772783521 (D-009)",
+    editable=True,
+)
+
+SUPUESTO_FUSION_MARGEN_MINIMO_M = Supuesto(
+    clave="fusion_margen_minimo_m",
+    valor=3000.0,
+    unidad="m",
+    motivo="Margen mínimo de descarga alrededor del lote para aplicar el filtro paso bajo de 150 m en la fusión Copernicus + GEM-15 sin efectos de borde (#176).",
+    fuente_referencia="supuesto calibrable",
     editable=True,
 )
 

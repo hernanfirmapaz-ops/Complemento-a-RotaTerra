@@ -76,10 +76,10 @@ Para no confundir errores de cuantización celda a celda con cubetas reales:
 
 | Constante | Valor | Unidad | Fuente / Justificación | Editable |
 |---|---|---|---|---|
-| `SUPUESTO_CONDICIONAMIENTO_MODO_DEFAULT_LLANURA` | `"preservar_depresiones"` | string | Hoja SEGEMAR 3366-IV (Costa et al. 2005, p. 72). | Sí |
-| `SUPUESTO_CONDICIONAMIENTO_UMBRAL_PENDIENTE_LLANURA` | `1.0` | % | Pendiente umbral entre planicie medanosa y piedemonte. | Sí |
 | `SUPUESTO_DEPRESION_MAX_FILL_DEPTH_M` | `0.20` | m | Desnivel máximo de ruido espurio que se rellena automáticamente. | Sí |
 | `SUPUESTO_DEPRESION_MAX_FILL_AREA_M2` | `1800` | $\text{m}^2$ | Área máxima de micro-pozos espurios ($\le 2$ celdas de 30 m). | Sí |
+
+> Nota (#169/#215): `SUPUESTO_CONDICIONAMIENTO_MODO_DEFAULT_LLANURA` y `SUPUESTO_CONDICIONAMIENTO_UMBRAL_PENDIENTE_LLANURA` fueron eliminadas por no usarse; el modo por defecto (`"preserve"`) vive en `services/api/app/schemas.py` y la clasificación de zona por pendiente regional en D-010.
 
 ---
 
