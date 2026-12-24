@@ -1,4 +1,4 @@
-# Spec 028 · Control de Acceso, Propiedad de Lotes y Límite de Pedidos (Refs #28)
+# Spec 033 · Control de Acceso, Propiedad de Lotes y Límite de Pedidos (Refs #28)
 
 **Proyecto:** `Complemento-a-RotaTerra`  
 **Decisión de base:** `docs/registro-decisiones.md` D-007 punto 7 (*app cerrada: login simple, cada lote con dueño, límite de pedidos*).  
@@ -24,9 +24,9 @@ Hoy la API de FastAPI expone todos los endpoints sin autenticación ni aislamien
    - Si otro usuario intenta acceder o modificar un lote ajeno, la API responde `403 Forbidden` (o `404` según política de no enumeración) sin filtrar datos del lote.
    - La aplicación no expone lotes de ejemplo ni de muestra (`/fields/sample` eliminado); cada usuario trabaja únicamente con sus propios lotes cargados.
 3. **Límite de pedidos (*rate limiting*):**
-   - Límite configurable por usuario e IP mediante variables de entorno (valores iniciales declarados como **supuesto calibrable** hasta medir tráfico real):
-     - Lecturas livianas: ej. `60 req/min` (*supuesto calibrable*).
-     - Procesamiento pesado (`terrain/process`, `hydrology/static`, `simulate-2d`, `toolkit/run`): ej. `10 req/min` (*supuesto calibrable*).
+   - Límite configurable por usuario e IP; al implementar, todos los topes deben declararse como `Supuesto` con nombre en `geoprocessing/supuestos.py` (o en la configuración equivalente de la API), nunca como literales sueltos, y pueden ajustarse por variables de entorno (*supuesto calibrable* hasta medir tráfico real):
+     - Lecturas livianas: ej. `60 req/min` (*supuesto calibrable*, declarado como `Supuesto` / config nombrada).
+     - Procesamiento pesado (`terrain/process`, `hydrology/static`, `simulate-2d`, `toolkit/run`): ej. `10 req/min` (*supuesto calibrable*, declarado como `Supuesto` / config nombrada).
    - Al superar el límite, la API responde `429 Too Many Requests` con cabecera `Retry-After`.
 
 ---

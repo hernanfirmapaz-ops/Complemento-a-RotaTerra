@@ -1,4 +1,4 @@
-# Spec 033 — Modelado de Curva Número (CN) por porcentaje de cobertura de residuos
+# Spec 038 — Modelado de Curva Número (CN) por porcentaje de cobertura de residuos
 
 - **Estado:** Propuesta (sin código, D-008)
 - **Fecha:** 2026-12-01
@@ -23,7 +23,7 @@ Hasta contar con calibración local en San Luis, las filas actuales de `CN_II_LO
      `CN_II(c) = max(CN_min, CN_II_0 - delta_max * f(c))`
    - Todos los coeficientes (`CN_II_0`, `delta_max`, umbrales de saturación de cobertura `c_min` / `c_max` y `CN_min`) se declaran explícitamente como **supuesto calibrable** en `geoprocessing/supuestos.py` hasta disponer de mediciones en San Luis.
 4. **Incertidumbre y rango obligatorio:**
-   - Todo cálculo reporta el rango `AMC I – AMC III` y `λ = 0,20 / λ = 0,05` (Hawkins et al. 2002, ec. 9) según D-008.
+   - Todo cálculo reporta el rango `AMC I – AMC III` y `λ = 0,20 / λ = 0,05` (Hawkins et al. 2002, D-008).
    - Si no se informa `residue_cover_pct`, la UI exige declararlo o muestra el resultado con advertencia explícita de cobertura no medida.
 
 ---

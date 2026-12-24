@@ -2,7 +2,7 @@
 
 - **Estado:** Propuesta (solo spec, sin código)
 - **Fecha:** 2026-12-01
-- **Referencias:** `docs/specs/033-cn-por-cobertura-residuos.md`, `docs/registro-decisiones.md` (D-008)
+- **Referencias:** `docs/specs/038-cn-por-cobertura-residuos.md`, `docs/registro-decisiones.md` (D-008)
 
 ---
 
@@ -20,7 +20,7 @@ Consumir los índices `ndvi` y `ndmi` del satélite **HLS** a través de `POST {
 
 ---
 
-## 3. Uso previsto en Spec 033 (Curva Número por cobertura)
+## 3. Uso previsto en Spec 038 (Curva Número por cobertura)
 
 - Conversión de `ndvi` / `ndmi` a porcentaje de cobertura superficial (`0–100 %`): los umbrales y coeficientes de mapeo se declaran como **supuesto calibrable** en `geoprocessing/supuestos.py` hasta disponer de calibración de campo en San Luis.
 - Si `ndvi` y `ndmi` están descartados, el modelo exige declaración manual de cobertura o informa la limitación de cobertura no medida.
