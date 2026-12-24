@@ -1,0 +1,86 @@
+estacion,codigo,parametro,unidad,desde,hasta,filas_descargadas
+11613,1,Altura,m,2010-02-01,hoy,52463
+11613,106,Caudal Medio Diario Mínimo,m3/s,1915-08-01,1981-08-01,64
+11610,102,Caudal Medio Mensual,m3/seg,1914-01-01,1960-10-31,326
+11611,102,Caudal Medio Mensual,m3/seg,1937-01-01,1983-03-31,554
+11612,102,Caudal Medio Mensual,m3/seg,1954-01-01,1958-05-31,37
+11610,105,Caudal Medio Diario Máximo,m3/s,1945-08-01,1959-08-01,14
+11610,106,Caudal Medio Diario Mínimo,m3/s,1945-08-01,1959-08-01,14
+11611,105,Caudal Medio Diario Máximo,m3/s,1937-08-01,1952-08-01,16
+11611,106,Caudal Medio Diario Mínimo,m3/s,1937-08-01,1952-08-01,16
+11612,105,Caudal Medio Diario Máximo,m3/s,1956-08-01,1956-08-01,1
+11612,106,Caudal Medio Diario Mínimo,m3/s,1956-08-01,1956-08-01,1
+11630,208,Conductividad Específica a 25ºC,uS/cm,2018-01-01,hoy,0
+11630,209,Solidos Disueltos Totales,gr/L,2018-01-01,hoy,0
+11630,342,Solidos Disueltos Totales (mg/L),mg/L,2018-01-01,hoy,0
+11617,20,Precipitación,mm,2000-01-01,hoy,0
+11617,1,Altura,m,2000-01-01,hoy,0
+11614,20,Precipitación,mm,2000-01-01,hoy,0
+11614,1,Altura,m,2000-01-01,hoy,0
+11610,1,Altura,m,2000-01-01,hoy,0
+11613,102,Caudal Medio Mensual,m3/seg,1915-08-01,1983-03-31,783
+11613,105,Caudal Medio Diario Máximo,m3/s,1915-08-01,1981-08-01,64
+11630,100,,,2018-06-01,hoy,0
+11630,103,QMax Instantáneo,m3/seg,2018-06-01,hoy,1796
+11630,104,QMin Instantáneo,m3/seg,2018-06-01,hoy,1796
+11630,205,Profundidad de Medición,m,2008-01-01,hoy,0
+11630,206,Temperatura del Agua,ºC,2008-01-01,hoy,0
+11630,207,Conductividad Eléctrica,uS/cm,2008-01-01,hoy,0
+11630,210,Salinidad [ppt],ppt,2008-01-01,hoy,0
+11630,211,Porcentaje de Oxígeno Disuelto,%,2008-01-01,hoy,0
+11630,212,Oxígeno Disuelto,mg/L,2008-01-01,hoy,0
+11630,213,pH,UpH,2008-01-01,hoy,0
+11630,214,Potencial Óxido Reducción,mV,2008-01-01,hoy,0
+11630,215,TURBIDEZ,NTU,2008-01-01,hoy,0
+11630,344,Nitrógeno de Nitratos,mg/L,2008-01-01,hoy,0
+11630,352,Amonio,mg/L,2008-01-01,hoy,0
+11630,345,Nitrógeno de Amonio,mg/L,2008-01-01,hoy,0
+11630,230,Nitritos,mg N-NO2/l,2008-01-01,hoy,0
+11630,346,Nitrógeno de Nitritos,mg/L,2008-01-01,hoy,0
+11630,216,Nitratos,mg N-NO3/l,2008-01-01,hoy,0
+11630,347,Nitrógeno Total Oxidable,mg/L,2008-01-01,hoy,0
+11630,348,Ortofosfato,mg/L,2008-01-01,hoy,0
+11630,349,Fósforo de Ortofosfato,mg/L,2008-01-01,hoy,0
+11630,351,Presión Atmosférica [mmHg],mmHg,2008-01-01,hoy,0
+11630,1,Altura,m,2010-03-01,hoy,59625
+11630,350,Salinidad [mg/l],mg/l,2008-01-01,hoy,0
+11630,5035,,,2019-01-01,hoy,0
+11630,5045,,,2010-03-01,hoy,0
+11630,5099,,,2020-08-25,hoy,0
+261799,1,Altura,m,2022-01-06,hoy,0
+11621,4,Velocidad del Viento,km/h,2000-01-01,hoy,0
+11621,18,Humedad,%,2000-01-01,hoy,0
+11621,20,Precipitación,mm,2000-01-01,hoy,0
+11621,218,Presión Atmosférica [mBar],milibar,2000-01-01,hoy,0
+11621,12,Radiacion Solar,kcal/cm2/dia,2000-01-01,hoy,0
+11621,14,Temperatura Bulbo Seco,oC,2000-01-01,hoy,0
+11621,5077,,,2000-01-01,hoy,0
+11621,5,Dirección del Viento,Codificado,2023-05-30,hoy,0
+11614,101,Caudal Medio Diario,m3/seg,2021-07-02,2022-06-30,336
+11614,102,Caudal Medio Mensual,m3/seg,2021-07-01,2022-07-01,12
+11614,103,QMax Instantáneo,m3/seg,2021-07-01,2022-06-30,337
+11614,104,QMin Instantáneo,m3/seg,2021-07-01,2022-06-30,337
+11617,101,Caudal Medio Diario,m3/seg,2021-07-01,2022-07-01,548
+11617,102,Caudal Medio Mensual,m3/seg,2021-07-01,2022-07-01,17
+11617,103,QMax Instantáneo,m3/seg,2021-07-01,2022-07-01,548
+11617,104,QMin Instantáneo,m3/seg,2021-07-01,2022-07-01,548
+11617,105,Caudal Medio Diario Máximo,m3/s,2021-07-01,2021-07-01,1
+11617,106,Caudal Medio Diario Mínimo,m3/s,2021-07-01,2021-07-01,1
+11630,101,Caudal Medio Diario,m3/seg,2021-07-02,2022-06-30,548
+11630,102,Caudal Medio Mensual,m3/seg,2021-07-01,2022-07-01,18
+11630,105,Caudal Medio Diario Máximo,m3/s,2022-07-01,2022-07-01,1
+11630,106,Caudal Medio Diario Mínimo,m3/s,2022-07-01,2022-07-01,1
+11617,100,,,2021-07-01,2022-07-01,0
+11614,100,,,2021-07-02,2022-06-30,0
+281691,4,Velocidad del Viento,km/h,2000-01-01,hoy,0
+281691,18,Humedad,%,2000-01-01,hoy,0
+281691,20,Precipitación,mm,2000-01-01,hoy,0
+281691,218,Presión Atmosférica [mBar],milibar,2000-01-01,hoy,0
+281691,14,Temperatura Bulbo Seco,oC,2000-01-01,hoy,0
+281691,5,Dirección del Viento,Codificado,2000-01-01,hoy,0
+281689,4,Velocidad del Viento,km/h,2000-01-01,hoy,0
+281689,18,Humedad,%,2000-01-01,hoy,0
+281689,20,Precipitación,mm,2000-01-01,hoy,0
+281689,218,Presión Atmosférica [mBar],milibar,2000-01-01,hoy,0
+281689,14,Temperatura Bulbo Seco,oC,2000-01-01,hoy,0
+281689,5,Dirección del Viento,Codificado,2000-01-01,hoy,0
