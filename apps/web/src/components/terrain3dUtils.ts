@@ -104,3 +104,30 @@ export function resolveTerrainZoneForExaggeration(
   )
   return hasSierraWarning ? 'sierra' : null
 }
+
+const SIERRA_LEGACY_MARKER = 'Zona sin validar'
+const SIERRA_CURRENT_FALLBACK = 'Precisión menor que en llanura (NMAD 0,98 m, D-012)'
+
+/**
+ * Devuelve el aviso de zona Sierra provisto por la API (`aviso_zona` o `warning.message`),
+ * reemplazando únicamente el texto legado anterior a D-012 (#157 / #193).
+ */
+export function resolveSierraWarningText(
+  avisoZona?: string | null,
+  terrainWarnings?: Array<{ code?: string | null; message?: string | null }> | null,
+): string {
+  if (typeof avisoZona === 'string' && avisoZona.trim().length > 0 && !avisoZona.includes(SIERRA_LEGACY_MARKER)) {
+    return avisoZona
+  }
+  const warningMsg = terrainWarnings?.find(
+    (w) =>
+      (w?.code === 'zona_sierra_menor_precision' || w?.code === 'zona_sierra_sin_validar') &&
+      typeof w?.message === 'string' &&
+      w.message.trim().length > 0 &&
+      !w.message.includes(SIERRA_LEGACY_MARKER),
+  )?.message
+  if (warningMsg) {
+    return warningMsg
+  }
+  return SIERRA_CURRENT_FALLBACK
+}

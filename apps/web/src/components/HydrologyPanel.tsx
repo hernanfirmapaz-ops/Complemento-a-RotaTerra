@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { resolveSierraWarningText } from './terrain3dUtils'
 import type {
   ConditioningMode,
   HydrologyOut,
@@ -156,7 +157,7 @@ export function HydrologyPanel({
             (hydrology.summary.depression_threshold_d003 as { zona?: string } | null)?.zona ===
               'sierra') && (
             <div className="alert alert-advertencia" style={{ marginBottom: 8 }}>
-              Precisión menor que en llanura (NMAD 0,98 m, D-012)
+              {resolveSierraWarningText(hydrology.summary.aviso_zona)}
             </div>
           )}
           <dl className="kv-grid">

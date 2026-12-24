@@ -1199,5 +1199,35 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       )
       expect(panelContainer.textContent).not.toContain('Precisión menor que en llanura')
     })
+
+    it('muestra el texto de la API en el aviso de sierra sin números fijos en frontend (#157)', () => {
+      const avisoApi = 'Aviso desde API (calibración vigente)'
+      const terrainApi: TerrainOut = {
+        ...mockTerrain,
+        quality: {
+          ...mockTerrain.quality,
+          warnings: [{ code: 'zona_sierra_menor_precision', level: 'advertencia', message: avisoApi }],
+        },
+      }
+      const { container } = render(
+        <ResultStep
+          stormMm={80}
+          run={mockRun}
+          runsList={[mockRun]}
+          toolkit={mockToolkit}
+          terrain={terrainApi}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      const banner = container.querySelector('.sierra-precision-banner')
+      expect(banner).not.toBeNull()
+      expect(banner).toHaveTextContent(avisoApi)
+      expect(container.textContent).not.toContain('2,09')
+      expect(container.textContent).not.toContain('1.080')
+    })
   })
 })
