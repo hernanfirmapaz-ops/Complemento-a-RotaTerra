@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { resolveSierraWarningText } from '../terrain3dUtils'
 import type {
   AgronomicToolkitOut,
   HydrologyOut,
@@ -301,7 +302,8 @@ export function ResultStep({
             lineHeight: 1.4,
           }}
         >
-          <strong>⚠️ Aviso:</strong> Precisión menor que en llanura (NMAD 0,98 m, D-012)
+          <strong>⚠️ Aviso:</strong>{' '}
+          {resolveSierraWarningText(hydrology?.summary?.aviso_zona, terrain?.quality?.warnings)}
         </div>
       )}
 
