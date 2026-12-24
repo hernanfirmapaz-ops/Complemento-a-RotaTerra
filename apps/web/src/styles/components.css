@@ -250,9 +250,13 @@
 }
 
 .ui-option-meta {
+  flex: 0 0 auto;
+  max-width: 38%;
   font-size: 12px;
   color: var(--ink-2);
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: normal;
 }
 
 .ui-option-chevron {

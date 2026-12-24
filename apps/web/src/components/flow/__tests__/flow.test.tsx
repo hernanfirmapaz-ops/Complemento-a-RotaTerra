@@ -817,6 +817,33 @@ describe('Flujo Lote -> Lluvia -> Resultado', () => {
       expect(screen.getByText(/baja–media \(5–45 %\)/)).toBeInTheDocument()
       expect(screen.getByText(/Napa: sin dato/)).toBeInTheDocument()
       expect(screen.getByText(/F_agua parcial: sin Sentinel-1/)).toBeInTheDocument()
+      expect(screen.getByText(/pozos cerrados del relieve/)).toBeInTheDocument()
+    })
+
+    it('aclara cuando el lote no tiene pozos cerrados pero sí bajo anegable', () => {
+      const runSinPozos: RunoffRunOut = {
+        ...mockRun,
+        depresion_terreno_ha: 0,
+        depresion_terreno_m3: 0,
+        depresion_profundidad_max_m: 0,
+        bajos_anegables_ha: 39.11,
+      }
+      render(
+        <ResultStep
+          stormMm={80}
+          run={runSinPozos}
+          runsList={[runSinPozos]}
+          toolkit={null}
+          terrain={mockTerrain}
+          activeOverlay="waterlogging"
+          onSelectOverlay={vi.fn()}
+          onReplayRain={vi.fn()}
+          onChangeLot={vi.fn()}
+          busy={false}
+        />,
+      )
+      expect(screen.getByText(/39,11 ha/)).toBeInTheDocument()
+      expect(screen.getByText(/no tiene pozos cerrados a esta resolución/)).toBeInTheDocument()
     })
   })
 
