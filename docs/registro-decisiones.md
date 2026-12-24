@@ -22,7 +22,7 @@ Alcance: provincia de San Luis, con datos de provincias limítrofes cuando sirva
 | Google GEM-15 DTM | 179.324 | +3,52 | 1,30 | 3,60 | 4,90 |
 | NASADEM | 99.854 | +0,33 | 1,28 | 1,57 | 2,39 |
 
-Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (N 9.929) · sierra 2,03 (N 573, orientativo).
+Copernicus por zona (valores iniciales, **reemplazado por D-005 y luego D-012**): llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (N 9.929) · sierra 2,03 (N 573, orientativo).
 
 **GEM-15:** el sesgo de +3,5 m es esperable. La ficha oficial de Earth Engine indica alturas ortométricas referidas a EGM96 (EPSG:5773) y desplazamientos regionales absolutos de varios metros respecto de LiDAR aerotransportado (−4,8 a +1,9 m en las zonas validadas). Aun descontando el sesgo, su NMAD (1,30 m) es ~3,6× la de Copernicus. Sirve, a lo sumo, como fuente de detalle horizontal con corrección de sesgo.
 
@@ -51,12 +51,12 @@ Copernicus por zona: llanura medanosa NMAD 0,35 (N 188.878) · piedemonte 0,58 (
 | Antes | Valor único 1,15 m = 1 × NMAD de Copernicus contra 76 puntos de nivelación IGN (Spec 014, tesela S34 W066). |
 | Decisión | σ por zona geomorfológica y umbral = k × √2 × σ, con k = 1,645 (95 % unilateral). |
 
-| Zona | σ = NMAD ICESat-2 (m) | Umbral (m) |
+| Zona | σ = NMAD ICESat-2 (m) | Umbral (m) *(reemplazado por D-005 y luego D-012)* |
 |---|---|---|
-| Llanura medanosa | 0,35 | **0,81** |
-| Piedemonte | 0,58 | **1,35** |
-| Sierra | 2,03 (orientativo, N = 573) | **4,72** |
-| Zona indeterminada | — | 4,72 (el más conservador) |
+| Llanura medanosa | 0,35 *(reemplazado por D-005)* | **0,81** *(reemplazado por D-005)* |
+| Piedemonte | 0,58 *(reemplazado por D-005)* | **1,35** *(reemplazado por D-005)* |
+| Sierra | 2,03 (orientativo, N = 573) *(reemplazado por D-005)* | **4,72** *(reemplazado por D-005)* |
+| Zona indeterminada | — | 4,72 (el más conservador) *(reemplazado por D-005)* |
 
 **Por qué no se usa el NMAD directo como umbral:**
 
