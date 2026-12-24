@@ -93,6 +93,33 @@ def test_confidence_rain_sources_are_named_exactly():
     assert "diseño" in manual["rain_note"]
 
 
+def test_confidence_unknown_rain_and_missing_slope_use_supuesto_151(monkeypatch):
+    """#151: lluvia desconocida devuelve sin_evaluar (no manual) y falta de pendiente usa su propio supuesto."""
+    from dataclasses import replace
+
+    from geoprocessing import supuestos
+    from geoprocessing.hydrology import confidence
+
+    unk = compute_confidence_indicator(mean_slope_pct=1.0, soil_source="inta_regional", rain_source_type="desconocida_xyz")
+    assert unk["level"] == "sin_evaluar"
+    assert unk["score"] is None
+    assert "no reconocido" in unk["rain_note"].lower()
+
+    monkeypatch.setattr(
+        confidence,
+        "SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30",
+        replace(supuestos.SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30, valor=0.50),
+    )
+    ci_a = compute_confidence_indicator(mean_slope_pct=None, soil_source="inta_regional", rain_source_type="manual")
+    monkeypatch.setattr(
+        confidence,
+        "SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30",
+        replace(supuestos.SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30, valor=0.10),
+    )
+    ci_b = compute_confidence_indicator(mean_slope_pct=None, soil_source="inta_regional", rain_source_type="manual")
+    assert ci_a["score"] > ci_b["score"]
+
+
 def test_compare_scenarios_deltas_and_summary():
     """Verifica que el comparador de escenarios devuelva todos los deltas de SDD-003
     (volumen m³, %, ha anegadas, t/ha suelo) y un resumen agronómico claro.

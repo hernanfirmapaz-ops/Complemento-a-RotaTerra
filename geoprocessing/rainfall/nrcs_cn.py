@@ -50,7 +50,12 @@ CN_II_LOOKUP: dict[str, dict[str, any]] = {
     },
     "cultivo_cobertura_vicia_centeno": {
         "label": "Cultivo de servicio / cobertura densa activa (Vicia / Centeno / Avena)",
-        "values": {"A": 58, "B": 71, "C": 79, "D": 83},
+        "values": {
+            "A": int(supuestos.SUPUESTO_CN_VICIA_CENTENO_A.valor),
+            "B": int(supuestos.SUPUESTO_CN_VICIA_CENTENO_B.valor),
+            "C": int(supuestos.SUPUESTO_CN_VICIA_CENTENO_C.valor),
+            "D": int(supuestos.SUPUESTO_CN_VICIA_CENTENO_D.valor),
+        },
         "tr55_row": None,
         "fuente_referencia": "supuesto calibrable (sin fila equivalente directa en TR-55 Tabla 2-2b para mezcla vicia/centeno).",
     },

@@ -15,6 +15,7 @@ from geoprocessing.supuestos import (
     SUPUESTO_CONFIANZA_PESO_LLUVIA,
     SUPUESTO_CONFIANZA_PESO_RELIEVE,
     SUPUESTO_CONFIANZA_PESO_SUELO,
+    SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30,
     SUPUESTO_CONFIANZA_SCORE_RELIEVE_MIN_ALTO,
     SUPUESTO_CONFIANZA_UMBRAL_ALTO,
     SUPUESTO_CONFIANZA_UMBRAL_MEDIO,
@@ -55,6 +56,9 @@ def compute_confidence_indicator(
     alta_res_m = float(SUPUESTO_CONFIANZA_DEM_ALTA_RES_M.valor)
     is_high_res_dem = res_m <= alta_res_m or (source_id or "").lower() in ("drone", "lidar", "dron_local", "uploaded_highres")
 
+    rain_key = (rain_source_type or "").strip().lower()
+    rain_info = RAIN_SOURCES.get(rain_key)
+
     soil_key = (soil_source or "default").lower()
     if mean_slope_pct is None and (soil_source is None or soil_key == "default"):
         return {
@@ -63,12 +67,22 @@ def compute_confidence_indicator(
             "reasons": ["Faltan datos de relieve (pendiente) y fuente de suelos para evaluar confianza."],
             "relief_note": "Sin evaluar",
             "soil_note": "Sin evaluar",
-            "rain_note": RAIN_SOURCES.get((rain_source_type or "manual").lower(), RAIN_SOURCES["manual"])["note"],
+            "rain_note": rain_info["note"] if rain_info is not None else "Sin evaluar (origen de lluvia no reconocido)",
+        }
+
+    if rain_info is None:
+        return {
+            "level": "sin_evaluar",
+            "score": None,
+            "reasons": [f"Origen de lluvia no reconocido ({rain_source_type!r}); sin evaluar confianza."],
+            "relief_note": "Sin evaluar",
+            "soil_note": "Sin evaluar",
+            "rain_note": "Sin evaluar (origen de lluvia no reconocido)",
         }
 
     if mean_slope_pct is None:
         is_flat_plain = False
-        score_relief = float(SUPUESTO_CONFIANZA_PESO_RELIEVE.valor)
+        score_relief = float(SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30.valor)
         relief_note = (
             f"DEM local alta precisión ({res_m:.1f} m) · pendiente sin dato"
             if is_high_res_dem
@@ -101,9 +115,7 @@ def compute_confidence_indicator(
     soil_note = soil_info["note"]
     reasons.append(soil_info["reason"])
 
-    # 3. Componente Precipitación
-    rain_key = (rain_source_type or "manual").lower()
-    rain_info = RAIN_SOURCES.get(rain_key, RAIN_SOURCES["manual"])
+    # 3. Componente Precipitación (validada arriba contra RAIN_SOURCES)
     score_rain = rain_info["score"]
     rain_note = rain_info["note"]
     reasons.append(rain_info["reason"])
@@ -161,7 +173,7 @@ SOIL_SOURCES: dict[str, dict] = {
                 "reason": "No hay fuente de suelos conectada: grupo hidrológico por omisión, sin confirmar"},
 }
 
-# Fuentes de lluvia reconocidas. Una clave desconocida cae en "manual".
+# Fuentes de lluvia reconocidas. Una clave desconocida devuelve "sin_evaluar".
 RAIN_SOURCES: dict[str, dict] = {
     "gauge": {"score": 0.95, "note": "Pluviómetro local de campo",
               "reason": "Precipitación registrada en el lote"},
@@ -171,6 +183,8 @@ RAIN_SOURCES: dict[str, dict] = {
                           "reason": "Precipitación registrada en el lote"},
     "smn": {"score": 0.75, "note": "Estación SMN (serie cargada por el usuario)",
             "reason": "Lluvia medida en una estación SMN, a distancia del lote"},
+    "smn_observed": {"score": 0.75, "note": "Estación SMN (serie cargada por el usuario)",
+                     "reason": "Lluvia medida en una estación SMN, a distancia del lote"},
     "chirps": {"score": 0.55, "note": "CHIRPS (~5 km)",
                "reason": "Lluvia satelital con ajuste por estaciones (~5 km)"},
     "imerg": {"score": 0.55, "note": "NASA GPM IMERG (~10 km)",

@@ -977,11 +977,47 @@ SUPUESTO_REM_MIN_ANIOS_COMPLETOS_GUMBEL = Supuesto(
 )
 
 # --- Ajustes de Curva Número (nrcs_cn.py) (Auditoría panel 30/11) ---
+SUPUESTO_CN_VICIA_CENTENO_A = Supuesto(
+    clave="cn_vicia_centeno_a",
+    valor=58,
+    unidad="CN",
+    motivo="CN_II para cultivo de cobertura vicia/centeno en suelo grupo A (heredado, sin fuente directa en TR-55 Tabla 2-2b).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_VICIA_CENTENO_B = Supuesto(
+    clave="cn_vicia_centeno_b",
+    valor=71,
+    unidad="CN",
+    motivo="CN_II para cultivo de cobertura vicia/centeno en suelo grupo B (heredado, sin fuente directa en TR-55 Tabla 2-2b).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_VICIA_CENTENO_C = Supuesto(
+    clave="cn_vicia_centeno_c",
+    valor=79,
+    unidad="CN",
+    motivo="CN_II para cultivo de cobertura vicia/centeno en suelo grupo C (heredado, sin fuente directa en TR-55 Tabla 2-2b).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CN_VICIA_CENTENO_D = Supuesto(
+    clave="cn_vicia_centeno_d",
+    valor=83,
+    unidad="CN",
+    motivo="CN_II para cultivo de cobertura vicia/centeno en suelo grupo D (heredado, sin fuente directa en TR-55 Tabla 2-2b).",
+    fuente_referencia="supuesto calibrable",
+    editable=True,
+)
+
 SUPUESTO_CN_COBERTURA_ALTA_UMBRAL_PCT = Supuesto(
     clave="cn_cobertura_alta_umbral_pct",
     valor=70.0,
     unidad="%",
-    motivo="Porcentaje mínimo de cobertura superficial para aplicar reducción de CN_II por alta cobertura.",
+    motivo="Porcentaje mínimo de cobertura superficial para aplicar reducción de CN_II por alta cobertura (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -990,7 +1026,7 @@ SUPUESTO_CN_AJUSTE_COBERTURA_ALTA = Supuesto(
     clave="cn_ajuste_cobertura_alta",
     valor=-2.0,
     unidad="puntos CN",
-    motivo="Ajuste aditivo a CN_II cuando la cobertura superficial supera el umbral alto.",
+    motivo="Ajuste aditivo a CN_II cuando la cobertura superficial supera el umbral alto (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -999,7 +1035,7 @@ SUPUESTO_CN_COBERTURA_BAJA_UMBRAL_PCT = Supuesto(
     clave="cn_cobertura_baja_umbral_pct",
     valor=20.0,
     unidad="%",
-    motivo="Porcentaje por debajo del cual se incrementa CN_II por baja cobertura superficial.",
+    motivo="Porcentaje por debajo del cual se incrementa CN_II por baja cobertura superficial (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1008,7 +1044,7 @@ SUPUESTO_CN_AJUSTE_COBERTURA_BAJA = Supuesto(
     clave="cn_ajuste_cobertura_baja",
     valor=2.0,
     unidad="puntos CN",
-    motivo="Incremento aditivo a CN_II cuando la cobertura superficial está por debajo del umbral bajo.",
+    motivo="Incremento aditivo a CN_II cuando la cobertura superficial está por debajo del umbral bajo (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1017,7 +1053,7 @@ SUPUESTO_CN_AJUSTE_COMPACTACION = Supuesto(
     clave="cn_ajuste_compactacion",
     valor=3.0,
     unidad="puntos CN",
-    motivo="Incremento aditivo a CN_II ante compactación superficial o huellas declaradas.",
+    motivo="Incremento aditivo a CN_II ante compactación superficial o huellas declaradas (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1026,7 +1062,7 @@ SUPUESTO_CN_MIN_AJUSTADO = Supuesto(
     clave="cn_min_ajustado",
     valor=35.0,
     unidad="CN",
-    motivo="Cota inferior de CN_II tras ajuste por alta cobertura.",
+    motivo="Cota inferior de CN_II tras ajuste por alta cobertura (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1035,7 +1071,7 @@ SUPUESTO_CN_MAX_AJUSTADO_COBERTURA = Supuesto(
     clave="cn_max_ajustado_cobertura",
     valor=96.0,
     unidad="CN",
-    motivo="Cota superior de CN_II tras ajuste por baja cobertura.",
+    motivo="Cota superior de CN_II tras ajuste por baja cobertura (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1044,7 +1080,7 @@ SUPUESTO_CN_MAX_AJUSTADO_COMPACTACION = Supuesto(
     clave="cn_max_ajustado_compactacion",
     valor=97.0,
     unidad="CN",
-    motivo="Cota superior de CN_II tras ajuste por compactación superficial.",
+    motivo="Cota superior de CN_II tras ajuste por compactación superficial (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1054,7 +1090,7 @@ SUPUESTO_ZONACION_Z_PERCENTIL_LOMA = Supuesto(
     clave="zonacion_z_percentil_loma",
     valor=65.0,
     unidad="percentil",
-    motivo="Percentil mínimo de cota dentro del lote para clasificar sectores altos como Loma bien drenada.",
+    motivo="Percentil mínimo de cota dentro del lote para clasificar sectores altos como Loma bien drenada (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1063,7 +1099,7 @@ SUPUESTO_ZONACION_TWI_PERCENTIL_BAJO = Supuesto(
     clave="zonacion_twi_percentil_bajo",
     valor=82.0,
     unidad="percentil",
-    motivo="Percentil de TWI a partir del cual (con baja pendiente) se clasifica una celda como Bajo receptor.",
+    motivo="Percentil de TWI a partir del cual (con baja pendiente) se clasifica una celda como Bajo receptor (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1072,7 +1108,7 @@ SUPUESTO_ZONACION_SPI_PERCENTIL_CAUCE = Supuesto(
     clave="zonacion_spi_percentil_cauce",
     valor=85.0,
     unidad="percentil",
-    motivo="Percentil superior de SPI para delimitar vías de escurrimiento concentrado.",
+    motivo="Percentil superior de SPI para delimitar vías de escurrimiento concentrado (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1081,7 +1117,7 @@ SUPUESTO_ZONACION_SPI_MIN_CAUCE = Supuesto(
     clave="zonacion_spi_min_cauce",
     valor=0.5,
     unidad="adimensional",
-    motivo="Piso mínimo de SPI para clasificar una celda como vía de escurrimiento concentrado.",
+    motivo="Piso mínimo de SPI para clasificar una celda como vía de escurrimiento concentrado (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1090,7 +1126,7 @@ SUPUESTO_ZONACION_PENDIENTE_MIN_CAUCE_PCT = Supuesto(
     clave="zonacion_pendiente_min_cauce_pct",
     valor=0.6,
     unidad="%",
-    motivo="Pendiente mínima requerida para clasificar una celda con SPI alto como vía de escurrimiento concentrado.",
+    motivo="Pendiente mínima requerida para clasificar una celda con SPI alto como vía de escurrimiento concentrado (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1099,7 +1135,7 @@ SUPUESTO_ZONACION_DEPRESION_MIN_M = Supuesto(
     clave="zonacion_depresion_min_m",
     valor=0.08,
     unidad="m",
-    motivo="Profundidad mínima de depresión topográfica para clasificar la celda como Bajo receptor.",
+    motivo="Profundidad mínima de depresión topográfica para clasificar la celda como Bajo receptor (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1108,7 +1144,7 @@ SUPUESTO_ZONACION_PENDIENTE_MAX_BAJO_PCT = Supuesto(
     clave="zonacion_pendiente_max_bajo_pct",
     valor=1.2,
     unidad="%",
-    motivo="Pendiente máxima para clasificar sectores de TWI elevado como Bajo receptor.",
+    motivo="Pendiente máxima para clasificar sectores de TWI elevado como Bajo receptor (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1117,7 +1153,7 @@ SUPUESTO_ZONACION_TWI_SPI_PERCENTIL_RESUMEN = Supuesto(
     clave="zonacion_twi_spi_percentil_resumen",
     valor=90.0,
     unidad="percentil",
-    motivo="Percentil de resumen estadístico reportado para TWI y SPI en la zonificación.",
+    motivo="Percentil de resumen estadístico reportado para TWI y SPI en la zonificación (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1126,7 +1162,7 @@ SUPUESTO_ZONACION_BAJO_AREA_RIESGO_ALTO_PCT = Supuesto(
     clave="zonacion_bajo_area_riesgo_alto_pct",
     valor=22.0,
     unidad="%",
-    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como alto.",
+    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como alto (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1135,7 +1171,7 @@ SUPUESTO_ZONACION_BAJO_AREA_RIESGO_MOD_PCT = Supuesto(
     clave="zonacion_bajo_area_riesgo_mod_pct",
     valor=10.0,
     unidad="%",
-    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como moderado.",
+    motivo="Porcentaje mínimo de área en Ambiente 4 (bajos) para clasificar riesgo de transitabilidad como moderado (heredado, sin fuente).",
     fuente_referencia="supuesto calibrable",
     editable=True,
 )
@@ -1210,6 +1246,15 @@ SUPUESTO_CONFIANZA_DEM_ALTA_RES_M = Supuesto(
     unidad="m",
     motivo="Resolución espacial máxima (en metros) para considerar un DEM como de alta precisión local.",
     fuente_referencia="SDD-003 §3.1; supuesto calibrable",
+    editable=True,
+)
+
+SUPUESTO_CONFIANZA_SCORE_RELIEVE_DEM30 = Supuesto(
+    clave="confianza_score_relieve_dem30",
+    valor=0.40,
+    unidad="score",
+    motivo="Score de relieve asignado cuando falta la pendiente media del lote (heredado, sin fuente; separado de confianza_peso_relieve por #151).",
+    fuente_referencia="supuesto calibrable",
     editable=True,
 )
 
