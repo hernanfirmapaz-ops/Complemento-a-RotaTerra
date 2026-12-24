@@ -56,12 +56,12 @@ def test_geointa_devuelve_contexto_atlas_500k_fixture(monkeypatch):
                     {
                         "lote_id": "fixture-48-02",
                         "fecha": "2026-01-15",
-                        "variable": "cultivo_mnc_verano",
-                        "valor": 1.0,
-                        "unidad": "codigo",
-                        "fuente": "GeoINTA MNC",
-                        "resolucion_m": 30,
-                        "calidad": "buena",
+                        "variable": "suelo_textura_arena",
+                        "valor": 72.0,
+                        "unidad": "%",
+                        "fuente": "GeoINTA Atlas 1:500.000",
+                        "resolucion_m": 5000,
+                        "calidad": "dudosa",
                         "nota": "fixture ficticio",
                     },
                 ],
@@ -80,3 +80,6 @@ def test_geointa_devuelve_contexto_atlas_500k_fixture(monkeypatch):
     assert res["escala"] == "1:500.000 (San Luis)"
     assert res["variables"]["suelo_indice_productividad"] == 52.0
     assert all(GEOINTA_SAN_LUIS_CONTEXT_NOTE in o["nota"] for o in res["observaciones"])
+    from geoprocessing.soils.geointa import GEOINTA_VARIABLES
+
+    assert all(not v.startswith("cultivo_") for v in GEOINTA_VARIABLES)

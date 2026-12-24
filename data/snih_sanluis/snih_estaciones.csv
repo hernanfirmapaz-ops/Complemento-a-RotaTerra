@@ -1,0 +1,12 @@
+codigo,descripcion,rio,provincia,red,tipo,transmision,habilitada,lat,lon,poblado,lugar,cuenca,sistema
+11617,A° El Quebrachal - RP 33,A° El Quebrachal,9,1,HM,T,True,-33.5838888888889,-65.3980555555556,--,RP 33,95,21
+261799,Circunvalación San Luis,Quinto,9,26,H,T,True,-33.7391444444444,-65.3768,Villa Mercedes,Circunvalación San Luis,95,21
+11610,Dique Paso de las Carretas,Quinto,9,1,H,T,True,-33.3333333333333,-65.8666666666667,S/N,Dique Paso de las Carretas,95,21
+11613,Dique Villa Mercedes,Quinto,9,1,H,T,True,-33.6539361111111,-65.5336166666667,Villa Mercedes,Dique Villa Mercedes,95,21
+11611,EMBALSE LA FLORIDA,QUINTO,9,1,H,M,True,-33.1,-66.08333333333333,S/N,EMBALSE LA FLORIDA,95,19
+11630,Justo Daract,Quinto,9,1,HMA,T,True,-33.9185111111111,-65.1516222222222,Justo Daract,Justo Daract,95,21
+11621,Malvin Reich,Quinto,9,1,M,T,True,-33.4384916666667,-65.8832777777778,Comandante Granville,Comandante Granville,95,21
+11614,Nuevo - RN 8,Nuevo,9,1,HM,T,True,-33.6366666666667,-65.3636111111111,--,RN 8,95,21
+11612,SAN GREGORIO,QUINTO,9,1,H,M,True,-33.2,-65.86666666666666,S/N,SAN GREGORIO,95,19
+281691,Villa Mercedes - San Luis,,9,28,M,T,True,-33.6488361111111,-65.4232111111111,--,Villa Mercedes,95,21
+281689,Vizcacheras - San Luis Puesto Limitrofe Policial,,9,28,M,T,True,-33.5987916666667,-65.1285666666667,--,Vizcacheras,95,21
