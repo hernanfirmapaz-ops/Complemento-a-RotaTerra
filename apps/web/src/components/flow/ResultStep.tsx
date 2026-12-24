@@ -232,7 +232,10 @@ export function ResultStep({
                   : confLevel === 'bajo'
                     ? 'Bajo'
                     : 'Sin evaluar'}{' '}
-              · DEM {terrain?.source?.nominal_resolution_m ?? 30} m
+              · DEM{' '}
+              {terrain?.source?.nominal_resolution_m != null
+                ? `${terrain.source.nominal_resolution_m} m`
+                : 'sin dato'}
             </span>
             <Icon name={showConfidenceDetails ? 'chevron-up' : 'chevron-down'} size={14} />
           </button>
@@ -719,7 +722,7 @@ export function ResultStep({
                   : run?.spatial_summary?.peak_discharge_m3_s !== undefined &&
                       run?.spatial_summary?.peak_discharge_m3_s !== null
                     ? `${run.spatial_summary.peak_discharge_m3_s.toFixed(2)} m³/s`
-                    : (run?.spatial_summary?.caudal_pico_estado ?? 'descartado: requiere hidrograma (#75)')}
+                    : (run?.spatial_summary?.caudal_pico_estado ?? 'sin dato')}
               </strong>
             </div>
             {extInflowM3 > 0 && (
@@ -734,7 +737,12 @@ export function ResultStep({
             </div>
             <div className="tech-row">
               <span>Resolución DEM:</span>
-              <strong>{terrain?.source?.nominal_resolution_m ?? 30} m ({terrain?.source?.source_id === 'copernicus_glo30' ? 'Copernicus GLO-30' : 'Relieve local'})</strong>
+              <strong>
+                {terrain?.source?.nominal_resolution_m != null
+                  ? `${terrain.source.nominal_resolution_m} m`
+                  : 'sin dato'}{' '}
+                ({terrain?.source?.source_id === 'copernicus_glo30' ? 'Copernicus GLO-30' : 'Relieve local'})
+              </strong>
             </div>
             <div className="tech-row">
               <span>Enrutamiento:</span>
